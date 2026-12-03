@@ -1,5 +1,5 @@
 ${projectionSource}
-var _execSource = ${codeLiteral};
+${declareSource}
 var _execOutput = [];
 var _execChars = 0;
 var _execTruncated = false;
@@ -21,7 +21,7 @@ function print(value) {
     return value;
 }
 function _execRun() {
-    return eval(_execSource);
+    ${scriptBody}
 }
 var _execPhase = 'execution';
 try {

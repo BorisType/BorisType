@@ -10,6 +10,8 @@ export type WshcmValue = string | boolean | bigint | number | null | undefined |
  * Опции для создания WSHCM-клиента
  */
 export interface WshcmClientOptions {
+  /** Experimental Kestrel JSON adapter. SOAP remains the default. */
+  transport?: "soap" | "kestrel";
   /** Использовать HTTPS вместо HTTP */
   overHttps: boolean;
   /** Хост сервера (например, "localhost") */

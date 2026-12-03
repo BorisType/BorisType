@@ -1,0 +1,15 @@
+// Private component method, run in a fresh request scope on every CLI request.
+function check_access(login, password) {
+    var hosts = global_settings.settings.lds_url_pattern;
+    if (hosts.HasValue && !StrMatchesMultiPattern(CurRequest.UrlHost, hosts.Value)) return "403";
+    var account;
+    try {
+        account = tools_auth.OnCheckAuth(CurRequest.Url, login, password, "basic", CurRequest);
+    } catch (err) {
+        return "401";
+    }
+    if (account == undefined || account == null) return "401";
+    if (account.Name != "collaborator") return "403";
+    if (account.access.is_arm_admin.Value && account.access.access_role.Value == "admin") return "admin:" + StrSignedInt(account.id.Value);
+    return "403";
+}

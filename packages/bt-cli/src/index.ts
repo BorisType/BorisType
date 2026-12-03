@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 
 import { COMPILE_MODES, DEFAULT_COMPILE_MODE } from "@boristype/bt-ir";
-import { Option, program } from "commander";
+import { Command, Option, program } from "commander";
 import packageInfo from "../package.json";
 
 import { initCommand, buildCommand, linkCommand, artifactCommand, devCommand, pushCommand } from "./cli/commands";
 import type { BtcCompileOptions } from "./core/building/types";
+import { uploadCommand, execCommand, filesCommand } from "./cli/commands/remote";
 import { downloadCommand } from "./cli/commands/download";
 import { objectsApplyCommand } from "./cli/commands/objects";
-import type { PushCommandOptions } from "./core/pushing/types";
 
 // Реэкспорт типов для обратной совместимости
 export type { BtcCompileOptions, BtcConfiguration } from "./core/building/types";
@@ -64,50 +64,58 @@ program
     await artifactCommand(options);
   });
 
-// Команда dev
+function transportOption() {
+  return new Option("--transport <name>", "HCM transport (kestrel requires the experimental component)").choices(["soap", "kestrel"]);
+}
+
+function remoteOptions(command: Command) {
+  return command
+    .addOption(transportOption())
+    .option("--host <host>", "WSHCM server host")
+    .option("--port <port>", "WSHCM server port", Number)
+    .option("--username <username>", "Username for authentication")
+    .option("--password <password>", "Password for authentication")
+    .option("--https", "Use HTTPS", command.name() === "push" ? false : undefined);
+}
+
 program
   .command("dev")
   .description("Start development mode with watch")
+  .addOption(transportOption())
   .option("--no-push", "Disable auto-push to WSHCM server after linking")
-  .action(async (options: { push?: boolean }) => {
-    await devCommand({ push: options.push });
-  });
+  .action(devCommand);
 
-// Команда push (загрузка dist на WSHCM сервер)
-program
-  .command("push")
-  .description("Upload dist folder to WSHCM server")
-  .option("--host <host>", "WSHCM server host (default: localhost)")
-  .option("--port <port>", "WSHCM server port (default: 80)", parseInt)
-  .option("--username <username>", "Username for authentication (default: user1)")
-  .option("--password <password>", "Password for authentication (default: user1)")
-  .option("--https", "Use HTTPS instead of HTTP", false)
-  .action(async (options: PushCommandOptions) => {
-    await pushCommand(options);
-  });
+remoteOptions(
+  program
+    .command("push")
+    .description("Upload dist to HCM. Kestrel accepts files within the configured project root; module reinit requires SOAP."),
+).action(pushCommand);
 
-program
-  .command("download <source> <destination>")
-  .description("Download a physical HCM file or directory tree to a new local path")
+remoteOptions(
+  program.command("download <source> <destination>").description("Download a physical HCM file or directory tree to a new local path"),
+)
   .option("--chunk-size <bytes>", "Raw bytes per request (default 262144, maximum 4194304)", Number)
-  .option("--host <host>", "WSHCM server host")
-  .option("--port <port>", "WSHCM server port", Number)
-  .option("--username <username>", "Username for authentication")
-  .option("--password <password>", "Password for authentication")
-  .option("--https", "Use HTTPS")
   .action(downloadCommand);
 
-program
-  .command("objects")
-  .description("Manage individual platform objects")
-  .command("apply <file>")
-  .description("Create or patch one HCM object from <objectType>/<decimal ID>.xml")
+remoteOptions(program.command("upload <source> <destination>").description("Upload a file or directory to an HCM directory in chunks"))
+  .option("--chunk-size <bytes>", "Raw bytes per batch (default and maximum 4194304)", Number)
+  .action(uploadCommand);
+
+remoteOptions(
+  program
+    .command("exec <file>")
+    .description("Run a UTF-8 BorisScript file once and print JSON. Kestrel requires the same revision installed on the node."),
+).action(execCommand);
+
+remoteOptions(
+  program
+    .command("files")
+    .description("Run filesystem operations from stdin, one {method,input} JSON per line. Read tokens live for this process."),
+).action(filesCommand);
+
+const objects = program.command("objects").description("Manage individual platform objects");
+remoteOptions(objects.command("apply <file>").description("Create or patch one HCM object from <objectType>/<decimal ID>.xml"))
   .option("--dry-run", "Preview the changes on the server")
-  .option("--host <host>", "WSHCM server host")
-  .option("--port <port>", "WSHCM server port")
-  .option("--username <username>", "Username for authentication")
-  .option("--password <password>", "Password for authentication")
-  .option("--https", "Use HTTPS")
   .action(objectsApplyCommand);
 
 program.parseAsync(process.argv).catch((error: Error) => {

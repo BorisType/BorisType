@@ -40,15 +40,18 @@ const template = readFileSync(new URL("../../resources/execute.bs", import.meta.
 /** Execute once in the server account context, without a file DLL or automatic retry. */
 export async function executeBorisScript(evaluator: WshcmEvaluator, input: z.input<typeof wshcmSchemas.execute>): Promise<ExecutionResult> {
   const { code } = wshcmSchemas.execute.parse(input);
-  const literal = JSON.stringify(code)
-    .replace(/\u2028/g, "\\u2028")
-    .replace(/\u2029/g, "\\u2029");
-  const source = template.replace(/\$\{(codeLiteral|projectionSource)\}/g, (_, name: string) =>
-    name === "codeLiteral" ? literal : projectionSource,
-  );
   let response: unknown;
   try {
-    response = await evaluator.eval(source);
+    if (evaluator.directScriptCall) {
+      response = await evaluator.directScriptCall(code);
+    } else {
+      const literal = JSON.stringify(code)
+        .replace(/\u2028/g, "\\u2028")
+        .replace(/\u2029/g, "\\u2029");
+      const parts = { projectionSource, declareSource: `var _execSource = ${literal};`, scriptBody: "return eval(_execSource);" };
+      const source = template.replace(/\$\{(projectionSource|declareSource|scriptBody)\}/g, (_, name: keyof typeof parts) => parts[name]);
+      response = await evaluator.eval(source);
+    }
   } catch (cause) {
     throw new WshcmExecutionError("transport", cause);
   }
@@ -67,7 +70,12 @@ export async function executeBorisScript(evaluator: WshcmEvaluator, input: z.inp
     let result: ExecutionResult;
     if (response.ok) {
       if (response.error !== null) throw new Error("Successful execution response contains an error");
-      result = { ok: true, value: projectionDecoder()(response.value, 0), output, outputTruncated: response.outputTruncated };
+      result = {
+        ok: true,
+        value: projectionDecoder(!!evaluator.directScriptCall)(response.value, 0),
+        output,
+        outputTruncated: response.outputTruncated,
+      };
     } else {
       if (
         response.value !== null ||

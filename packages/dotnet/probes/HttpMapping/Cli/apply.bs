@@ -1,0 +1,38 @@
+// Compiled into the component's private code library alongside the startup patcher.
+function BtCliPrepare(xml, objectType, id, dryRun) {
+    var result = BtStartupResult(objectType, id, dryRun);
+    var state = {result:result, needsSave:false};
+    try {
+        var plan = BtStartupPrepare(xml, result);
+        var node;
+        for (node in plan.nodes) {
+            if (node.parentIndex == 0 && node.name == 'doc_info') throw 'doc_info is maintained by WebSoft';
+        }
+        BtStartupRecheck(plan, result);
+        if (result.changed && !dryRun) {
+            state.plan = plan;
+            state.candidate = plan.candidate;
+            state.needsSave = true;
+        } else {
+            result.status = !result.changed ? 'unchanged' : (plan.exists ? 'would_update' : 'would_create');
+            result.phase = 'done';
+            result.ok = true;
+        }
+    }
+    catch (err) { result.error = StrLeftCharRange(String(err), 2000); }
+    state.receipt = EncodeJson(result);
+    return state;
+}
+
+function BtCliReadback(state) {
+    var result = state.result;
+    result.writeStatus = 'saved';
+    try {
+        BtStartupReadback(state.plan, result);
+        result.status = state.plan.exists ? 'updated' : 'created';
+        result.phase = 'done';
+        result.ok = true;
+    }
+    catch (err) { result.error = StrLeftCharRange(String(err), 2000); }
+    return EncodeJson(result);
+}

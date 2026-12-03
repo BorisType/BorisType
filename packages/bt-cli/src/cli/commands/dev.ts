@@ -14,6 +14,7 @@ import { DevCoordinator, WatchPackage } from "../../core/building/coordinator";
 export interface DevCommandOptions {
   /** Включён ли авто-push после линковки (по умолчанию true, отключается через --no-push) */
   push?: boolean;
+  transport?: "soap" | "kestrel";
 }
 
 /**
@@ -53,7 +54,7 @@ export async function devCommand(options: DevCommandOptions = {}): Promise<void>
   let pushQueue: DebouncedPushQueue | null = null;
   if (enablePush) {
     logger.info("📤 Auto-push enabled (use --no-push to disable)");
-    const connectionOptions = resolvePushConnectionOptions(projectPath);
+    const connectionOptions = resolvePushConnectionOptions(projectPath, { transport: options.transport });
     logger.info(`📡 Server: ${connectionOptions.https ? "https" : "http"}://${connectionOptions.host}:${connectionOptions.port}`);
     const distPath = path.join(projectPath, "dist");
     const session = new DeploySession(connectionOptions);

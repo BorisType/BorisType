@@ -42,6 +42,7 @@ export class DeploySession {
   private client: WshcmClient | null = null;
   private evaluator: Evaluator | null = null;
   private initialized = false;
+  private filesRoot?: string;
 
   /**
    * Создаёт новую deploy-сессию
@@ -59,16 +60,21 @@ export class DeploySession {
    */
   async initialize(): Promise<void> {
     this.client = new WshcmClient({
+      transport: this.connectionOptions.transport,
       overHttps: this.connectionOptions.https,
       host: this.connectionOptions.host,
       port: this.connectionOptions.port,
       username: this.connectionOptions.username,
       password: this.connectionOptions.password,
     });
-    await this.client.initialize();
-
-    this.evaluator = this.client.createEvaluator();
-    await this.evaluator.initialize();
+    if (this.connectionOptions.transport === "kestrel") {
+      this.filesRoot = (await this.client.getTransportStatus()).filesRoot;
+      this.evaluator = this.client.createEvaluator();
+    } else {
+      await this.client.initialize();
+      this.evaluator = this.client.createEvaluator();
+      await this.evaluator.initialize();
+    }
 
     this.initialized = true;
   }
@@ -88,7 +94,7 @@ export class DeploySession {
     try {
       await this.executePush(distPath);
     } catch (error) {
-      if (this.isNetworkError(error)) {
+      if (this.connectionOptions.transport !== "kestrel" && this.isNetworkError(error)) {
         logger.warning("⚠️ Network error during push, attempting reconnect...");
         try {
           await this.reconnect();
@@ -108,12 +114,13 @@ export class DeploySession {
   async close(): Promise<void> {
     if (this.evaluator) {
       try {
-        await this.evaluator.close();
+        if (this.filesRoot === undefined) await this.evaluator.close();
       } catch {
         // Игнорируем ошибки при закрытии
       }
       this.evaluator = null;
     }
+    this.filesRoot = undefined;
     this.client = null;
     this.initialized = false;
   }
@@ -122,6 +129,10 @@ export class DeploySession {
    * Выполняет push без retry-логики
    */
   private async executePush(distPath: string): Promise<void> {
+    if (this.filesRoot !== undefined) {
+      await uploadDist(this.evaluator!, distPath, undefined, this.filesRoot);
+      return;
+    }
     await uploadDist(this.evaluator!, distPath);
     await reinitModules(this.evaluator!, distPath);
   }
@@ -142,6 +153,7 @@ export class DeploySession {
 
     // Пересоздаём клиент и evaluator
     this.client = new WshcmClient({
+      transport: this.connectionOptions.transport,
       overHttps: this.connectionOptions.https,
       host: this.connectionOptions.host,
       port: this.connectionOptions.port,

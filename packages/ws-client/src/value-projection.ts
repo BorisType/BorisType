@@ -45,7 +45,7 @@ export function decodeCarrierString(value: unknown): string {
 }
 
 /** One bounded decoder per response; preserves the shared native typed carrier. */
-export function projectionDecoder(): (value: unknown, depth: number) => WshcmValue {
+export function projectionDecoder(jsonScalars = false): (value: unknown, depth: number) => WshcmValue {
   let values = 0;
   const active = new WeakSet<object>();
   let textBytes = 0;
@@ -70,6 +70,27 @@ export function projectionDecoder(): (value: unknown, depth: number) => WshcmVal
       if (Array.isArray(value)) {
         if (!carrierArray(value)) invalid("malformed array carrier");
         return value.map((entry) => decode(entry, depth + 1));
+      }
+      if (jsonScalars && carrierRecord(value, ["integer"])) {
+        const raw = value.integer;
+        if (typeof raw !== "string" || !/^(?:0|-?[1-9][0-9]{0,18})$/.test(raw)) invalid("invalid signed int64");
+        const integer = BigInt(raw);
+        if (integer < -(1n << 63n) || integer >= 1n << 63n) invalid("integer outside signed int64");
+        return integer;
+      }
+      if (jsonScalars && carrierRecord(value, ["special"])) {
+        switch (value.special) {
+          case "undefined":
+            return undefined;
+          case "NaN":
+            return NaN;
+          case "Infinity":
+            return Infinity;
+          case "-Infinity":
+            return -Infinity;
+          default:
+            invalid("unknown special value");
+        }
       }
       if (!carrierRecord(value, ["entries"]) || !carrierArray(value.entries)) invalid("malformed record carrier");
       const result: Record<string, WshcmValue> = {};

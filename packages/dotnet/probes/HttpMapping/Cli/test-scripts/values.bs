@@ -1,0 +1,1 @@
+return { limits: [Int("-9223372036854775808"), Int("9223372036854775807")], missing: undefined, real: 1.25, special: [Real("NaN"), Real("Infinity"), Real("-Infinity"), Real("-0.0")], text: "line1\r\nline2", xml: OpenDocFromStr("<root><name>hello</name></root>").TopElem };

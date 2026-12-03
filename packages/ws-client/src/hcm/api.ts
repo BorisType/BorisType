@@ -29,6 +29,7 @@ export class WshcmApi {
   ) {
     this.runtime = new WshcmRuntime(evaluator, runtimeOptions);
     this.files = new WshcmFiles({
+      directFileCall: evaluator.directFileCall,
       eval: async (code) => {
         const status = await this.runtime.requireReady();
         if (status.expected?.id !== "BorisType.FileSystem" || status.expected.apiVersion !== 2) {

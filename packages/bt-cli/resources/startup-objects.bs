@@ -101,7 +101,7 @@ function BtStartupPrepare(xmlText, result) {
         exists:exists,original:original,candidate:candidate};
 }
 
-function BtStartupFinish(plan, result) {
+function BtStartupRecheck(plan, result) {
     var id = result.id; var objectType = result.objectType;
     if (!plan.exists && !result.dryRun) {
         result.phase = 'bind';
@@ -116,6 +116,19 @@ function BtStartupFinish(plan, result) {
         BtStartupCheckDoc(fresh, id, objectType, plan.formUrl);
         if (fresh.TopElem.Xml != plan.original) throw 'Object changed before Save';
     }
+}
+
+function BtStartupReadback(plan, result) {
+    result.phase = 'readback';
+    var fresh = OpenDoc(plan.url);
+    BtStartupCheckDoc(fresh, result.id, result.objectType, plan.formUrl);
+    var savedXml = fresh.TopElem.Xml;
+    BtPatchDocument(fresh.TopElem, plan.source, plan.nodes, false, true);
+    if (fresh.TopElem.Xml != savedXml) throw 'Readback differs from the requested patch';
+}
+
+function BtStartupFinish(plan, result) {
+    BtStartupRecheck(plan, result);
     if (!result.changed) result.status = 'unchanged';
     else if (result.dryRun) result.status = plan.exists ? 'would_update' : 'would_create';
     else {
@@ -123,12 +136,7 @@ function BtStartupFinish(plan, result) {
         result.writeStatus = 'unknown';
         plan.candidate.Save();
         result.writeStatus = 'saved';
-        result.phase = 'readback';
-        fresh = OpenDoc(plan.url);
-        BtStartupCheckDoc(fresh, id, objectType, plan.formUrl);
-        var savedXml = fresh.TopElem.Xml;
-        BtPatchDocument(fresh.TopElem, plan.source, plan.nodes, false, true);
-        if (fresh.TopElem.Xml != savedXml) throw 'Readback differs from the requested patch';
+        BtStartupReadback(plan, result);
         result.status = plan.exists ? 'updated' : 'created';
     }
     result.ok = true;

@@ -1,0 +1,154 @@
+using System.Text.Json;
+using BorisType.FileSystem;
+using Datex.Core;
+using Datex.Global;
+using Microsoft.AspNetCore.Http;
+
+namespace BorisType.CliTransport;
+
+internal static class FileEndpoint
+{
+    private const int MaxRequestBytes = 9 * 1024 * 1024;
+    private static readonly SemaphoreSlim Mutations = new(1, 1);
+    internal static readonly string RootUrl = Environment.GetEnvironmentVariable("BORISTYPE_CLI_FILES_ROOT") ?? "x-local://data_local/";
+    private static readonly Lazy<bool> FileApiReady = new(() =>
+    {
+        using var metadata = JsonDocument.Parse(LibraryInfo.GetMetadataJson());
+        return metadata.RootElement.GetProperty("apiVersion").GetInt32() == 2;
+    });
+    private sealed record FileCall(string Method, string Path, string? Destination, JsonElement Options, long Actor);
+
+    internal static async Task Handle(HttpContext context)
+    {
+        var request = context.Request;
+        var response = context.Response;
+        response.Headers["X-BorisType-Files"] = "1";
+        response.Headers.CacheControl = "no-store";
+        if (!HttpMethods.IsPost(request.Method))
+        {
+            response.Headers.Allow = "POST";
+            response.StatusCode = 405;
+            return;
+        }
+        if (request.QueryString.HasValue || !request.HasJsonContentType() || request.Headers.ContainsKey("Content-Encoding"))
+        { response.StatusCode = 400; return; }
+        if (request.ContentLength is null) { response.StatusCode = 411; return; }
+        if (request.ContentLength > MaxRequestBytes) { response.StatusCode = 413; return; }
+
+        string? result = null;
+        try
+        {
+            using var body = await JsonDocument.ParseAsync(request.Body, cancellationToken: context.RequestAborted);
+            FileCall? call = null;
+            int admission = AdminAccess.Check(request, (scope, actor) => call = ResolveCall(scope, actor, body.RootElement));
+            if (admission != 204)
+            {
+                if (admission == 401) response.Headers.WWWAuthenticate = "Basic realm=\"WebSoft HCM\", charset=\"UTF-8\"";
+                response.StatusCode = admission;
+                return;
+            }
+            try
+            {
+                if (!FileApiReady.Value) { response.StatusCode = 503; return; }
+            }
+            catch (Exception) { response.StatusCode = 503; return; }
+            if (call!.Method is "WriteJson" or "EditJson" or "DeleteJson" or "CreateDirectoryJson" or "MoveJson" or "UploadFinish")
+            {
+                await Mutations.WaitAsync(context.RequestAborted);
+                try { result = Execute(call, context.RequestAborted); }
+                finally { Mutations.Release(); }
+            }
+            else result = Execute(call, context.RequestAborted);
+        }
+        catch (Exception error) when (error is JsonException or InvalidDataException or ArgumentException or KeyNotFoundException or FormatException or InvalidOperationException)
+        { response.StatusCode = 400; return; }
+        catch (UnauthorizedAccessException) { response.StatusCode = 403; return; }
+        catch (FileNotFoundException) { response.StatusCode = 404; return; }
+        catch (DirectoryNotFoundException) { response.StatusCode = 404; return; }
+        catch (IOException) { response.StatusCode = 409; return; }
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested) { return; }
+        catch (Exception) { response.StatusCode = 503; return; }
+
+        response.ContentType = "application/json; charset=utf-8";
+        await response.WriteAsync(result!, context.RequestAborted);
+    }
+
+    private static FileCall ResolveCall(DatexGlobal scope, long actor, JsonElement body)
+    {
+        if (body.ValueKind != JsonValueKind.Object || body.GetProperty("method").ValueKind != JsonValueKind.String ||
+            body.GetProperty("options").ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException();
+        var method = body.GetProperty("method").GetString()!;
+        var options = body.GetProperty("options");
+        if (!Uri.TryCreate(RootUrl, UriKind.Absolute, out var rootUrl) || rootUrl.Scheme != "x-local" ||
+            rootUrl.Host.Length == 0 || rootUrl.UserInfo.Length != 0 || rootUrl.Query.Length != 0 || rootUrl.Fragment.Length != 0)
+            throw new NotSupportedException("Invalid configured file root");
+        var root = Resolve(scope, RootUrl);
+        // Trusted component code and installed object declarations live outside the writable project.
+        foreach (var url in new[] { "x-local://components/bt_cli_transport_v1/", "x-local://wt/bt-startup-objects/" })
+        {
+            var trusted = Resolve(scope, url);
+            if (Contains(root, trusted) || Contains(trusted, root))
+                throw new NotSupportedException("File root overlaps a protected deployment directory");
+        }
+        bool transfer = method is "DownloadInfo" or "DownloadChunk" or "UploadBegin" or "UploadChunk" or "UploadFinish" or "UploadCancel";
+        var path = ResolveDataPath(scope, root, body.GetProperty("path"), transfer);
+        var destination = method == "MoveJson" ? ResolveDataPath(scope, root, options.GetProperty("destination")) : null;
+        return new FileCall(method, path, destination, options, actor);
+    }
+
+    private static string Execute(FileCall call, CancellationToken cancellation)
+    {
+        var (method, path, destination, options, actor) = call;
+        var json = options.GetRawText();
+        return method switch
+        {
+            "ReadJson" => Files.ReadJson(path, json),
+            "WriteJson" => Files.WriteJson(path, json),
+            "EditJson" => Files.EditJson(path, json),
+            "ListJson" => Files.ListJson(path, json),
+            "DeleteJson" => Files.DeleteJson(path, json),
+            "CreateDirectoryJson" => Files.CreateDirectoryJson(path, json),
+            "InfoJson" => Files.InfoJson(path, json),
+            "MoveJson" => Files.MoveJson(path, JsonSerializer.Serialize(new { destination })),
+            "FindJson" => Search.FindJsonWithCancellation(path, json, cancellation),
+            "DownloadInfo" => TransferFiles.Info(path, options),
+            "DownloadChunk" => TransferFiles.Read(path, options),
+            "UploadBegin" => Uploads.Begin(actor, path, options),
+            "UploadChunk" => Uploads.Append(actor, path, options),
+            "UploadFinish" => Uploads.Finish(actor, path, options),
+            "UploadCancel" => Uploads.Cancel(actor, path, options),
+            _ => throw new InvalidDataException()
+        };
+    }
+
+    private static bool Contains(string parent, string path)
+    {
+        var relative = Path.GetRelativePath(parent, path);
+        return !Path.IsPathRooted(relative) && relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+    }
+
+    private static string Resolve(DatexGlobal scope, string url) =>
+        scope.Invoke(BmCallType.Method, "UrlToFilePath", [url], typeof(string)) is string path && Path.IsPathFullyQualified(path)
+            ? Path.GetFullPath(path) : throw new InvalidDataException();
+
+    private static string ResolveDataPath(DatexGlobal scope, string root, JsonElement input, bool transfer = false)
+    {
+        if (input.ValueKind != JsonValueKind.String) throw new InvalidDataException();
+        var url = input.GetString()!;
+        if (url.Length > 4096 || url.IndexOfAny(['\0', '?', '#']) >= 0) throw new InvalidDataException();
+        string full;
+        if (url.StartsWith("x-local://", StringComparison.Ordinal) ||
+            transfer && (url.StartsWith("file://", StringComparison.Ordinal) || url.StartsWith("x-app://", StringComparison.Ordinal)))
+            full = Resolve(scope, url);
+        else if (transfer && Path.IsPathFullyQualified(url)) full = Path.GetFullPath(url);
+        else throw new UnauthorizedAccessException();
+        var relative = Path.GetRelativePath(root, full);
+        if (Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            throw new UnauthorizedAccessException();
+        if (OperatingSystem.IsWindows() && relative != ".")
+            foreach (var segment in relative.Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+                TransferFiles.Segment(segment);
+        return full;
+    }
+}

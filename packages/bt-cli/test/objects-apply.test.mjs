@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import http from "node:http";
@@ -84,4 +85,59 @@ test("apply refuses an inconsistent acknowledgement or dropped response and neve
   }
   assert.equal(writes, 3);
   assert.equal(closes, 3);
+});
+
+test("Kestrel apply previews local XML, pins a write to its bytes and never redispatches a lost reply", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "btc-apply-direct-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, "cost_center/37.xml");
+  fs.mkdirSync(path.dirname(file));
+  const xml = "<cost_center><name>Центр</name></cost_center>";
+  const bytes = Buffer.from("\uFEFF" + xml);
+  fs.writeFileSync(file, bytes);
+  const calls = [];
+  const server = http.createServer(async (req, res) => {
+    let text = "";
+    for await (const chunk of req) text += chunk;
+    calls.push({ path: req.url, method: req.method, body: JSON.parse(text) });
+    if (calls.length === 2) return res.destroy();
+    res.setHeader("X-BorisType-Objects", "1");
+    if (calls.length === 3) return res.writeHead(409).end();
+    res.end(
+      JSON.stringify({
+        id: "37",
+        objectType: "cost_center",
+        dryRun: true,
+        ok: true,
+        phase: "done",
+        changed: true,
+        status: "would_create",
+        writeStatus: "not_attempted",
+      }),
+    );
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  t.after(() => new Promise((done) => server.close(done)));
+  const apply = (...args) =>
+    promisify(execFile)(
+      process.execPath,
+      [cli, "objects", "apply", file, "--transport", "kestrel", "--host", "127.0.0.1", "--port", String(server.address().port), ...args],
+      { cwd: root },
+    );
+  assert.equal(JSON.parse((await apply("--dry-run")).stdout).status, "would_create");
+  await assert.rejects(() => apply(), /outcome unknown/i);
+  await assert.rejects(
+    () => apply(),
+    (err) => /HTTP 409/.test(err.stderr) && !/outcome unknown/i.test(err.stderr),
+  );
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  assert.deepEqual(
+    calls.map((c) => c.body),
+    [
+      { objectType: "cost_center", id: "37", dryRun: true, xml },
+      { objectType: "cost_center", id: "37", dryRun: false, sha256: hash },
+      { objectType: "cost_center", id: "37", dryRun: false, sha256: hash },
+    ],
+  );
+  assert.ok(calls.every((c) => c.path === "/api/boristype/v1/objects/apply" && c.method === "POST"));
 });

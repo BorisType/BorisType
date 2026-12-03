@@ -18,8 +18,10 @@ npx btc dev
 ```
 
 **Auto-push включён по умолчанию** и использует `btconfig.properties` из текущей
-директории. Флаги подключения команды `push` у `dev` отсутствуют. Нет и флага
-`--compile-mode`.
+директории. Флаг `--transport soap|kestrel` переопределяет транспорт из файла. Адрес и
+учётную запись `dev` читает из конфигурации проекта.
+
+С `--transport kestrel` начальная публикация и последующие пересборки отправляют файлы через прямой .NET API. Например, при корне `x-local://data_local/` проект с `ws:root=data_local/myapp` может публиковать `dist/data_local/myapp/`, если сборка содержит только это дерево. Если линковка также создала `dist/source/api_ext.xml` или компоненты вне корня, auto-push остановит эту отправку до записи. Для полного deploy с reinit укажите `--transport soap`.
 
 ## Координация мультипакетных проектов
 
@@ -99,6 +101,6 @@ replacement с сохранением состояния приложения.
 
 ## Конфигурация
 
-Единственный специфический CLI флаг — `--no-push`.
+Флаг `--no-push` отключает отправку сборок.
 См. [Push & Deploy](./push-deploy), [линковку](./linking) и
 [внутренние основания watch](https://github.com/BorisType/BorisType/blob/main/refs/cli/build-and-watch.md).

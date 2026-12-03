@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>BorisType.CliTransport.V1</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/BorisType.FileSystem/BorisType.FileSystem.csproj" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Reference Include="Websoft.Commons" HintPath="$(WebsoftReferenceDir)/Websoft.Commons.dll" Private="false" />
+    <Reference Include="Datex.Core" HintPath="$(WebsoftReferenceDir)/Datex.Core.dll" Private="false" />
+    <Reference Include="Datex.Global" HintPath="$(WebsoftReferenceDir)/Datex.Global.dll" Private="false" />
+    <Reference Include="Datex.XHTTP" HintPath="$(WebsoftReferenceDir)/Datex.XHTTP.dll" Private="false" />
+    <Reference Include="Datex.log" HintPath="$(WebsoftReferenceDir)/Datex.log.dll" Private="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="package/**/*" CopyToOutputDirectory="PreserveNewest" />
+    <PatchSource Include="../../../../ws-client/resources/object-patch.bs;../../../../bt-cli/resources/startup-xml.bs;../../../../bt-cli/resources/startup-objects.bs;apply.bs" />
+  </ItemGroup>
+  <Target Name="AssembleObjectLibrary" AfterTargets="Build" Inputs="@(PatchSource);assemble-library.mjs;$(MSBuildProjectFullPath)" Outputs="$(TargetDir)package/spxml/objects.bs">
+    <Exec Command="node &quot;$(MSBuildProjectDirectory)/assemble-library.mjs&quot; &quot;$(TargetDir)package/spxml/objects.bs&quot; @(PatchSource->'&quot;%(FullPath)&quot;', ' ')" />
+  </Target>
+</Project>

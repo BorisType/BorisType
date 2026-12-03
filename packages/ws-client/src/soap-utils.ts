@@ -151,6 +151,11 @@ function buildArgumentValue(arg: unknown, ancestors: Set<object>): ValueElement 
   }
 }
 
+/** Typed fields shared by both wire formats. */
+export function encodeArguments(args: unknown[]): ValueElement[] {
+  return Array.from(args, (arg) => buildArgumentValue(arg, new Set()));
+}
+
 /**
  * Render a CallMethod SOAP request. Values must satisfy the recursive
  * WshcmValue contract; bigint is signed int64, and every number is SOAP real.
@@ -158,7 +163,7 @@ function buildArgumentValue(arg: unknown, ancestors: Set<object>): ValueElement 
  */
 export function renderRequest(lib: string, method: string, methodArgs: unknown[]): string {
   const argData: Record<string, ValueElement> = Object.create(null);
-  for (let i = 0; i < methodArgs.length; i++) argData[`arg-${i}`] = buildArgumentValue(methodArgs[i], new Set());
+  for (const [i, value] of encodeArguments(methodArgs).entries()) argData[`arg-${i}`] = value;
   const request = soapBuilder.build({
     "?xml": { "@_version": "1.0", "@_encoding": "utf-8" },
     "soap:Envelope": {
@@ -225,7 +230,7 @@ function parseInteger(text: string): bigint {
 }
 
 /** Decode typed SOAP data without coercing unsupported or malformed values. */
-function parseResultValue(element: unknown): WshcmValue {
+export function parseResultValue(element: unknown): WshcmValue {
   if (!element || typeof element !== "object" || Array.isArray(element)) throw new WshcmException("Malformed typed SOAP value");
   const record = element as Record<string, unknown>;
   const valueType = record["@_VALUE-TYPE"];

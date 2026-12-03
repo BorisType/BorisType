@@ -1,17 +1,17 @@
 import { readFileSync, statSync } from "node:fs";
-import { WshcmClient } from "@boristype/ws-client";
+import { UnauthorizedError, WshcmClient, WshcmDispatchError } from "@boristype/ws-client";
 import { resolvePushConnectionOptions } from "../../core/pushing/config";
 import type { PushCommandOptions } from "../../core/pushing/types";
 import { startupObjectIdentity, startupObjectLibrary } from "../../core/startup-object-library";
 
 const byteLimit = 256 * 1024;
 
-function readXml(file: string): string {
+function readXml(file: string) {
   const stat = statSync(file);
   if (!stat.isFile() || stat.size < 1 || stat.size > byteLimit) throw new Error("Expected a UTF-8 XML file of 1 byte to 256 KiB");
   const bytes = readFileSync(file);
   if (bytes.length > byteLimit) throw new Error("XML exceeds 256 KiB");
-  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  return { xml: new TextDecoder("utf-8", { fatal: true }).decode(bytes), bytes };
 }
 
 function stringLiteral(value: string): string {
@@ -46,28 +46,39 @@ function readReceipt(response: unknown, id: string, objectType: string, dryRun: 
 
 export async function objectsApplyCommand(file: string, options: PushCommandOptions & { dryRun?: boolean }): Promise<void> {
   const { id, objectType } = startupObjectIdentity(file);
-  const xml = readXml(file);
+  const { xml, bytes } = readXml(file);
   const dryRun = options.dryRun === true;
-  const code =
-    startupObjectLibrary() +
-    "\nreturn EncodeJson(BtApplyStartupObject(" +
-    [stringLiteral(xml), stringLiteral(objectType), stringLiteral(id), String(dryRun)].join(", ") +
-    "));";
-  const { https, host, port, username, password } = resolvePushConnectionOptions(process.cwd(), options);
-  const client = new WshcmClient({ overHttps: https, host, port, username, password });
-  await client.initialize();
-  const evaluator = client.createEvaluator();
-  try {
-    await evaluator.initialize();
+  const { https, ...connection } = resolvePushConnectionOptions(process.cwd(), options);
+  const client = new WshcmClient({ overHttps: https, ...connection });
+  async function report(apply: () => Promise<unknown>) {
     let result;
     try {
-      result = readReceipt(await evaluator.eval(code), id, objectType, dryRun);
+      result = readReceipt(await apply(), id, objectType, dryRun);
     } catch (error) {
+      if (
+        connection.transport === "kestrel" &&
+        (error instanceof UnauthorizedError || (error instanceof WshcmDispatchError && !error.dispatched))
+      )
+        throw error;
       const message = dryRun ? "Preview failed" : "Apply outcome unknown. Check the object before retrying";
       throw new Error(message + ": " + (error as Error).message, { cause: error });
     }
     console.log(JSON.stringify(result));
     if (!result.ok) process.exitCode = 1;
+  }
+  if (connection.transport === "kestrel") {
+    return report(() => client.applyProjectObject(objectType, id, bytes, dryRun));
+  }
+  const code =
+    startupObjectLibrary() +
+    "\nreturn EncodeJson(BtApplyStartupObject(" +
+    [stringLiteral(xml), stringLiteral(objectType), stringLiteral(id), String(dryRun)].join(", ") +
+    "));";
+  await client.initialize();
+  const evaluator = client.createEvaluator();
+  try {
+    await evaluator.initialize();
+    await report(() => evaluator.eval(code));
   } finally {
     if (!(await evaluator.close())) console.error("Temporary evaluator cleanup unconfirmed");
   }

@@ -32,6 +32,7 @@ export function parseBtConfigProperties(cwd: string): PartialPushConnectionOptio
   const result = parsePropertiesFile(path.join(cwd, "btconfig.properties"));
 
   return {
+    transport: parseTransport(result["transport"]),
     https: result["https"] === "true" ? true : undefined,
     host: result["host"] || undefined,
     port: result["port"] ? parseInt(result["port"], 10) : undefined,
@@ -51,10 +52,16 @@ export function resolvePushConnectionOptions(cwd: string, cliOptions: PartialPus
   const configOptions = parseBtConfigProperties(cwd);
 
   return {
+    transport: cliOptions.transport ?? configOptions.transport ?? "soap",
     https: cliOptions.https ?? configOptions.https ?? DEFAULTS.https,
     host: cliOptions.host ?? configOptions.host ?? DEFAULTS.host,
     port: cliOptions.port ?? configOptions.port ?? DEFAULTS.port,
     username: cliOptions.username ?? configOptions.username ?? DEFAULTS.username,
     password: cliOptions.password ?? configOptions.password ?? DEFAULTS.password,
   };
+}
+
+export function parseTransport(value: string | undefined): PushConnectionOptions["transport"] {
+  if (value === undefined || value === "soap" || value === "kestrel") return value;
+  throw new Error("Expected transport=soap or transport=kestrel");
 }

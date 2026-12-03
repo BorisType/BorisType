@@ -7,6 +7,7 @@ import { inspect } from "node:util";
 const { WSHCM_USERNAME: username, WSHCM_PASSWORD: password } = process.env;
 if (!username || !password) throw new Error("Set WSHCM_USERNAME and WSHCM_PASSWORD for the existing HCM stand");
 const client = new WshcmClient({
+  transport: process.env.WSHCM_TRANSPORT ?? "soap",
   overHttps: process.env.WSHCM_HTTPS === "true",
   host: process.env.WSHCM_HOST || "127.0.0.1",
   port: process.env.WSHCM_PORT || "80",

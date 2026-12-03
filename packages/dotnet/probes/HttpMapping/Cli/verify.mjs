@@ -1,0 +1,382 @@
+// Opt-in against a disposable HCM node with the component already installed.
+import assert from "node:assert/strict";
+import { execFile, spawn } from "node:child_process";
+import { randomBytes, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { createServer, request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { mkdtemp, mkdir, writeFile, rm, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { setTimeout as delay } from "node:timers/promises";
+import { WshcmApi, WshcmClient } from "../../../../ws-client/build/index.js";
+
+const { WSHCM_HOST: host, WSHCM_USERNAME: username, WSHCM_PASSWORD: password } = process.env;
+assert.ok(host && username && password, "Set WSHCM_HOST, WSHCM_USERNAME and WSHCM_PASSWORD");
+const port = process.env.WSHCM_PORT || 80;
+const https = process.env.WSHCM_HTTPS === "true";
+const base = { host, port, username, password, overHttps: https };
+const cli = fileURLToPath(new URL("../../../../bt-cli/build/index.js", import.meta.url));
+const local = await mkdtemp(join(tmpdir(), "btc-http-test-"));
+const root = "x-local://data_local/btc-" + randomUUID();
+const fixture = (name) => fileURLToPath(new URL("./test-scripts/" + name + ".bs", import.meta.url));
+const authorCode = await readFile(fixture("author"), "utf8");
+const direct = join(local, "direct");
+const noProxy = [process.env.NO_PROXY, process.env.no_proxy, "127.0.0.1"].filter(Boolean).join(",");
+const directEnv = { ...process.env, NO_PROXY: noProxy, no_proxy: noProxy };
+const runDirect = (...args) => promisify(execFile)(process.execPath, [cli, ...args], { cwd: direct, env: directEnv, timeout: 90000 });
+// For CLI acceptance, reject every call to admin pages or the SP-XML bridge.
+let requests = 0;
+const unexpectedPaths = [];
+const proxy = createServer((req, res) => {
+  const allowed =
+    req.method === "GET"
+      ? req.url === "/api/boristype/v1/status"
+      : req.method === "POST" &&
+        (req.url === "/api/boristype/v1/files" ||
+          req.url === "/api/boristype/v1/objects/apply" ||
+          /^\/api\/boristype\/v1\/scripts\/[0-9a-f]{64}$/.test(req.url));
+  if (!allowed) {
+    unexpectedPaths.push(req.url);
+    res.writeHead(404).end();
+    return;
+  }
+  requests++;
+  const upstream = (https ? httpsRequest : httpRequest)(
+    {
+      hostname: host,
+      port,
+      method: req.method,
+      path: req.url,
+      headers: { ...req.headers, host: `${host}:${port}` },
+    },
+    (reply) => {
+      res.writeHead(reply.statusCode, reply.headers);
+      reply.pipe(res);
+    },
+  );
+  upstream.on("error", () => res.destroy());
+  req.pipe(upstream);
+});
+async function verifyDispatchRights() {
+  const control = new WshcmClient(base);
+  await control.initialize();
+  const ev = control.createEvaluator();
+  const tag = "btc" + randomUUID().replaceAll("-", "");
+  const module = "x-local://data_local/" + tag + ".bs";
+  const marker = "x-local://data_local/" + tag + ".txt";
+  const account = { username: tag, password: randomBytes(20).toString("hex") };
+  let accountId;
+  try {
+    await control.callMethod("tools", "put_url_text_server", [
+      module,
+      [
+        '"META:ALLOW-CALL-FROM-CLIENT:1"',
+        "function visible() { return 47; }",
+        "function internal_only() { return 53; }",
+        '"META:ALLOW-CALL-FROM-CLIENT:1"',
+        `function mark(value) { PutUrlText("${marker}", value); return true; }`,
+      ].join("\n"),
+    ]);
+    accountId = await ev.eval(`var d=OpenNewDoc("x-local://wtv/wtv_collaborator.xmd");d.BindToDb(DefaultDb);
+      d.TopElem.code="${tag}";d.TopElem.login="${tag}";d.TopElem.password="${account.password}";
+      d.TopElem.lastname="CLI acceptance";d.TopElem.access.is_arm_admin=false;d.Save();return StrInt(d.DocID);`);
+    assert.match(accountId, /^[0-9]+$/);
+    async function status(client, method) {
+      try {
+        return (await client.callMethod(module, method)) === 47n ? "allowed" : "unexpected";
+      } catch (error) {
+        return error.statusCode ?? error.name;
+      }
+    }
+    const results = [];
+    for (const transport of ["soap", "kestrel"]) {
+      const client = new WshcmClient({ ...base, transport });
+      assert.equal(await status(client, "visible"), "allowed");
+      const privateCall = await status(client, "internal_only");
+      const restricted = await status(new WshcmClient({ ...base, ...account, transport }), "visible");
+      const invalid = await status(new WshcmClient({ ...base, password: randomUUID(), transport }), "visible");
+      assert.ok([401, 403, 500, "WshcmSoapFault"].includes(privateCall));
+      assert.ok([401, 403, 500, "WshcmSoapFault"].includes(restricted));
+      assert.ok([401, 403].includes(invalid));
+      results.push([privateCall, restricted, invalid]);
+    }
+    assert.deepEqual(results[0], results[1]);
+    console.log("Stock and Kestrel POST denial status (non-exported method / restricted user / bad password):", results[1].join("/"));
+    const kestrel = new WshcmClient({ ...base, ...account, transport: "kestrel" });
+    const directApi = new WshcmApi(kestrel.createEvaluator());
+    const files = directApi.files;
+    const scriptDenied = (e) => e.details?.executionStatus === "not_started" && e.cause?.cause?.statusCode === 403;
+    const transfer = kestrel.createEvaluator().directFileCall;
+    const otherAdmin = new WshcmClient({ ...base, transport: "kestrel" }).createEvaluator().directFileCall;
+    const stock = new WshcmClient({ ...base, ...account });
+    const denied = (expected) => (err) => err.statusCode === expected;
+    async function setAccess(arm, content, role) {
+      await ev.eval(`var d=OpenDoc(UrlFromDocID(Int("${accountId}")));
+        d.TopElem.access.is_arm_admin=${arm};d.TopElem.access.is_content_admin=${content};
+        d.TopElem.access.access_role="${role}";d.Save();return true;`);
+    }
+    await assert.rejects(stock.initialize(), denied(401));
+    await assert.rejects(kestrel.initialize(), denied(401));
+    await assert.rejects(files.info({ path: marker }), denied(401));
+    await setAccess(true, false, "read_only");
+    await stock.initialize();
+    const fresh = new WshcmClient({ ...base, ...account, transport: "kestrel" });
+    await assert.rejects(fresh.callMethod(module, "visible"), denied(403));
+    await assert.rejects(kestrel.initialize(), denied(403));
+    await assert.rejects(files.write({ path: marker, content: "denied" }), denied(403));
+
+    await setAccess(true, false, "admin");
+    await kestrel.initialize();
+    assert.equal(await kestrel.callMethod(module, "mark", ["before revocation"]), true);
+    assert.deepEqual((await directApi.execute({ code: authorCode })).output, [tag]);
+    const snapshot = await files.read({ path: marker });
+    const { id } = await transfer("UploadBegin", marker, { kind: "file", name: "notes", files: [{ relative: "notes", size: 1 }] });
+    await assert.rejects(otherAdmin("UploadCancel", marker, { id }), denied(404));
+    await assert.rejects(transfer("UploadFinish", marker, { id }), denied(409));
+    await assert.rejects(transfer("UploadChunk", marker, { id, offset: 1, data: "QQ==" }), denied(409));
+    await setAccess(true, false, "read_only");
+    await assert.rejects(kestrel.callMethod(module, "mark", ["after revocation"]), denied(403));
+    await assert.rejects(directApi.execute({ code: authorCode }), scriptDenied);
+    await assert.rejects(
+      files.edit({ path: marker, readToken: snapshot.readToken, edits: [{ oldText: "before", newText: "after" }] }),
+      denied(403),
+    );
+    await assert.rejects(transfer("UploadChunk", marker, { id, offset: 0, data: "QQ==" }), denied(403));
+    assert.equal(await ev.eval(`return LoadUrlText("${marker}");`), "before revocation");
+
+    await setAccess(false, true, "admin");
+    await stock.initialize();
+    await assert.rejects(kestrel.initialize(), denied(403));
+    await assert.rejects(kestrel.callMethod(module, "visible"), denied(403));
+    await setAccess(true, false, "admin");
+    assert.equal(await transfer("UploadCancel", marker, { id }), true);
+    await assert.rejects(transfer("UploadCancel", marker, { id }), denied(404));
+    await assert.rejects(files.move({ source: marker, destination: module.replace("data_local/", "wt/") }), denied(403));
+    console.log("Superuser admitted; read_only and content-only admin refused on GET and POST; revocation prevented the next write: OK");
+  } finally {
+    try {
+      if (accountId) await ev.eval(`DeleteDoc(UrlFromDocID(Int("${accountId}")));return true;`);
+      await ev.eval(`if (FilePathExists(UrlToFilePath("${marker}"))) DeleteFile("${marker}");DeleteFile("${module}");return true;`);
+    } finally {
+      await ev.close();
+    }
+  }
+}
+
+// Exercise both initial and incremental publishes through the actual watcher.
+async function verifyDev(api, localRoot) {
+  const project = join(localRoot, "watch");
+  await mkdir(join(project, "src"), { recursive: true });
+  await writeFile(join(project, "btconfig.properties"), await readFile(join(direct, "btconfig.properties")), { mode: 0o600 });
+  const remote = root.slice("x-local://".length) + "/watch";
+  await writeFile(
+    join(project, "package.json"),
+    JSON.stringify({ name: "watch-fixture", version: "1.0.0", "ws:package": "standalone", "ws:name": "watch-fixture", "ws:root": remote }),
+  );
+  await writeFile(
+    join(project, "tsconfig.json"),
+    JSON.stringify({ compilerOptions: { rootDir: "src", outDir: "build", target: "ES2022", skipLibCheck: true }, include: ["src/**/*"] }),
+  );
+  const input = join(project, "src", "sample.ts");
+  await writeFile(input, 'var testReceipt = "first";');
+  const watcher = spawn(process.execPath, [cli, "dev"], { cwd: project, env: directEnv, stdio: ["ignore", "pipe", "pipe"] });
+  let output = "";
+  for (const stream of [watcher.stdout, watcher.stderr])
+    stream.on("data", (chunk) => {
+      output = (output + chunk).slice(-8000);
+    });
+  const exited = once(watcher, "exit");
+  async function waitPush(count) {
+    const until = Date.now() + 30000;
+    while ((output.match(/Auto-push completed successfully/g) ?? []).length < count) {
+      if (watcher.exitCode !== null || Date.now() > until || output.includes("Auto-push failed")) throw new Error("Dev watcher: " + output);
+      await delay(100);
+    }
+  }
+  try {
+    await waitPush(1);
+    const files = await api.files.list({ path: "x-local://" + remote });
+    const name = files.entries.find((entry) => entry.name.startsWith("sample."))?.name;
+    assert.ok(name, "compiled sample missing");
+    const path = "x-local://" + remote + "/" + name;
+    assert.match((await api.files.read({ path })).content, /first/);
+    await writeFile(input, 'var testReceipt = "second";');
+    await waitPush(2);
+    assert.match((await api.files.read({ path })).content, /second/);
+    for (const entry of files.entries) if (!entry.isDirectory) await api.files.delete({ path: "x-local://" + remote + "/" + entry.name });
+    console.log("CLI dev: initial push and watched TypeScript update read back through direct API: OK");
+  } finally {
+    watcher.kill("SIGINT");
+    const terminate = setTimeout(() => watcher.kill("SIGKILL"), 2000);
+    try {
+      await exited;
+    } finally {
+      clearTimeout(terminate);
+    }
+  }
+}
+
+let child;
+try {
+  proxy.listen(0, "127.0.0.1");
+  await once(proxy, "listening");
+  await mkdir(direct);
+  await writeFile(
+    join(direct, "btconfig.properties"),
+    [
+      `username=${username}`,
+      `password=${password}`,
+      "host=127.0.0.1",
+      `port=${proxy.address().port}`,
+      "https=false",
+      "transport=kestrel",
+    ].join("\n"),
+    { mode: 0o600 },
+  );
+  await verifyDispatchRights();
+  const scriptResult = JSON.parse((await runDirect("exec", fixture("author"))).stdout);
+  assert.deepEqual(scriptResult, { ok: true, value: "-7", output: [username], outputTruncated: false });
+  await assert.rejects(
+    runDirect("exec", fixture("error")),
+    (e) =>
+      e.code === 1 && JSON.parse(e.stdout).error.message.includes("expected test error") && JSON.parse(e.stdout).output[0] === "before",
+  );
+  const api = new WshcmApi(
+    new WshcmClient({ ...base, transport: "kestrel", host: "127.0.0.1", overHttps: false, port: proxy.address().port }).createEvaluator(),
+  );
+  const pair = await api.execute({ code: await readFile(fixture("two-documents"), "utf8") });
+  assert.equal(pair.ok, true);
+  assert.equal(pair.value.length, 2);
+  assert.notEqual(pair.value[0].id, pair.value[1].id);
+  for (const saved of pair.value) {
+    assert.equal(typeof saved.id, "bigint");
+    assert.deepEqual([saved.createdBy, saved.editedBy], [username, username]);
+  }
+  console.log("One direct script saved and reopened two documents under the authenticated author: OK");
+  const values = await api.execute({ code: await readFile(fixture("values"), "utf8") });
+  assert.deepEqual(values, {
+    ok: true,
+    output: [],
+    outputTruncated: false,
+    value: {
+      limits: [-(1n << 63n), (1n << 63n) - 1n],
+      missing: undefined,
+      real: 1.25,
+      special: [NaN, Infinity, -Infinity, -0],
+      text: "line1\r\nline2",
+      xml: { name: "hello" },
+    },
+  });
+  await assert.rejects(
+    api.execute({ code: authorCode + "// " + randomUUID() }),
+    (e) => e.details?.executionStatus === "not_started" && /404/.test(e.message),
+  );
+  for (const transport of ["soap", "kestrel"]) {
+    const client = new WshcmClient({ ...base, password: randomUUID(), transport });
+    await assert.rejects(client.initialize(), (e) => e.statusCode === 401);
+  }
+  console.log("Basic identity, script return, diagnostic output, script error, invalid Basic: OK");
+
+  child = spawn(process.execPath, [cli, "files"], { cwd: direct, env: directEnv, stdio: ["pipe", "pipe", "inherit"] });
+  const exited = once(child, "exit");
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  async function file(method, input) {
+    child.stdin.write(JSON.stringify({ method, input }) + "\n");
+    const line = await lines.next();
+    assert.equal(line.done, false, "files exited before reply for " + method);
+    return JSON.parse(line.value);
+  }
+  const path = root + "/notes.txt";
+  assert.equal((await file("mkdir", { path: root })).created, true);
+  await file("write", { path, content: "первая\nвторая" });
+  const read = await file("read", { path });
+  assert.equal(read.content, "первая\nвторая");
+  await file("edit", { path, readToken: read.readToken, edits: [{ oldText: "вторая", newText: "третья" }] });
+  assert.equal((await file("read", { path })).content, "первая\nтретья");
+  assert.equal((await file("search", { path: root, query: "третья" })).matches.length, 1);
+  const moved = root + "/moved.txt";
+  assert.equal((await file("move", { source: path, destination: moved })).moved, true);
+  assert.ok((await file("info", { path: moved })).sizeBytes > 0);
+  assert.equal((await file("list", { path: root })).entries.length, 1);
+  await file("delete", { path: moved });
+  console.log("All nine managed file methods, including edit with the previous read token: OK");
+
+  const tree = join(local, "tree");
+  await mkdir(join(tree, "nested"), { recursive: true });
+  const binary = randomBytes(4 * 1024 * 1024 + 257);
+  await writeFile(join(tree, "nested", "binary.dat"), binary);
+  await writeFile(join(tree, "it's.txt"), "Привет!");
+  await writeFile(join(tree, "empty.bin"), "");
+  const uploaded = JSON.parse((await runDirect("upload", tree, root)).stdout);
+  assert.equal(uploaded.length, 1);
+  const copy = join(local, "copy");
+  await runDirect("download", uploaded[0], copy, "--chunk-size", "524288");
+  assert.deepEqual(await readFile(join(copy, "nested", "binary.dat")), binary);
+  assert.equal(await readFile(join(copy, "it's.txt"), "utf8"), "Привет!");
+  assert.equal((await readFile(join(copy, "empty.bin"))).length, 0);
+  const renamed = root + "/renamed.txt";
+  const [renamedUrl] = JSON.parse((await runDirect("upload", join(tree, "it's.txt"), renamed)).stdout);
+  await runDirect("upload", join(tree, "empty.bin"), renamed);
+  await runDirect("download", renamedUrl, join(local, "replaced"));
+  assert.equal((await readFile(join(local, "replaced"))).length, 0);
+  await file("delete", { path: renamed });
+  const glob = join(local, "glob");
+  await mkdir(glob);
+  await writeFile(join(glob, "first"), "1");
+  await writeFile(join(glob, "second"), "2");
+  assert.equal(JSON.parse((await runDirect("upload", glob + "/*", root)).stdout).length, 2);
+  for (const [name, value] of [
+    ["first", "1"],
+    ["second", "2"],
+  ]) {
+    assert.equal((await file("read", { path: root + "/" + name })).content, value);
+    await file("delete", { path: root + "/" + name });
+  }
+  console.log("CLI directory upload and download: multiple chunks, 4 MiB chunk, text and binary byte for byte: OK");
+  for (const name of ["tree/nested/binary.dat", "tree/it's.txt", "tree/empty.bin"]) {
+    await file("delete", { path: root + "/" + name });
+  }
+  const artifact = "btc-" + randomUUID() + ".txt";
+  await mkdir(join(direct, "dist", "data_local"), { recursive: true });
+  await writeFile(join(direct, "dist", "data_local", artifact), "push receipt");
+  await writeFile(join(direct, "dist", "outside.txt"), "outside root");
+  const before = requests;
+  await assert.rejects(runDirect("push"), /outside Kestrel file root/);
+  assert.equal(requests - before, 1, "Only GET status is allowed during a rejected push");
+  await rm(join(direct, "dist", "outside.txt"));
+  await runDirect("push");
+  assert.equal((await file("read", { path: "x-local://data_local/" + artifact })).content, "push receipt");
+  await file("delete", { path: "x-local://data_local/" + artifact });
+  const candidate = (randomBytes(8).readBigUInt64BE() >> 1n).toString();
+  await mkdir(join(local, "cost_center"));
+  const definition = join(local, "cost_center", candidate + ".xml");
+  await writeFile(definition, "<cost_center><name>CLI preview</name></cost_center>");
+  assert.equal(JSON.parse((await runDirect("objects", "apply", definition, "--dry-run")).stdout).status, "would_create");
+  console.log("CLI push and objects apply --dry-run: OK");
+  await verifyDev(api, local);
+  child.stdin.end();
+  assert.equal((await exited)[0], 0);
+  assert.deepEqual(unexpectedPaths, []);
+  assert.ok(requests > 20);
+  console.log(`${requests} direct requests; no SP-XML or evaluator route available: OK`);
+  // Managed delete is file-only. Remove this run's three empty directories.
+  const cleanup = new WshcmClient(base).createEvaluator();
+  try {
+    await cleanup.eval(
+      ["tree/nested", "tree", "watch", ""]
+        .map((suffix) => "DeleteDirectory(UrlToFilePath(" + JSON.stringify(suffix ? root + "/" + suffix : root) + "));")
+        .join("\n") + "\nreturn true;",
+    );
+  } finally {
+    await cleanup.close();
+  }
+} finally {
+  proxy.closeAllConnections();
+  if (proxy.listening) await new Promise((resolve) => proxy.close(resolve));
+  if (child && child.exitCode === null) child.kill();
+  await rm(local, { recursive: true, force: true });
+}

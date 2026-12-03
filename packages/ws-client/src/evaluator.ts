@@ -1,5 +1,6 @@
 import type { WshcmRequestOptions } from "./types.js";
 import { WshcmClient } from "./client.js";
+import type { DirectFileCall, DirectScriptCall } from "./hcm/types.js";
 import { executeXQuery, type XQueryOptions, type XQueryResult } from "./xquery.js";
 
 export interface EvaluatorInitializeOptions extends WshcmRequestOptions {
@@ -33,7 +34,11 @@ export class Evaluator {
    * Создает новый evaluator
    * @param client - экземпляр WshcmClient
    */
-  constructor(client: WshcmClient) {
+  constructor(
+    client: WshcmClient,
+    readonly directFileCall?: DirectFileCall,
+    readonly directScriptCall?: DirectScriptCall,
+  ) {
     this.client = client;
     this.evalKey = "unsafe_eval_" + this.generateRandomString(32);
     this.moduleUrl = `x-local://wt/${this.evalKey}.bs`;
