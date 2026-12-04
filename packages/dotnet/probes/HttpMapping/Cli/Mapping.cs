@@ -27,6 +27,11 @@ public sealed class Mapping : IDatexHttpMapping
     {
         var request = context.Request;
         var response = context.Response;
+        if (request.Path == "/api/boristype/v1/system/info")
+        {
+            await SystemInfoEndpoint.Handle(context);
+            return;
+        }
         if (request.Path == "/api/boristype/v1/status")
         {
             response.Headers[VersionHeader] = "1";

@@ -59,6 +59,16 @@ npx btc build --compile-mode bare
 [push/HTTPS configuration](https://boristype.github.io/BorisType/guides/push-deploy).
 Все зарегистрированные flags: `npx btc <command> --help`.
 
+## Сведения о стенде
+
+```sh
+btc system info
+btc system info --json
+btc system info --report > hcm-report.txt
+```
+
+Команда показывает версии HCM, ОС, БД и Unibridge, режим запуска и флаги ответившей ноды. С `--json` в stdout поступает один объект SDK с полем `summary`. Флаг `--report` выводит исходный текст из «О программе → Информация о системе» с конфигурациями и исходными переводами строк. При сочетании обоих флагов JSON содержит `summary` и `report`. Ошибка завершает команду с кодом 1 и сообщением в stderr.
+
 ## Эксперимент с Kestrel
 
 В этой ветке `--transport kestrel` направляет `btc files`, `btc upload` и `btc download` в прямой файловый API на .NET. По умолчанию он работает с `x-local://data_local/` и требует полной роли администратора. `btc objects apply` обращается к отдельному .NET API. Для предпросмотра подходит локальный XML, для записи он должен совпадать с декларацией из активной поставки. `btc exec` напрямую запускает установленную ревизию скрипта по SHA-256. `push` и auto-push в `dev` напрямую отправляют дерево внутри настроенного файлового корня. Для произвольного локального скрипта и выкладки модулей с reinit укажите `--transport soap`. [Сборка компонента, примеры команд и проверка на стенде](../dotnet/probes/HttpMapping/Cli/README.md).

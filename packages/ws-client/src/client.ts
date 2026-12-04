@@ -154,8 +154,23 @@ export class WshcmClient {
    * @returns новый экземпляр Evaluator
    */
   createEvaluator(): Evaluator {
-    return this.transport === "kestrel" ? new Evaluator(this, this.callFile, this.runInstalledScript) : new Evaluator(this);
+    return this.transport === "kestrel"
+      ? new Evaluator(this, this.callFile, this.runInstalledScript, this.getSystemReport)
+      : new Evaluator(this);
   }
+
+  private readonly getSystemReport = async (): Promise<string> => {
+    const { status, headers, data } = await this.makeRequest("/api/boristype/v1/system/info", "GET", {});
+    if (headers["x-boristype-system-info"] !== "1")
+      throw new WshcmRequestError(
+        "http",
+        "Direct system information unavailable. Update the Kestrel component and restart this HCM node.",
+        status,
+      );
+    if (status === 422) throw new WshcmRequestError("http", "System information report exceeds 256 KiB UTF-8", status);
+    if (status !== 200) throw new WshcmRequestError("http", `Direct system information returned HTTP ${status}`, status);
+    return data;
+  };
 
   /** Preview local XML or apply the byte-identical declaration in the active btc deployment. */
   async applyProjectObject(objectType: string, id: string, bytes: Uint8Array, dryRun: boolean): Promise<string> {

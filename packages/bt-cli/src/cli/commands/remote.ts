@@ -7,12 +7,12 @@ import type { PushCommandOptions } from "../../core/pushing/types";
 export async function withEvaluator<T>(
   options: PushCommandOptions,
   action: (evaluator: Evaluator) => Promise<T>,
-  kind: "script" | "files" = "script",
+  direct: "directScriptCall" | "directFileCall" | "directSystemReport" = "directScriptCall",
 ): Promise<T> {
   const { https, ...connection } = resolvePushConnectionOptions(process.cwd(), options);
   const client = new WshcmClient({ overHttps: https, ...connection });
   const evaluator = client.createEvaluator();
-  if (kind === "files" ? evaluator.directFileCall : evaluator.directScriptCall) return action(evaluator);
+  if (evaluator[direct]) return action(evaluator);
   await client.initialize();
   try {
     await evaluator.initialize();
@@ -38,7 +38,7 @@ export async function uploadCommand(source: string, destination: string, options
         throw error;
       }
     },
-    "files",
+    "directFileCall",
   );
   console.log(JSON.stringify(urls));
 }
@@ -56,7 +56,7 @@ export async function execCommand(file: string, options: PushCommandOptions) {
 
 /** One process owns the read tokens for all requests on its stdin. */
 export async function filesCommand(options: PushCommandOptions) {
-  return withEvaluator(options, processFiles, "files");
+  return withEvaluator(options, processFiles, "directFileCall");
 }
 
 async function processFiles(evaluator: Evaluator) {

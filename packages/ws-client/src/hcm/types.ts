@@ -8,6 +8,8 @@ export type DirectScriptCall = (source: string) => Promise<unknown>;
 
 /** An evaluator owned and closed by the caller. */
 export interface WshcmEvaluator {
+  /** Native About report encoded as a JSON string, preserving line endings. */
+  readonly directSystemReport?: () => Promise<string>;
   readonly directScriptCall?: DirectScriptCall;
   readonly directFileCall?: DirectFileCall;
   /** Present for evaluators backed by a temporary server module. */

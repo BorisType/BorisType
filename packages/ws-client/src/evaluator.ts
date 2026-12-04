@@ -38,6 +38,7 @@ export class Evaluator {
     client: WshcmClient,
     readonly directFileCall?: DirectFileCall,
     readonly directScriptCall?: DirectScriptCall,
+    readonly directSystemReport?: () => Promise<string>,
   ) {
     this.client = client;
     this.evalKey = "unsafe_eval_" + this.generateRandomString(32);

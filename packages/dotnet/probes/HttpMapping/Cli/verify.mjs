@@ -34,7 +34,7 @@ const unexpectedPaths = [];
 const proxy = createServer((req, res) => {
   const allowed =
     req.method === "GET"
-      ? req.url === "/api/boristype/v1/status"
+      ? ["/api/boristype/v1/status", "/api/boristype/v1/system/info"].includes(req.url)
       : req.method === "POST" &&
         (req.url === "/api/boristype/v1/files" ||
           req.url === "/api/boristype/v1/objects/apply" ||
@@ -122,11 +122,13 @@ async function verifyDispatchRights() {
     await assert.rejects(stock.initialize(), denied(401));
     await assert.rejects(kestrel.initialize(), denied(401));
     await assert.rejects(files.info({ path: marker }), denied(401));
+    await assert.rejects(directApi.systemInfo(), denied(401));
     await setAccess(true, false, "read_only");
     await stock.initialize();
     const fresh = new WshcmClient({ ...base, ...account, transport: "kestrel" });
     await assert.rejects(fresh.callMethod(module, "visible"), denied(403));
     await assert.rejects(kestrel.initialize(), denied(403));
+    await assert.rejects(directApi.systemInfo({ includeReport: true }), denied(403));
     await assert.rejects(files.write({ path: marker, content: "denied" }), denied(403));
 
     await setAccess(true, false, "admin");
@@ -238,6 +240,20 @@ try {
     { mode: 0o600 },
   );
   await verifyDispatchRights();
+  const soapInfo = new WshcmClient(base);
+  await soapInfo.initialize();
+  const reference = soapInfo.createEvaluator();
+  try {
+    const expected = await new WshcmApi(reference).systemInfo({ includeReport: true });
+    const before = requests;
+    const actual = JSON.parse((await runDirect("system", "info", "--report", "--json")).stdout);
+    assert.equal(requests - before, 1);
+    assert.deepEqual(actual.summary, expected.summary);
+    assert.ok(expected.report?.length && actual.report === expected.report, "Full reports must match including line endings");
+    console.log("CLI system info: one Kestrel GET; summary and native report match SOAP: OK");
+  } finally {
+    assert.ok(await reference.close(), "System info control evaluator cleanup failed");
+  }
   const scriptResult = JSON.parse((await runDirect("exec", fixture("author"))).stdout);
   assert.deepEqual(scriptResult, { ok: true, value: "-7", output: [username], outputTruncated: false });
   await assert.rejects(

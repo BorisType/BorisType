@@ -345,6 +345,10 @@ const { report } = await api.systemInfo({ includeReport: true });
 `runMode` (строки или `null`) и `cluster`, `fullTextIndex`, `personalData`
 (boolean или `null`). Отсутствующие поля и неизвестные значения флагов — `null`.
 Сводка извлекается только из заголовка, до первой секции конфигурации.
+При `transport: "kestrel"` SDK получает штатный отчёт одним GET-запросом к
+`/api/boristype/v1/system/info` и может работать сразу после `createEvaluator()`.
+Компонент проверяет полный административный доступ на каждом запросе.
+Оба транспорта используют один разборщик сводки в SDK.
 Типы `SystemInfoSummary` и `SystemInfoResult` экспортируются из пакета.
 
 По умолчанию `report` отсутствует. При `includeReport: true` он содержит исходный

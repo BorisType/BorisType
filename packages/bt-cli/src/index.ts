@@ -9,6 +9,7 @@ import type { BtcCompileOptions } from "./core/building/types";
 import { uploadCommand, execCommand, filesCommand } from "./cli/commands/remote";
 import { downloadCommand } from "./cli/commands/download";
 import { objectsApplyCommand } from "./cli/commands/objects";
+import { systemInfoCommand } from "./cli/commands/system";
 
 // Реэкспорт типов для обратной совместимости
 export type { BtcCompileOptions, BtcConfiguration } from "./core/building/types";
@@ -117,6 +118,12 @@ const objects = program.command("objects").description("Manage individual platfo
 remoteOptions(objects.command("apply <file>").description("Create or patch one HCM object from <objectType>/<decimal ID>.xml"))
   .option("--dry-run", "Preview the changes on the server")
   .action(objectsApplyCommand);
+
+const system = program.command("system").description("Inspect the answering HCM node");
+remoteOptions(system.command("info").description("Show HCM, database and OS versions and active settings"))
+  .option("--report", "Return the full native About report, including configuration")
+  .option("--json", "Print the SDK result as JSON")
+  .action(systemInfoCommand);
 
 program.parseAsync(process.argv).catch((error: Error) => {
   console.error(error.message);

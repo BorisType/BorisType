@@ -44,6 +44,16 @@ https=false
 Укажите реальные настройки до push; defaults не проверяют существование
 или пригодность целевого сервера.
 
+### Проверить стенд
+
+```sh
+btc system info --transport kestrel
+btc system info --transport kestrel --json
+btc system info --transport kestrel --report > hcm-report.txt
+```
+
+Сводка показывает версии и режим ответившей ноды. `--json` выводит объект с полем `summary`. С `--report` команда выводит исходный текст отчёта «О программе», включая конфигурации. С обоими флагами текст доступен в поле `report`. При выборе SOAP доступны те же форматы.
+
 ## Приоритет конфигурации
 
 Host, port, username и password: CLI > файл > defaults.

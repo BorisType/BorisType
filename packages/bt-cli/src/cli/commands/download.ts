@@ -10,7 +10,7 @@ export async function downloadCommand(
   const result = await withEvaluator(
     options,
     (evaluator) => new WshcmDownloader({ evaluator, path, destination, chunkSize: options.chunkSize }).download(),
-    "files",
+    "directFileCall",
   );
   console.log(JSON.stringify(result));
 }
