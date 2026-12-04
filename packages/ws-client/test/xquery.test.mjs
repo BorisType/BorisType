@@ -270,3 +270,35 @@ test("decoded JSON size is bounded even when escaping expands text", async () =>
     /JSON-compatible output exceeds/,
   );
 });
+
+test("direct query sends text as data and decodes exact int64 and tagged special values", async () => {
+  const query = "for $c in cost_centers return $c/Fields('id')";
+  let calls = 0;
+  const results = [
+    {
+      rows: [
+        {
+          entries: [
+            ['"id"', { integer: "9223372036854775807" }],
+            ['"unused"', { special: "undefined" }],
+          ],
+        },
+      ],
+      returnedRows: 1,
+      truncated: false,
+      limitReason: null,
+    },
+    { rows: [], returnedRows: "0", truncated: false, limitReason: null },
+  ];
+  const evaluator = {
+    eval: () => assert.fail("unexpected evaluator dispatch"),
+    async directPlatformCall(route, args) {
+      assert.equal(route, "xquery");
+      assert.deepEqual(args, { query, maxRows: 100 });
+      return JSON.stringify(results[calls++]);
+    },
+  };
+  assert.deepEqual((await adapter.executeXQuery(evaluator, query)).rows, [{ id: 9223372036854775807n, unused: undefined }]);
+  await assert.rejects(adapter.executeXQuery(evaluator, query), /row count/);
+  assert.equal(calls, 2);
+});

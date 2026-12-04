@@ -38,6 +38,7 @@ const proxy = createServer((req, res) => {
       : req.method === "POST" &&
         (req.url === "/api/boristype/v1/files" ||
           req.url === "/api/boristype/v1/objects/read" ||
+          req.url === "/api/boristype/v1/objects/mutate" ||
           req.url === "/api/boristype/v1/objects/apply" ||
           /^\/api\/boristype\/v1\/scripts\/[0-9a-f]{64}$/.test(req.url));
   if (!allowed) {
@@ -133,11 +134,16 @@ async function verifyDispatchRights() {
     await assert.rejects(directApi.systemInfo({ includeReport: true }), denied(403));
     await assert.rejects(directApi.objects.listDataTypes({ limit: 1 }), denied(403));
     await assert.rejects(files.write({ path: marker, content: "denied" }), denied(403));
+    const invoke = kestrel.createEvaluator().directPlatformCall;
+    for (const route of ["objects/mutate", "custom-fields", "packages", "agents/run", "xquery"]) {
+      await assert.rejects(invoke(route, {}), (error) => error.dispatched === false && /HTTP 403/.test(error.message));
+    }
 
     await setAccess(true, false, "admin");
     await kestrel.initialize();
     assert.equal(await kestrel.callMethod(module, "mark", ["before revocation"]), true);
     assert.deepEqual((await directApi.execute({ code: authorCode })).output, [tag]);
+    await verifyObjectCommands(account, accountId, ev);
     const snapshot = await files.read({ path: marker });
     const { id } = await transfer("UploadBegin", marker, { kind: "file", name: "notes", files: [{ relative: "notes", size: 1 }] });
     await assert.rejects(otherAdmin("UploadCancel", marker, { id }), denied(404));
@@ -225,7 +231,7 @@ async function verifyDev(api, localRoot) {
   }
 }
 
-async function verifyObjectCommands() {
+async function verifyObjectCommands(editor, editorId, control) {
   const cwd = join(local, "rpc");
   await mkdir(cwd);
   await writeFile(
@@ -235,38 +241,100 @@ async function verifyObjectCommands() {
   );
   const run = async (...args) =>
     JSON.parse((await promisify(execFile)(process.execPath, [cli, "objects", ...args, "--json"], { cwd, env: directEnv })).stdout);
-  const read = async (...args) => JSON.parse((await runDirect("objects", ...args, "--json")).stdout);
+  const directObjects = async (...args) => JSON.parse((await runDirect("objects", ...args, "--json")).stdout);
+  const editorDir = join(local, "editor");
+  await mkdir(editorDir);
+  await writeFile(
+    join(editorDir, "btconfig.properties"),
+    [
+      "host=127.0.0.1",
+      `port=${proxy.address().port}`,
+      "https=false",
+      `username=${editor.username}`,
+      `password=${editor.password}`,
+      "transport=kestrel",
+    ].join("\n"),
+    { mode: 0o600 },
+  );
+  const asEditor = async (...args) =>
+    JSON.parse(
+      (await promisify(execFile)(process.execPath, [cli, "objects", ...args, "--json"], { cwd: editorDir, env: directEnv })).stdout,
+    );
+  const audit = async (id) =>
+    JSON.parse(
+      await control.eval(`var d=OpenDoc(UrlFromDocID(Int("${id}"))).TopElem.doc_info;
+    return EncodeJson([StrInt(d.creation.user_id.Value), String(d.creation.user_login.Value),
+      StrInt(d.modification.user_id.Value), String(d.modification.user_login.Value)]);`),
+    );
+  const creatorId = await control.eval("return StrInt(CurRequest.AuthUserID);");
   const form = "x-local://wtv/wtv_cost_center.xmd";
-  const types = await read("types", "--object-type", "cost_center", "--kind", "object");
+  const types = await directObjects("types", "--object-type", "cost_center", "--kind", "object");
   assert.equal(types.items[0].formUrl, form);
   assert.deepEqual(types, await run("types", "--object-type", "cost_center", "--kind", "object", "--transport", "soap"));
-  assert.deepEqual(await read("types", "--limit", "3"), await run("types", "--limit", "3", "--transport", "soap"));
-  assert.deepEqual(await read("form", form), await run("form", form, "--transport", "soap"));
-  await assert.rejects(read("form", "x-local://data_local/unregistered.xmd"), (e) => e.code === 1 && /FormUnavailable/.test(e.stderr));
-  await assert.rejects(read("form", "x-local://wtv/unregistered_fixture.xmd"), (e) => e.code === 1 && /FormUnavailable/.test(e.stderr));
-  assert.deepEqual(await read("data-types", "--limit", "1"), await run("data-types", "--limit", "1", "--transport", "soap"));
+  assert.deepEqual(await directObjects("types", "--limit", "3"), await run("types", "--limit", "3", "--transport", "soap"));
+  const shape = await directObjects("form", form);
+  assert.deepEqual(shape, await run("form", form, "--transport", "soap"));
+  await assert.rejects(
+    directObjects("form", "x-local://data_local/unregistered.xmd"),
+    (e) => e.code === 1 && /FormUnavailable/.test(e.stderr),
+  );
+  await assert.rejects(
+    directObjects("form", "x-local://wtv/unregistered_fixture.xmd"),
+    (e) => e.code === 1 && /FormUnavailable/.test(e.stderr),
+  );
+  assert.deepEqual(await directObjects("data-types", "--limit", "1"), await run("data-types", "--limit", "1", "--transport", "soap"));
   const marker = "btc-commands-" + randomUUID();
   const source = join(cwd, "source.xml");
   await writeFile(source, `<cost_center><name>before</name><code>${marker}</code></cost_center>`);
-  const { id } = await run("create", "--form", form, "--from", source);
+  await assert.rejects(
+    directObjects("create", "--form", "x-local://wtv/wtv_subdivision.xmd", "--from", source),
+    (e) => e.code === 1 && /FormNotWritable/.test(e.stderr),
+  );
+  const { id } = await directObjects("create", "--form", form, "--from", source);
   try {
-    const initial = await read("get", id);
+    const initial = await directObjects("get", id);
     assert.ok(initial.xml.includes(marker));
+    assert.deepEqual((await audit(id)).slice(0, 2), [creatorId, username]);
     assert.match(initial.revision, /^[a-f0-9]{64}$/);
     assert.deepEqual(initial, await run("get", id, "--transport", "soap"));
     await writeFile(source, "<cost_center><name>patched</name></cost_center>");
+    const http = new WshcmClient({ ...base, host: "127.0.0.1", port: proxy.address().port, overHttps: false, transport: "kestrel" });
+    const mutate = http.createEvaluator().directPlatformCall;
+    const wire = {
+      mode: "patch",
+      id,
+      formUrl: form,
+      xml: "<cost_center><name>preview</name></cost_center>",
+      expected: { formUrl: form, xml: initial.xml, schemaXml: shape.xml },
+      dryRun: true,
+    };
+    await assert.rejects(mutate("objects/mutate", { ...wire, nodes: [] }), (e) => e.statusCode === 400);
+    const invalid = JSON.parse(await mutate("objects/mutate", { ...wire, xml: "<cost_center><doc_info/></cost_center>" }));
+    assert.equal(invalid.writeStatus, "not_attempted");
+    assert.match(invalid.error.message, /doc_info/);
     const args = ["patch", id, "--from", source, "--if-match", initial.revision];
-    assert.equal((await run(...args, "--dry-run")).writeStatus, "not_attempted");
-    assert.equal((await read("get", id)).revision, initial.revision);
-    assert.equal((await run(...args)).writeStatus, "saved");
-    const patched = await read("get", id, "--out", "snapshot.xml");
-    assert.ok((await readFile(patched.path, "utf8")).includes(marker));
-    await assert.rejects(run(...args), (error) => error.code === 1 && /revision/i.test(error.stderr));
+    assert.equal((await asEditor(...args, "--dry-run")).writeStatus, "not_attempted");
+    assert.equal((await directObjects("get", id)).revision, initial.revision);
+    assert.equal((await asEditor(...args)).writeStatus, "saved");
+    assert.deepEqual(await audit(id), [creatorId, username, editorId, editor.username]);
+    const stale = JSON.parse(await mutate("objects/mutate", wire));
+    assert.deepEqual([stale.error.code, stale.writeStatus], ["Conflict", "not_attempted"]);
+    const patched = await directObjects("get", id, "--out", "snapshot.xml");
+    const fullXml = await readFile(patched.path, "utf8");
+    assert.ok(fullXml.includes(marker));
+    assert.equal(fullXml, (await run("get", id, "--transport", "soap")).xml);
+    await assert.rejects(asEditor(...args), (error) => error.code === 1 && /revision/i.test(error.stderr));
+    await writeFile(source, fullXml.replace("<name>patched</name>", "<name>full-copy</name>"));
+    assert.equal((await asEditor("replace", id, "--from", source, "--if-match", patched.revision)).id, id);
+    assert.deepEqual(await audit(id), [creatorId, username, editorId, editor.username]);
+    const afterCopy = await directObjects("get", id);
+    assert.ok(afterCopy.xml.includes("<name>full-copy</name>"));
     await writeFile(source, `<cost_center><name>replaced</name><code>${marker}</code></cost_center>`);
-    assert.equal((await run("replace", id, "--from", source, "--if-match", patched.revision)).id, id);
-    assert.ok((await read("get", id)).xml.includes("<name>replaced</name>"));
+    assert.equal((await asEditor("replace", id, "--from", source, "--if-match", afterCopy.revision)).id, id);
+    assert.ok((await directObjects("get", id)).xml.includes("<name>replaced</name>"));
+    assert.deepEqual(await audit(id), [creatorId, username, editorId, editor.username]);
   } finally {
-    assert.equal((await run("trash", id)).deleteStatus, "deleted");
+    assert.equal((await directObjects("trash", id)).deleteStatus, "deleted");
   }
   console.log("Object CLI: registry, form and full snapshot match SOAP; preview, patch, revision guard, replace and trash: OK");
 }
@@ -289,7 +357,6 @@ try {
     { mode: 0o600 },
   );
   await verifyDispatchRights();
-  await verifyObjectCommands();
   const soapInfo = new WshcmClient(base);
   await soapInfo.initialize();
   const reference = soapInfo.createEvaluator();

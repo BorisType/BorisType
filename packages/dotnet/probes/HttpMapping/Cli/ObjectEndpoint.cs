@@ -80,25 +80,14 @@ internal static class ObjectEndpoint
         await response.WriteAsync(receipt, http.RequestAborted);
     }
 
-    private static byte[] ReadBounded(string path, int limit)
-    {
-        TransferFiles.CheckAncestors(path);
-        using var stream = File.OpenRead(path);
-        if (stream.Length < 1 || stream.Length > limit) throw new InvalidDataException();
-        var bytes = new byte[(int)stream.Length];
-        stream.ReadExactly(bytes);
-        if (stream.ReadByte() != -1) throw new InvalidDataException();
-        return bytes;
-    }
-
     private static string ReadDeclaration(DatexGlobal scope, ApplyCall call)
     {
         var root = scope.Invoke(BmCallType.Method, "UrlToFilePath", [Deployment], typeof(string)) as string;
         if (root is null || !Path.IsPathFullyQualified(root)) throw new InvalidOperationException();
-        var init = Utf8.GetString(ReadBounded(Path.Combine(root, "init.xml"), 65536));
+        var init = Utf8.GetString(TransferFiles.ReadBounded(Path.Combine(root, "init.xml"), 65536));
         var release = Regex.Match(init, @"<!-- btc: startup objects ([0-9a-f]{64}) -->\s*\z");
         if (!release.Success) throw new InvalidDataException();
-        var bytes = ReadBounded(Path.Combine(root, release.Groups[1].Value, "objects", TransferFiles.Segment(call.ObjectType), call.Id + ".xml"), XmlLimit);
+        var bytes = TransferFiles.ReadBounded(Path.Combine(root, release.Groups[1].Value, "objects", TransferFiles.Segment(call.ObjectType), call.Id + ".xml"), XmlLimit);
         if (!SHA256.HashData(bytes).AsSpan().SequenceEqual(Convert.FromHexString(call.Sha256!)))
             throw new InvalidDataException();
         return Utf8.GetString(bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble) ? bytes.AsSpan(3) : bytes);

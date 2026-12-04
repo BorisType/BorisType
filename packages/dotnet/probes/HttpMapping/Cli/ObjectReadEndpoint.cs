@@ -77,7 +77,7 @@ internal static class ObjectReadEndpoint
             Text(input, key) is { Length: <= 256 } value && (value.Length == 0 || Regex.IsMatch(value, @"\A[A-Za-z_][A-Za-z0-9_.-]*\z")));
     }
 
-    private sealed record FormData(string Url, string Root, string Xml);
+    internal sealed record FormData(string Url, string Root, string Xml, [property: System.Text.Json.Serialization.JsonRequired] bool IsCatalog);
 
     private static bool ValidFormUrl(string? url, bool fromRegistry = false)
     {
@@ -100,7 +100,7 @@ internal static class ObjectReadEndpoint
         TransferFiles.CheckAncestors(path);
     }
 
-    private static FormData? FetchForm(DatexGlobal scope, string url, bool fromDocument)
+    internal static FormData? FetchForm(DatexGlobal scope, string url, bool fromDocument)
     {
         CheckFormPath(scope, url, FileEndpoint.Resolve(scope, FileEndpoint.RootUrl));
         var json = scope.Invoke(BmCallType.Method, "CallCodeUrlFunction",

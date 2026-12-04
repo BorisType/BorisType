@@ -10,6 +10,10 @@ function BtPackageUuid(v) {
 
 // Native package operations: physical owned transfer/receipt files, logical schema document.
 function BtPackageOperation(r) {
+    return BtPackageOperationCore(r, undefined);
+}
+
+function BtPackageOperationCore(r, directArchiveName) {
     var phase = 'validate';
     var status = 'not_attempted';
     var code = 'InvalidInput';
@@ -65,7 +69,7 @@ function BtPackageOperation(r) {
         if (!BtPackageUuid(r.operationId)) fail('InvalidInput','Invalid operation UUID');
         // Missing evidence cannot establish that a historical mutation was never attempted.
         if (r.operation == 'status') {phase = 'receipt';status = 'unknown';code = 'ReceiptUnavailable';}
-        accountId = StrInt(tools.get_cur_user_id());
+        accountId = directArchiveName == undefined ? StrInt(tools.get_cur_user_id()) : StrInt(LdsCurUserID);
         if(accountId == '' || accountId == '0') fail('ContextUnavailable','Authenticated account identity required');
         if (!IsDirectory('x-local://trash/boristype_packages')) CreateDirectory('x-local://trash/boristype_packages');
         var identityPath = UrlToFilePath('x-local://trash/boristype_packages/identity.txt');
@@ -132,7 +136,7 @@ function BtPackageOperation(r) {
             return {ok:true,body:receipt};
         }
         if (r.operation == 'preview' || r.operation == 'import') {
-            result = BtPackagePreview(r,root,receipt,receiptPath);
+            result = BtPackagePreview(r,root,receipt,receiptPath,directArchiveName);
             if(opt(result,'nativeFailure') == true) return {ok:false,code:result.code,message:result.message,phase:result.phase,status:result.status};
             return {ok:true,body:result};
         }
@@ -211,7 +215,7 @@ function BtPackageOperation(r) {
 
 // Rebuild the native preview immediately before apply. The saved form is evidence,
 // never permission to skip fresh conflict/version/reimport checks.
-function BtPackagePreview(r,root,receipt,receiptPath) {
+function BtPackagePreview(r,root,receipt,receiptPath,directArchiveName) {
     var form = null; var paths = []; var i; var j; var k; var p; var o; var known; var current;
     var code = 'PlatformError'; var phase = 'preview'; var applied = false;
     var parts = []; var before = []; var selectedCount = 0; var reportUrls = [];
@@ -230,7 +234,7 @@ function BtPackagePreview(r,root,receipt,receiptPath) {
         if(owner.targetId != receipt.targetId || owner.accountId != receipt.accountId) fail('ContextMismatch','Archive belongs to another target/account');
         var binding = ParseJson(LoadFileData(UrlToFilePath(source + '/binding.json')));
         if(binding.sha256 != r.sha256 || (owner.phase != 'inspected' && !(r.operation == 'preview' && r.sourceId == r.operationId && owner.phase == 'prepared')) || FileSize(UrlToFilePath(source + '/archive.zip')) != binding.sizeBytes) fail('Conflict','Uploaded archive binding changed');
-        var url = source + '/archive.zip';
+        var url = source + '/' + (directArchiveName == undefined ? 'archive.zip' : directArchiveName);
         form = tools.get_package_log(url,{bDeleteTempDir:false,bCheckVersion:false});
         paths.push(String(form.temp_package_url));
         for(i = 0; i < ArrayCount(form.download_packages); i++) paths.push(String(form.download_packages[i].temp_package_url));
@@ -261,7 +265,12 @@ function BtPackagePreview(r,root,receipt,receiptPath) {
             if(type == 'objects') {
                 if(String(p.temp_package_url) != '') current = OpenDoc(String(p.temp_package_url) + '/update.xml').TopElem;
                 else current = OpenDoc(String(form.temp_package_url) + '/' + String(p.url)).TopElem;
-                version = String(current.basic.server_version);
+                try {
+                    var nativeVersion = current.basic.server_version;
+                    if (nativeVersion != undefined) version = String(nativeVersion);
+                } catch (missingVersion) {
+                    if (!StrContains(String(missingVersion),'Unknown object property: server_version')) throw missingVersion;
+                }
             }
             downloads = ArraySelectAll(XQuery('for $d in download_packages where $d/package_id = ' + CodeLiteral(String(p.id)) + ' return $d'));
             existing = ArrayCount(downloads) > 0;
@@ -335,4 +344,15 @@ function BtPackagePreview(r,root,receipt,receiptPath) {
         return {nativeFailure:true,code:code,message:receipt.error,phase:phase,status:(applied ? 'unknown' : 'not_attempted')};
     }
 }
-return EncodeJson(EncodeJson(BtPackageOperation(ParseJson('${request}'))));
+function BtDirectPackage(json, archiveName, formsJson) {
+    var request = ParseJson(json);
+    if (request.operation == 'import' || request.operation == 'preview') {
+        var forms = ParseJson(formsJson);
+        var name;
+        for (name in forms) {
+            if (String(tools.get_object_form_url(name, false)) != forms[name])
+                return EncodeJson({ok:false,code:'FormUnavailable',message:'Native import form differs from deployed form',phase:'validate',status:'not_attempted'});
+        }
+    }
+    return EncodeJson(BtPackageOperationCore(request, archiveName));
+}

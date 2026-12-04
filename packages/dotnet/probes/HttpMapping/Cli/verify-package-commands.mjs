@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { WshcmApi, WshcmClient } from "../../../../ws-client/build/index.js";
+import { directTestProxy } from "./direct-test-proxy.mjs";
 
 const { WSHCM_HOST: host, WSHCM_USERNAME: username, WSHCM_PASSWORD: password } = process.env;
 assert.ok(host && username && password, "Set WSHCM_HOST, WSHCM_USERNAME and WSHCM_PASSWORD for a disposable stand");
@@ -21,6 +22,7 @@ const api = new WshcmApi(evaluator);
 const marker = "btc-package-" + randomUUID();
 const ids = [];
 const zip = "objects.zip";
+const proxy = await directTestProxy({ host, port, overHttps }, ["packages"]);
 
 async function run(...args) {
   const { stdout, stderr } = await promisify(execFile)(process.execPath, [cli, "packages", ...args, "--json"], {
@@ -40,7 +42,7 @@ async function getOwned(id) {
 try {
   await writeFile(
     join(cwd, "btconfig.properties"),
-    [`host=${host}`, `port=${port}`, `https=${overHttps}`, `username=${username}`, `password=${password}`, "transport=kestrel"].join("\n"),
+    ["host=127.0.0.1", `port=${proxy.port}`, "https=false", `username=${username}`, `password=${password}`, "transport=kestrel"].join("\n"),
     { mode: 0o600 },
   );
   await client.initialize();
@@ -52,6 +54,30 @@ try {
       xml: `<cost_center><code>${marker}</code><name>archived-${index}</name></cost_center>`,
     });
     ids.push(created.id);
+  }
+  // Use ordinary admin APIs only for setup/cleanup of this uniquely named fixture.
+  const schema = await api.packages.saveSchema({ name: marker, operationId: randomUUID() });
+  try {
+    const member = await api.packages.addObjects({ schemaId: schema.schemaId, revision: schema.revision, objectIds: [ids[1]] });
+    const saved = await api.packages.getSchema({ schemaId: schema.schemaId });
+    assert.equal(saved.name, marker);
+    assert.equal(saved.revision, member.revision);
+    assert.deepEqual(
+      saved.objects.map((o) => o.id),
+      [ids[1]],
+    );
+    assert.deepEqual(saved.settings.files, []);
+    const { result: named } = await run("export", "--schema", schema.schemaId, "--if-match", saved.revision, "--out", "named.zip");
+    assert.equal(named.status, "completed");
+    assert.deepEqual(
+      named.objects.items.map((o) => o.id),
+      [ids[1]],
+    );
+    assert.equal((await api.packages.getSchema({ schemaId: schema.schemaId })).revision, saved.revision);
+  } finally {
+    const current = await api.packages.getSchema({ schemaId: schema.schemaId });
+    assert.equal(current.name, marker, "Only delete the named fixture created by this run");
+    await api.packages.deleteSchema({ schemaId: schema.schemaId, revision: current.revision });
   }
   await writeFile(join(cwd, "all.txt"), ids.join("\n"));
   const { result: exported } = await run("export", "--ids", "all.txt", "--out", zip);
@@ -102,6 +128,8 @@ try {
   assert.deepEqual(receipt, applied);
   console.log(
     JSON.stringify({
+      directRequests: proxy.verify(),
+      namedSchemaExport: true,
       commands: ["export", "inspect", "import", "status"],
       transport: "kestrel",
       ids,
@@ -123,6 +151,7 @@ try {
       assert.ok(await evaluator.close(), "Fixture evaluator cleanup unconfirmed");
     } finally {
       await rm(cwd, { recursive: true, force: true });
+      await proxy.close();
     }
   }
 }

@@ -2,12 +2,13 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { WshcmClient } from "../../../../ws-client/build/index.js";
+import { directTestProxy } from "./direct-test-proxy.mjs";
 
 const { WSHCM_HOST: host, WSHCM_USERNAME: username, WSHCM_PASSWORD: password } = process.env;
 assert.ok(host && username && password, "Set WSHCM_HOST, WSHCM_USERNAME and WSHCM_PASSWORD for the disposable node");
@@ -20,9 +21,11 @@ const run = promisify(execFile);
 const cwd = await mkdtemp(join(tmpdir(), "btc-query-commands-"));
 const tag = "btc_query_" + randomUUID().replaceAll("-", "");
 const findAgent = `for $a in server_agents where $a/code = '${tag}' return $a/Fields('id')`;
+const proxy = await directTestProxy({ host, port, overHttps }, ["xquery", "agents/run", "custom-fields"]);
 
 async function command(transport, args, stdin) {
-  const child = run(process.execPath, [cli, ...args, "--json", "--transport", transport], { cwd, timeout: 45000 });
+  const target = transport === "soap" ? ["--host", host, "--port", String(port), ...(overHttps ? ["--https"] : [])] : [];
+  const child = run(process.execPath, [cli, ...args, "--json", "--transport", transport, ...target], { cwd, timeout: 45000 });
   child.child.stdin.end(stdin);
   const { stdout } = await child;
   return JSON.parse(stdout);
@@ -33,7 +36,7 @@ let setupAttempted = false;
 try {
   await writeFile(
     join(cwd, "btconfig.properties"),
-    ["host=" + host, "port=" + port, "https=" + overHttps, "username=" + username, "password=" + password].join("\n"),
+    ["host=127.0.0.1", "port=" + proxy.port, "https=false", "username=" + username, "password=" + password].join("\n"),
     { mode: 0o600 },
   );
   await control.initialize();
@@ -63,10 +66,15 @@ try {
       [catalog.rows.length, catalog.rows[0]?.id, catalog.returnedRows, catalog.truncated, catalog.limitReason],
       [1, id, 1, false, null],
     );
-    const sql =
-      "sql:SELECT v AS id FROM (VALUES (CAST(9007199254740993 AS BIGINT)),(CAST(9007199254740994 AS BIGINT))) AS fixture(v) ORDER BY v";
+    const sql = await readFile(new URL("./test-queries/exact-integer.xq", import.meta.url), "utf8");
     const page = await command(transport, ["xquery", "--max-rows", "1"], sql);
     assert.deepEqual(page, { rows: [{ id: "9007199254740993" }], returnedRows: 1, truncated: true, limitReason: "rows" });
+    if (transport === "kestrel") {
+      await assert.rejects(command(transport, ["xquery"], "sql:SELECT 2"), (err) => /prepare-query/.test(err.stderr));
+      const joined = `sql:SELECT a.id AS id FROM dbo.server_agents a INNER JOIN dbo.server_agents b ON a.id = b.id WHERE b.code = '${tag}' ORDER BY a.id`;
+      const matches = await command(transport, ["xquery"], joined);
+      assert.deepEqual(matches.rows, [{ id }]);
+    }
 
     const agentArgs = ["agents", "run", id, "--object-id", id, "--object-ids", id, "--params", '{"note":"проверка"}'];
     const sync = await command(transport, [...agentArgs, "--wait", "5000"]);
@@ -103,8 +111,34 @@ try {
     const after = await command(transport, options);
     assert.equal(after.revision, current.revision);
     assert.ok(!after.pages.some((page) => page.id === tag));
+    if (transport === "kestrel") {
+      const formulaPreview = (formula) =>
+        command(
+          transport,
+          ["custom-fields", "patch", "subdivision", "--dry-run", "--ops", "-"],
+          JSON.stringify([{ op: "upsertField", name: tag, set: { type: "string", title: tag, defaultValueFormula: formula } }]),
+        );
+      await assert.rejects(formulaPreview("'" + tag + "'"), (err) => /ExpressionNotDeployed/.test(err.stderr));
+      if (process.env.WSHCM_TEST_FIELD_EXPRESSION) {
+        const formula = process.env.WSHCM_TEST_FIELD_EXPRESSION;
+        const prepared = await formulaPreview(formula);
+        assert.equal(prepared.fields.find((field) => field.name === tag)?.defaultValueFormula, formula);
+      }
+      const patch = (operations, revision) =>
+        command(transport, ["custom-fields", "patch", "subdivision", "--ops", "-", "--if-match", revision], JSON.stringify(operations));
+      const added = await patch(operations, current.revision);
+      try {
+        assert.equal(added.writeStatus, "saved");
+        assert.ok((await command("soap", options)).pages.some((page) => page.id === tag));
+      } finally {
+        const fresh = await command(transport, options);
+        if (fresh.pages.some((page) => page.id === tag)) await patch([{ op: "removePage", id: tag }], fresh.revision);
+      }
+      assert.ok(!(await command("soap", options)).pages.some((page) => page.id === tag));
+    }
     console.log(`${transport}: catalog and SQL rows, agent accepted/ended, common field list/read/unchanged preview verified.`);
   }
+  console.log(`${proxy.verify()} direct requests for queries, agents and custom fields`);
 } finally {
   try {
     if (setupAttempted) {
@@ -128,6 +162,7 @@ try {
       }
     } finally {
       await rm(cwd, { recursive: true, force: true });
+      await proxy.close();
     }
   }
 }

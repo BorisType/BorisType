@@ -11,9 +11,13 @@ import { ObjectReadState } from "./object-state.js";
 import { wshcmSchemas } from "./schemas.js";
 import { WshcmObjectDeleteError, WshcmObjectError } from "./object-error.js";
 import { listObjectDataTypes, listObjectTypes, type ObjectDataTypesResult, type ObjectTypesResult } from "./object-types.js";
-const template = readFileSync(new URL("../../resources/object-operation.bs", import.meta.url), "utf8");
+const template =
+  readFileSync(new URL("../../resources/object-operation.bs", import.meta.url), "utf8") +
+  "\nreturn EncodeJson(EncodeJson(BtObjectOperation(ParseJson('${request}'))));";
 const patchHelper = readFileSync(new URL("../../resources/object-patch.bs", import.meta.url), "utf8");
-const deleteTemplate = readFileSync(new URL("../../resources/object-delete.bs", import.meta.url), "utf8");
+const deleteTemplate =
+  readFileSync(new URL("../../resources/object-delete.bs", import.meta.url), "utf8") +
+  "\nreturn EncodeJson(EncodeJson(BtDeleteObject(ParseJson('${request}'))));";
 const { id: objectId } = wshcmSchemas.objects.get.shape;
 const { formUrl } = wshcmSchemas.objects.getForm.shape;
 const boundedXml = z
@@ -73,12 +77,19 @@ function decodeObjectResponse(wire: unknown): unknown {
   return JSON.parse(text) as unknown;
 }
 
+function decodeDirectObject(json: string): unknown {
+  if (Buffer.byteLength(json, "utf8") > 4 * 1048576) throw new Error("Invalid platform object response size");
+  return JSON.parse(json) as unknown;
+}
+
 async function execute(evaluator: WshcmEvaluator, request: Record<string, unknown>): Promise<unknown> {
   let result: unknown;
   if (evaluator.directObjectRead && (request.operation === "get_form" || request.operation === "get_object")) {
     const json = await evaluator.directObjectRead(request.operation, request);
-    if (Buffer.byteLength(json, "utf8") > 4 * 1048576) throw new Error("Invalid platform object response size");
-    result = JSON.parse(json);
+    result = decodeDirectObject(json);
+  } else if (evaluator.directPlatformCall && (request.operation === "patch_object" || request.operation === "save_object")) {
+    const { mode, formUrl, id, xml, dryRun, expected } = request;
+    result = decodeDirectObject(await evaluator.directPlatformCall("objects/mutate", { mode, formUrl, id, xml, dryRun, expected }));
   } else {
     const operation = request.operation === "patch_object" ? patchHelper + "\n" + template : template;
     result = decodeObjectResponse(await evaluator.eval(buildScript(operation, { request: encodeRequest(request) })));
@@ -263,11 +274,14 @@ export class WshcmObjects {
       let phase: "input" | "transport" | "response" = "input";
       try {
         const { formUrl, xml, schemaXml } = this.reads.consume(id, readToken);
-        const script = buildScript(deleteTemplate, { request: encodeRequest({ id, formUrl, xml, schemaXml }) });
+        const snapshot = { formUrl, xml, schemaXml };
         phase = "transport";
-        const wire = await this.evaluator.eval(script);
+        const direct = this.evaluator.directPlatformCall;
+        const wire = direct
+          ? await direct("objects/mutate", { mode: "trash", id, formUrl, expected: snapshot })
+          : await this.evaluator.eval(buildScript(deleteTemplate, { request: encodeRequest({ id, ...snapshot }) }));
         phase = "response";
-        const response = decodeObjectResponse(wire);
+        const response = direct ? decodeDirectObject(wire as string) : decodeObjectResponse(wire);
         if (typeof response !== "object" || response === null || !("id" in response) || response.id !== id)
           throw new Error("Object deletion response identity mismatch");
         const failed = deleteFailure.safeParse(response);

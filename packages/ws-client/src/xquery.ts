@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import type { WshcmEvaluator } from "./hcm/types.js";
 import type { WshcmValue } from "./types.js";
 import { projectionSource, projectionDecoder, carrierRecord as record, carrierArray as array } from "./value-projection.js";
 
@@ -28,17 +29,13 @@ function invalid(message: string): never {
 }
 
 /**
- * Execute XQuery once through an evaluator and decode the private typed carrier.
- * Query text is passed unchanged as data. No retries, read-only validation,
- * database work bound or transport cancellation guarantee are provided.
+ * Execute XQuery once and decode the private typed carrier. The direct transport
+ * admits catalog lookups, supported SQL projections and deployed query text. The evaluator passes arbitrary
+ * queries to native XQuery. Row bounds limit the response, never database work.
  * Results are limited to whole rows, depth 32, 10,000 values and 256 KiB of
  * JSON-compatible data. Strings preserve CR/LF; native dates become ISO strings.
  */
-export async function executeXQuery(
-  evaluator: { eval(code: string): Promise<unknown> },
-  query: string,
-  options: XQueryOptions = {},
-): Promise<XQueryResult> {
+export async function executeXQuery(evaluator: WshcmEvaluator, query: string, options: XQueryOptions = {}): Promise<XQueryResult> {
   if (
     typeof query !== "string" ||
     !query.trim() ||
@@ -50,23 +47,26 @@ export async function executeXQuery(
   }
   const maxRows = options.maxRows === undefined ? 100 : options.maxRows;
   if (!Number.isInteger(maxRows) || maxRows < 1 || maxRows > 1000) throw new TypeError("XQuery maxRows must be an integer from 1 to 1000");
-  // JSON string syntax is valid BS string syntax; escape line separator literals.
-  const literal = JSON.stringify(query)
-    .replace(/\u2028/g, "\\u2028")
-    .replace(/\u2029/g, "\\u2029");
-  const script = template.replace(/\$\{(queryLiteral|maxRows|projectionSource)\}/g, (_, name: string) =>
-    name === "projectionSource" ? projectionSource : name === "queryLiteral" ? literal : String(maxRows),
-  );
-  const response = await evaluator.eval(script);
+  let response: unknown;
+  const direct = evaluator.directPlatformCall;
+  if (direct) {
+    const wire = await direct("xquery", { query, maxRows });
+    if (typeof wire !== "string" || Buffer.byteLength(wire, "utf8") > maxBytes * 2) invalid("oversized or invalid carrier");
+    response = JSON.parse(wire);
+    if (record(response, ["error"]) && typeof response.error === "string") throw new Error(response.error.slice(0, 2000));
+  } else {
+    // JSON string syntax is valid BS string syntax; escape line separator literals.
+    const literal = JSON.stringify(query)
+      .replace(/\u2028/g, "\\u2028")
+      .replace(/\u2029/g, "\\u2029");
+    const script = template.replace(/\$\{(queryLiteral|maxRows|projectionSource)\}/g, (_, name: string) =>
+      name === "projectionSource" ? projectionSource : name === "queryLiteral" ? literal : String(maxRows),
+    );
+    response = await evaluator.eval(script);
+  }
   if (!record(response, ["rows", "returnedRows", "truncated", "limitReason"])) invalid("expected the result envelope");
   const { rows: carrier, returnedRows, truncated, limitReason } = response;
-  if (
-    !array(carrier) ||
-    typeof returnedRows !== "bigint" ||
-    returnedRows < 0n ||
-    returnedRows > BigInt(maxRows) ||
-    returnedRows !== BigInt(carrier.length)
-  )
+  if (!array(carrier) || carrier.length > maxRows || returnedRows !== (direct ? carrier.length : BigInt(carrier.length)))
     invalid("inconsistent row count");
   if (
     typeof truncated !== "boolean" ||
@@ -74,10 +74,10 @@ export async function executeXQuery(
     truncated !== (limitReason !== null)
   )
     invalid("inconsistent truncation metadata");
-  if (limitReason === "rows" && returnedRows !== BigInt(maxRows)) invalid("row limit contradicts maxRows");
-  const decode = projectionDecoder();
+  if (limitReason === "rows" && carrier.length !== maxRows) invalid("row limit contradicts maxRows");
+  const decode = projectionDecoder(!!direct);
   const rows = carrier.map((row) => decode(row, 0));
-  const result: XQueryResult = { rows, returnedRows: Number(returnedRows), truncated, limitReason };
+  const result: XQueryResult = { rows, returnedRows: rows.length, truncated, limitReason };
   // Conservative size accounting only: presentation policy remains the caller's.
   // Decimal strings bound both safe-number and large-decimal-string bigint JSON.
   const bounded = JSON.stringify(result, (_, value: unknown) => {

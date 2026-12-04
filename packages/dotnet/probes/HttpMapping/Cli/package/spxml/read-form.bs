@@ -19,5 +19,5 @@ function BtReadForm(formUrl, fromDocument) {
     var root = form.TopElem;
     var xml = root.Xml;
     if (StrLen(xml) > 262144) return '';
-    return EncodeJson({Url:form.Url, Root:root.Name, Xml:xml});
+    return EncodeJson({Url:form.Url, Root:root.Name, Xml:xml, IsCatalog:form.IsCatalog});
 }

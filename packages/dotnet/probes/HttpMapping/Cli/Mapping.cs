@@ -70,6 +70,11 @@ public sealed class Mapping : IDatexHttpMapping
             await FileEndpoint.Handle(context);
             return;
         }
+        if (PlatformEndpoint.Find(request.Path) is { } operation)
+        {
+            await PlatformEndpoint.Handle(context, operation);
+            return;
+        }
         var login = request.Path == "/spxml_web/main.htm" && HttpMethods.IsGet(request.Method) && request.Headers.Accept == Media;
         var call = request.Path == "/api/spxml/CallMethod" && HttpMethods.IsPost(request.Method) && request.ContentType == Media;
         if (!login && !call)

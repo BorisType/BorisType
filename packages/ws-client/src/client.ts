@@ -5,7 +5,7 @@ import type { WshcmClientOptions, WshcmRequestOptions } from "./types.js";
 import { UnauthorizedError, WshcmDispatchError, WshcmRequestError, WshcmSoapFault } from "./exceptions.js";
 import { renderRequest, parseResponse, encodeArguments, parseResultValue } from "./soap-utils.js";
 import { Evaluator } from "./evaluator.js";
-import type { DirectFileCall, DirectObjectRead, DirectScriptCall } from "./hcm/types.js";
+import type { DirectFileCall, DirectObjectRead, DirectPlatformCall, DirectScriptCall } from "./hcm/types.js";
 
 // ============================================================================
 // Main WSHCM Client
@@ -155,9 +155,35 @@ export class WshcmClient {
    */
   createEvaluator(): Evaluator {
     return this.transport === "kestrel"
-      ? new Evaluator(this, this.callFile, this.runInstalledScript, this.getSystemReport, this.readPlatformObject)
+      ? new Evaluator(this, this.callFile, this.runInstalledScript, this.getSystemReport, this.readPlatformObject, this.callPlatform)
       : new Evaluator(this);
   }
+
+  private readonly callPlatform: DirectPlatformCall = async (route, input) => {
+    if (!["objects/mutate", "xquery", "agents/run", "custom-fields", "packages"].includes(route))
+      throw new WshcmDispatchError("Unknown direct platform operation", false);
+    const payload = JSON.stringify(input);
+    let response;
+    try {
+      response = await this.makeRequest("/api/boristype/v1/" + route, "POST", {}, { "content-type": "application/json" }, payload);
+    } catch (cause) {
+      if (cause instanceof UnauthorizedError) throw new WshcmDispatchError(cause.message, false, { cause });
+      throw cause;
+    }
+    const { status, data, headers } = response;
+    if (headers["x-boristype-platform"] !== "1")
+      throw new WshcmRequestError(
+        "http",
+        "Missing direct API response. Check the installed Kestrel component and restart the HCM node.",
+        status,
+      );
+    if (status !== 200) {
+      if (headers["x-boristype-dispatch"] === "not-attempted")
+        throw new WshcmDispatchError(`Direct ${route} request rejected (HTTP ${status})`, false);
+      throw new WshcmRequestError("http", `Direct ${route} request failed (HTTP ${status})`, status);
+    }
+    return data;
+  };
 
   private readonly readPlatformObject: DirectObjectRead = async (operation, input) => {
     const { status, headers, data } = await this.makeRequest(

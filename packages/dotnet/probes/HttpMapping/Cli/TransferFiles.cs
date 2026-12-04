@@ -22,6 +22,17 @@ internal static class TransferFiles
         return value;
     }
 
+    internal static byte[] ReadBounded(string path, int limit)
+    {
+        TransferFiles.CheckAncestors(path);
+        using var stream = File.OpenRead(path);
+        if (stream.Length < 1 || stream.Length > limit) throw new InvalidDataException();
+        var bytes = new byte[(int)stream.Length];
+        stream.ReadExactly(bytes);
+        if (stream.ReadByte() != -1) throw new InvalidDataException();
+        return bytes;
+    }
+
     // Directory.Exists and File.Exists both return false for some broken links.
     internal static FileAttributes? Attributes(string path)
     {

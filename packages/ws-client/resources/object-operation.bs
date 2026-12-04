@@ -1,5 +1,9 @@
 // XML stays data. Node supplies only bounded validation paths and a full-read snapshot.
 function BtObjectOperation(_obReq) {
+    return BtPrepareOrSaveObject(_obReq, false);
+}
+
+function BtPrepareOrSaveObject(_obReq, prepareOnly) {
     var _obPhase = 'read';
     var _obWriteStatus = 'not_attempted';
     var _obCode = 'PlatformError';
@@ -14,6 +18,7 @@ function BtObjectOperation(_obReq) {
     var _obSegment;
     var _obIndex;
     var _obPathIndex;
+    var fields = [];
     var _obCandidate;
     var _obMessage;
     var _obPatch = _obReq.operation == 'patch_object';
@@ -32,6 +37,7 @@ function BtObjectOperation(_obReq) {
             _obFormUrl = _obDoc.FormUrl;
         }
         else _obFormUrl = _obReq.formUrl;
+        if (prepareOnly && _obFormUrl != _obReq.formUrl) throw 'Object form differs from the admitted form';
         _obForm = FetchForm(_obFormUrl);
         _obSchema = _obForm.TopElem.Xml;
         _obCode = 'OutputLimit';
@@ -53,10 +59,17 @@ function BtObjectOperation(_obReq) {
         for (_obIndex = 0; _obIndex < ArrayCount(_obReq.nodes); _obIndex++) {
             _obNode = _obReq.nodes[_obIndex];
             _obField = _obForm.TopElem;
-            for (_obPathIndex = 0; _obPathIndex < ArrayCount(_obNode.path); _obPathIndex++) {
-                _obSegment = _obNode.path[_obPathIndex];
-                _obField = _obField.OptChild(_obSegment);
+            if (prepareOnly) {
+                if (_obIndex > 0) _obField = fields[_obNode.parentIndex].OptChild(_obNode.name);
                 if (_obField == undefined) throw 'Unknown XML field in input';
+                fields.push(_obField);
+                if (_obIndex > 0 && (_obField.IsTemp || _obField.SubType == 'binary')) throw 'Unsupported temporary or binary field';
+            } else {
+                for (_obPathIndex = 0; _obPathIndex < ArrayCount(_obNode.path); _obPathIndex++) {
+                    _obSegment = _obNode.path[_obPathIndex];
+                    _obField = _obField.OptChild(_obSegment);
+                    if (_obField == undefined) throw 'Unknown XML field in input';
+                }
             }
             if (_obPatch && _obField.Type == '' && _obNode.hasText) throw 'Structure XML field contains text';
             if (_obField.IsMethod) throw 'XML input contains a method/property';
@@ -99,6 +112,16 @@ function BtObjectOperation(_obReq) {
         }
         if (_obPatch && (_obReq.dryRun || !_obChanged))
             return {ok:true,id:_obId,formUrl:_obFormUrl,root:_obReq.root,xml:_obXml,changed:_obChanged,dryRun:_obReq.dryRun,writeStatus:'not_attempted'};
+        if (prepareOnly) {
+            // Native audit data is never supplied by a direct writer. A returned
+            // document may include the original doc_info on full replacement.
+            if (_obReq.mode == 'replace' && _obForm.TopElem.OptChild('doc_info') != undefined) {
+                if (_obReq.hasAudit && _obCandidate.TopElem.doc_info.Xml != _obDoc.TopElem.doc_info.Xml)
+                    throw 'doc_info is maintained by WebSoft';
+                _obCandidate.TopElem.doc_info.AssignElem(_obDoc.TopElem.doc_info);
+            }
+            return {candidate:_obCandidate, id:_obId};
+        }
         _obPhase = 'save';
         _obCode = 'PlatformError';
         _obWriteStatus = 'unknown';
@@ -118,4 +141,3 @@ function BtObjectOperation(_obReq) {
         return {ok:false,id:_obId,phase:_obPhase,writeStatus:_obWriteStatus,error:{code:_obCode,message:_obMessage}};
     }
 }
-return EncodeJson(EncodeJson(BtObjectOperation(ParseJson('${request}'))));

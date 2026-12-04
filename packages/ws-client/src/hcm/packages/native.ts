@@ -5,6 +5,19 @@ import { buildScript } from "../load.js";
 import type { WshcmEvaluator } from "../types.js";
 import { WshcmPackageError } from "./contracts.js";
 const template = readFileSync(new URL("../../../resources/package-operation.bs", import.meta.url), "utf8");
+const soapEntry = "\nreturn EncodeJson(EncodeJson(BtPackageOperation(ParseJson('${request}'))));";
+const directOperations = new Set([
+  "get",
+  "export",
+  "finish_export",
+  "upload",
+  "read_chunk",
+  "write_chunk",
+  "seal_upload",
+  "preview",
+  "import",
+  "status",
+]);
 const max = 40 * 1024 * 1024;
 const envelope = z.discriminatedUnion("ok", [
   z.strictObject({ ok: z.literal(true), body: z.unknown() }),
@@ -23,9 +36,10 @@ export async function packageNative<T>(evaluator: WshcmEvaluator, request: Recor
   if (Buffer.byteLength(json) > max)
     throw new WshcmPackageError({ code: "InputLimit", message: "Native request exceeds bound", phase: "input", status: "not_attempted" });
   try {
-    const wire = await evaluator.eval(buildScript(template, { request: json }));
+    const direct = directOperations.has(String(request.operation)) ? evaluator.directPlatformCall : undefined;
+    const wire = direct ? await direct("packages", request) : await evaluator.eval(buildScript(template + soapEntry, { request: json }));
     if (typeof wire !== "string" || Buffer.byteLength(wire) > max * 6 + 2) throw new Error("Invalid native carrier");
-    const text: unknown = JSON.parse(wire);
+    const text: unknown = direct ? wire : JSON.parse(wire);
     if (typeof text !== "string" || Buffer.byteLength(text) > max) throw new Error("Invalid native envelope size");
     const result = envelope.parse(JSON.parse(text));
     if (!result.ok) throw new WshcmPackageError({ ...result, ...(operationId ? { operationId } : {}) });

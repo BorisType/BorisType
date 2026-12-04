@@ -85,7 +85,7 @@ internal static class FileEndpoint
             throw new NotSupportedException("Invalid configured file root");
         var root = Resolve(scope, RootUrl);
         // Trusted component code and installed object declarations live outside the writable project.
-        foreach (var url in new[] { "x-local://components/bt_cli_transport_v1/", "x-local://wt/bt-startup-objects/" })
+        foreach (var url in new[] { "x-local://components/bt_cli_transport_v1/", "x-local://wt/bt-startup-objects/", "x-local://trash/boristype_packages/" })
         {
             var trusted = Resolve(scope, url);
             if (Contains(root, trusted) || Contains(trusted, root))

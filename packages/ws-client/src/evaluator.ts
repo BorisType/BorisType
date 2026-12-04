@@ -1,6 +1,6 @@
 import type { WshcmRequestOptions } from "./types.js";
 import { WshcmClient } from "./client.js";
-import type { DirectFileCall, DirectObjectRead, DirectScriptCall } from "./hcm/types.js";
+import type { DirectFileCall, DirectObjectRead, DirectPlatformCall, DirectScriptCall } from "./hcm/types.js";
 import { executeXQuery, type XQueryOptions, type XQueryResult } from "./xquery.js";
 
 export interface EvaluatorInitializeOptions extends WshcmRequestOptions {
@@ -40,6 +40,7 @@ export class Evaluator {
     readonly directScriptCall?: DirectScriptCall,
     readonly directSystemReport?: () => Promise<string>,
     readonly directObjectRead?: DirectObjectRead,
+    readonly directPlatformCall?: DirectPlatformCall,
   ) {
     this.client = client;
     this.evalKey = "unsafe_eval_" + this.generateRandomString(32);

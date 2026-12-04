@@ -92,10 +92,14 @@ export async function runAgent(evaluator: WshcmEvaluator, input: RunAgentInput):
     objectId: objectId ?? null,
     objectsIds: objectIds?.join(";") ?? "",
   };
-  const source = buildScript(template, { request: JSON.stringify(request) });
+
   let response: unknown;
   try {
-    response = await evaluator.eval(source);
+    response = evaluator.directPlatformCall
+      ? await evaluator.directPlatformCall("agents/run", request)
+      : await evaluator.eval(
+          buildScript(template + "\nreturn EncodeJson(BtRunAgent(ParseJson('${request}')));", { request: JSON.stringify(request) }),
+        );
   } catch (cause) {
     const message = (cause instanceof Error ? cause.message : String(cause)).slice(0, 2000).toWellFormed();
     throw new WshcmRunAgentError(

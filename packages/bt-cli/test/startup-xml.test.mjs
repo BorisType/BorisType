@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readStartupXml } from "./fixtures/startup-xml-reader.mjs";
+import { readDocumentXml, readStartupXml } from "./fixtures/startup-xml-reader.mjs";
 
 function read(xml, id = "9007199254740993") {
   return readStartupXml(xml, "object", id);
@@ -119,4 +119,15 @@ test("raw UTF-16 and UTF-32 XML without a declaration is rejected before reader 
       assert.throws(() => read(bytes), /UTF-8/);
     }
   }
+});
+
+test("direct XML writes use the selected operation's identity and attribute rules on the server", () => {
+  const parse = (xml, mode) => readDocumentXml(xml, "object", mode === "create" ? "" : "42", mode);
+  for (const mode of ["create", "replace", "patch"]) assert.throws(() => parse('<object><name default="true">a</name></object>', mode));
+  for (const mode of ["create", "replace"]) assert.throws(() => parse('<object><name bt-mode="clear"/></object>', mode));
+  assert.equal(parse('<object><name bt-mode="clear"/></object>', "patch").nodes[1].mode, "clear");
+  assert.throws(() => parse("<object><id/></object>", "create"));
+  assert.throws(() => parse("<object><id>42</id></object>", "create"));
+  assert.throws(() => parse("<object><id>41</id></object>", "replace"));
+  assert.equal(parse("<object><id>42</id></object>", "replace").nodes[1].integer, "42");
 });

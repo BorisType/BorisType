@@ -7,16 +7,12 @@ import { withEvaluator } from "./remote";
 export function withPlatformApi<T>(
   options: PushCommandOptions,
   action: (api: WshcmApi) => Promise<T>,
-  mode: "direct" | "files" | "rpc" = "rpc",
+  mode: "direct" | "files" | "platform" = "platform",
 ): Promise<T> {
   return withEvaluator(
     options,
-    (evaluator) => {
-      // Keep a mutation and its validation reads on the same authenticated RPC path.
-      const transport = mode === "rpc" ? { moduleUrl: evaluator.moduleUrl, eval: (code: string) => evaluator.eval(code) } : evaluator;
-      return action(new WshcmApi(transport, {}, { projectDirectory: process.cwd() }));
-    },
-    mode === "direct" ? "directObjectRead" : mode === "files" ? "directFileCall" : "rpc",
+    (evaluator) => action(new WshcmApi(evaluator, {}, { projectDirectory: process.cwd() })),
+    mode === "direct" ? "directObjectRead" : mode === "files" ? "directFileCall" : "directPlatformCall",
   );
 }
 

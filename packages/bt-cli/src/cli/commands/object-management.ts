@@ -125,7 +125,7 @@ export function registerObjectManagement(objects: Command, remoteOptions: (comma
           const readToken = await readForMutation(api, id, options);
           return api.objects.patch({ id, readToken, xml, dryRun: options.dryRun });
         },
-        "rpc",
+        "platform",
       );
       printMutation(result, options);
     });
@@ -134,7 +134,7 @@ export function registerObjectManagement(objects: Command, remoteOptions: (comma
     .requiredOption("--form <url>", "Platform XMD form URL")
     .action(async (options: Options & { form: string; from: string }) => {
       const xml = await readUtf8(options.from);
-      const result = await withPlatformApi(options, (api) => api.objects.save({ mode: "create", formUrl: options.form, xml }), "rpc");
+      const result = await withPlatformApi(options, (api) => api.objects.save({ mode: "create", formUrl: options.form, xml }), "platform");
       printMutation(result, options);
     });
 
@@ -148,7 +148,7 @@ export function registerObjectManagement(objects: Command, remoteOptions: (comma
           const readToken = await readForMutation(api, id, options);
           return api.objects.save({ mode: "replace", id, readToken, xml });
         },
-        "rpc",
+        "platform",
       );
       printMutation(result, options);
     },
@@ -162,7 +162,7 @@ export function registerObjectManagement(objects: Command, remoteOptions: (comma
         const readToken = await readForMutation(api, id, options);
         return api.objects.delete({ id, readToken });
       },
-      "rpc",
+      "platform",
     );
     console.log(options.json ? jsonOutput(result) : `Moved object ${result.id} to trash`);
   });
