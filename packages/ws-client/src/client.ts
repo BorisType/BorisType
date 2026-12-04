@@ -5,7 +5,7 @@ import type { WshcmClientOptions, WshcmRequestOptions } from "./types.js";
 import { UnauthorizedError, WshcmDispatchError, WshcmRequestError, WshcmSoapFault } from "./exceptions.js";
 import { renderRequest, parseResponse, encodeArguments, parseResultValue } from "./soap-utils.js";
 import { Evaluator } from "./evaluator.js";
-import type { DirectFileCall, DirectScriptCall } from "./hcm/types.js";
+import type { DirectFileCall, DirectObjectRead, DirectScriptCall } from "./hcm/types.js";
 
 // ============================================================================
 // Main WSHCM Client
@@ -155,9 +155,27 @@ export class WshcmClient {
    */
   createEvaluator(): Evaluator {
     return this.transport === "kestrel"
-      ? new Evaluator(this, this.callFile, this.runInstalledScript, this.getSystemReport)
+      ? new Evaluator(this, this.callFile, this.runInstalledScript, this.getSystemReport, this.readPlatformObject)
       : new Evaluator(this);
   }
+
+  private readonly readPlatformObject: DirectObjectRead = async (operation, input) => {
+    const { status, headers, data } = await this.makeRequest(
+      "/api/boristype/v1/objects/read",
+      "POST",
+      {},
+      { "content-type": "application/json" },
+      JSON.stringify({ ...input, operation }),
+    );
+    if (headers["x-boristype-object-read"] !== "1")
+      throw new WshcmRequestError(
+        "http",
+        "Direct object reads unavailable. Update the Kestrel component and restart this HCM node.",
+        status,
+      );
+    if (status !== 200) throw new WshcmRequestError("http", `Direct object read returned HTTP ${status}`, status);
+    return data;
+  };
 
   private readonly getSystemReport = async (): Promise<string> => {
     const { status, headers, data } = await this.makeRequest("/api/boristype/v1/system/info", "GET", {});

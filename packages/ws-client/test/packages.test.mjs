@@ -344,12 +344,18 @@ test("import can reuse an inspection after preflight failure but guards a dispat
   const lostAck = new sdk.WshcmDispatchError("Import response was lost", true);
   let preflightDown = false;
   let loseImportResponse = false;
+  let substituteReceipt;
   const service = new sdk.WshcmPackages(
     {
       eval: async (code) => {
         if (preflightDown && /\\"operation\\":\\"(import|status)\\"/.test(code)) throw unavailable;
         const response = await p.evaluator.eval(code);
         if (loseImportResponse && code.includes('\\"operation\\":\\"import\\"')) throw lostAck;
+        if (substituteReceipt && code.includes('\\"operation\\":\\"' + substituteReceipt.step + '\\"')) {
+          const envelope = JSON.parse(JSON.parse(response));
+          Object.assign(envelope.body, substituteReceipt.fields);
+          return JSON.stringify(JSON.stringify(envelope));
+        }
         return response;
       },
     },
@@ -391,6 +397,28 @@ test("import can reuse an inspection after preflight failure but guards a dispat
   await assert.rejects(service.importPackage({ inspectionId: next.inspectionId }), /Reimport/);
   assert.equal(applied, 2);
   assert.equal((await service.getOperation({ operationId: unknownId })).status, "completed");
+  loseImportResponse = false;
+  for (const [step, fields] of [
+    ["import", { operationId: randomUUID() }],
+    ["import", { operation: "preview" }],
+    ["status", { operationId: randomUUID() }],
+  ]) {
+    await t.test(step + " rejects a receipt with the wrong " + Object.keys(fields)[0], async () => {
+      substituteReceipt = { step, fields };
+      const preview = await service.inspectPackage({ localPath });
+      const expectedId = step === "status" ? unknownId : randomUUID();
+      const lookup = { operationId: expectedId.toUpperCase() };
+      const call =
+        step === "status" ? service.getOperation(lookup) : service.importPackage({ inspectionId: preview.inspectionId, ...lookup });
+      await assert.rejects(
+        call,
+        (error) => error instanceof sdk.WshcmPackageError && error.details.operationId === expectedId && error.details.status === "unknown",
+      );
+      if (step === "import") await assert.rejects(service.importPackage({ inspectionId: preview.inspectionId }), /Reimport/);
+      substituteReceipt = undefined;
+      assert.equal((await service.getOperation(lookup)).operationId, expectedId);
+    });
+  }
 });
 
 test("direct export preserves common schema and retains partial artifact for missing IDs", async () => {

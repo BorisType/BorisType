@@ -561,7 +561,11 @@ export class WshcmPackages {
         });
       const operationId = args.operationId ?? randomUUID();
       try {
-        const result = await packageNative(this.evaluator, { ...request, operation: "import", operationId }, operationResult);
+        const result = await packageNative(
+          this.evaluator,
+          { ...request, operation: "import", operationId },
+          operationResult.extend({ operationId: z.literal(operationId), operation: z.literal("import") }),
+        );
         state.attempted = true;
         return result;
       } catch (error) {
@@ -572,7 +576,11 @@ export class WshcmPackages {
   }
   async getOperation(input: Input<"getOperation">) {
     const args = canonicalHandles(packageSchemas.getOperation.parse(input));
-    const result = await packageNative(this.evaluator, { operation: "status", ...args }, operationResult);
+    const result = await packageNative(
+      this.evaluator,
+      { operation: "status", ...args },
+      operationResult.extend({ operationId: z.literal(args.operationId) }),
+    );
     const local = this.operationArtifacts.get(args.operationId);
     return { ...result, ...(local ? structuredClone(local) : {}) };
   }

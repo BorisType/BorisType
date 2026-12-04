@@ -1,0 +1,23 @@
+// Keep the form and its top element in Datex. Only ordinary text crosses into .NET.
+function BtRegisteredForm(formUrl) {
+    var entry;
+    for (entry in common.exchange_object_types)
+        if (String(entry.form_url.Value) == formUrl) return true;
+    var catalogs;
+    try { catalogs = DefaultDb.GetRegisteredCatalogs(); }
+    catch (err) {
+        if (!StrContains(String(err), 'Unknown method: GetRegisteredCatalogs')) throw err;
+        return false;
+    }
+    for (entry in catalogs) if (entry == formUrl) return true;
+    return false;
+}
+
+function BtReadForm(formUrl, fromDocument) {
+    if (!fromDocument && !BtRegisteredForm(formUrl)) return 'unregistered';
+    var form = FetchForm(formUrl);
+    var root = form.TopElem;
+    var xml = root.Xml;
+    if (StrLen(xml) > 262144) return '';
+    return EncodeJson({Url:form.Url, Root:root.Name, Xml:xml});
+}

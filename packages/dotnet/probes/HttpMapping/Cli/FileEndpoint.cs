@@ -122,13 +122,13 @@ internal static class FileEndpoint
         };
     }
 
-    private static bool Contains(string parent, string path)
+    internal static bool Contains(string parent, string path)
     {
         var relative = Path.GetRelativePath(parent, path);
         return !Path.IsPathRooted(relative) && relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
     }
 
-    private static string Resolve(DatexGlobal scope, string url) =>
+    internal static string Resolve(DatexGlobal scope, string url) =>
         scope.Invoke(BmCallType.Method, "UrlToFilePath", [url], typeof(string)) is string path && Path.IsPathFullyQualified(path)
             ? Path.GetFullPath(path) : throw new InvalidDataException();
 

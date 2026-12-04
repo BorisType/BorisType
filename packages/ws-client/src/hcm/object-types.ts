@@ -93,17 +93,22 @@ function readError(code: string, message: string, cause?: unknown): WshcmObjectE
 
 async function readRegistryPage<T>(
   evaluator: WshcmEvaluator,
-  script: string,
+  operation: "list_types" | "list_data_types",
   request: object,
   schema: z.ZodType<T>,
   registry: string,
 ): Promise<T> {
   // The evaluator also classifies transport failures. Preserve its error as-is.
-  const wire = await evaluator.eval(buildScript(script, { request: JSON.stringify(request) }));
+  const script = operation === "list_types" ? template : dataTypesTemplate;
+  const wire = evaluator.directObjectRead
+    ? await evaluator.directObjectRead(operation, request)
+    : await evaluator.eval(
+        buildScript(script + "\nreturn EncodeJson(BtReadRegistryPage('${request}'));", { request: JSON.stringify(request) }),
+      );
   try {
     if (typeof wire !== "string" || Buffer.byteLength(wire, "utf8") > pageBytes * 6 + 2)
       throw new Error("Invalid object type response carrier");
-    const json: unknown = JSON.parse(wire);
+    const json: unknown = evaluator.directObjectRead ? wire : JSON.parse(wire);
     if (typeof json !== "string" || !json.isWellFormed() || Buffer.byteLength(json, "utf8") > pageBytes)
       throw new Error("Invalid object type response size or encoding");
     return schema.parse(JSON.parse(json));
@@ -117,7 +122,7 @@ export async function listObjectTypes(evaluator: WshcmEvaluator, input: ObjectTy
   const request = objectTypesInputSchema.parse(input);
   const parsed = await readRegistryPage(
     evaluator,
-    template,
+    "list_types",
     { ...request, kind: request.kind ?? "", objectType: request.objectType ?? "" },
     response,
     "object type registry",
@@ -148,7 +153,7 @@ export async function listObjectDataTypes(evaluator: WshcmEvaluator, input: Obje
   const { objectType, primaryObjectType, secondaryObjectType } = request;
   const parsed = await readRegistryPage(
     evaluator,
-    dataTypesTemplate,
+    "list_data_types",
     {
       ...request,
       objectType: objectType ?? "",

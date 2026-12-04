@@ -37,6 +37,7 @@ const proxy = createServer((req, res) => {
       ? ["/api/boristype/v1/status", "/api/boristype/v1/system/info"].includes(req.url)
       : req.method === "POST" &&
         (req.url === "/api/boristype/v1/files" ||
+          req.url === "/api/boristype/v1/objects/read" ||
           req.url === "/api/boristype/v1/objects/apply" ||
           /^\/api\/boristype\/v1\/scripts\/[0-9a-f]{64}$/.test(req.url));
   if (!allowed) {
@@ -123,12 +124,14 @@ async function verifyDispatchRights() {
     await assert.rejects(kestrel.initialize(), denied(401));
     await assert.rejects(files.info({ path: marker }), denied(401));
     await assert.rejects(directApi.systemInfo(), denied(401));
+    await assert.rejects(directApi.objects.listTypes({ kind: "object", limit: 1 }), denied(401));
     await setAccess(true, false, "read_only");
     await stock.initialize();
     const fresh = new WshcmClient({ ...base, ...account, transport: "kestrel" });
     await assert.rejects(fresh.callMethod(module, "visible"), denied(403));
     await assert.rejects(kestrel.initialize(), denied(403));
     await assert.rejects(directApi.systemInfo({ includeReport: true }), denied(403));
+    await assert.rejects(directApi.objects.listDataTypes({ limit: 1 }), denied(403));
     await assert.rejects(files.write({ path: marker, content: "denied" }), denied(403));
 
     await setAccess(true, false, "admin");
@@ -222,6 +225,52 @@ async function verifyDev(api, localRoot) {
   }
 }
 
+async function verifyObjectCommands() {
+  const cwd = join(local, "rpc");
+  await mkdir(cwd);
+  await writeFile(
+    join(cwd, "btconfig.properties"),
+    [`host=${host}`, `port=${port}`, `https=${https}`, `username=${username}`, `password=${password}`, "transport=kestrel"].join("\n"),
+    { mode: 0o600 },
+  );
+  const run = async (...args) =>
+    JSON.parse((await promisify(execFile)(process.execPath, [cli, "objects", ...args, "--json"], { cwd, env: directEnv })).stdout);
+  const read = async (...args) => JSON.parse((await runDirect("objects", ...args, "--json")).stdout);
+  const form = "x-local://wtv/wtv_cost_center.xmd";
+  const types = await read("types", "--object-type", "cost_center", "--kind", "object");
+  assert.equal(types.items[0].formUrl, form);
+  assert.deepEqual(types, await run("types", "--object-type", "cost_center", "--kind", "object", "--transport", "soap"));
+  assert.deepEqual(await read("types", "--limit", "3"), await run("types", "--limit", "3", "--transport", "soap"));
+  assert.deepEqual(await read("form", form), await run("form", form, "--transport", "soap"));
+  await assert.rejects(read("form", "x-local://data_local/unregistered.xmd"), (e) => e.code === 1 && /FormUnavailable/.test(e.stderr));
+  await assert.rejects(read("form", "x-local://wtv/unregistered_fixture.xmd"), (e) => e.code === 1 && /FormUnavailable/.test(e.stderr));
+  assert.deepEqual(await read("data-types", "--limit", "1"), await run("data-types", "--limit", "1", "--transport", "soap"));
+  const marker = "btc-commands-" + randomUUID();
+  const source = join(cwd, "source.xml");
+  await writeFile(source, `<cost_center><name>before</name><code>${marker}</code></cost_center>`);
+  const { id } = await run("create", "--form", form, "--from", source);
+  try {
+    const initial = await read("get", id);
+    assert.ok(initial.xml.includes(marker));
+    assert.match(initial.revision, /^[a-f0-9]{64}$/);
+    assert.deepEqual(initial, await run("get", id, "--transport", "soap"));
+    await writeFile(source, "<cost_center><name>patched</name></cost_center>");
+    const args = ["patch", id, "--from", source, "--if-match", initial.revision];
+    assert.equal((await run(...args, "--dry-run")).writeStatus, "not_attempted");
+    assert.equal((await read("get", id)).revision, initial.revision);
+    assert.equal((await run(...args)).writeStatus, "saved");
+    const patched = await read("get", id, "--out", "snapshot.xml");
+    assert.ok((await readFile(patched.path, "utf8")).includes(marker));
+    await assert.rejects(run(...args), (error) => error.code === 1 && /revision/i.test(error.stderr));
+    await writeFile(source, `<cost_center><name>replaced</name><code>${marker}</code></cost_center>`);
+    assert.equal((await run("replace", id, "--from", source, "--if-match", patched.revision)).id, id);
+    assert.ok((await read("get", id)).xml.includes("<name>replaced</name>"));
+  } finally {
+    assert.equal((await run("trash", id)).deleteStatus, "deleted");
+  }
+  console.log("Object CLI: registry, form and full snapshot match SOAP; preview, patch, revision guard, replace and trash: OK");
+}
+
 let child;
 try {
   proxy.listen(0, "127.0.0.1");
@@ -240,6 +289,7 @@ try {
     { mode: 0o600 },
   );
   await verifyDispatchRights();
+  await verifyObjectCommands();
   const soapInfo = new WshcmClient(base);
   await soapInfo.initialize();
   const reference = soapInfo.createEvaluator();
@@ -319,6 +369,21 @@ try {
   assert.ok((await file("info", { path: moved })).sizeBytes > 0);
   assert.equal((await file("list", { path: root })).entries.length, 1);
   await file("delete", { path: moved });
+  const oneShot = async (...args) => JSON.parse((await runDirect("files", ...args, "--json")).stdout);
+  const textFile = join(local, "notes.txt");
+  await writeFile(textFile, "первая\nвторая");
+  assert.equal((await oneShot("mkdir", root)).created, false);
+  const written = await oneShot("write", path, "--from", textFile);
+  const edits = JSON.stringify([{ oldText: "вторая", newText: "третья" }]);
+  await oneShot("edit", path, "--edits", edits, "--dry-run", "--if-match", written.sha256);
+  assert.equal((await oneShot("read", path)).sha256, written.sha256);
+  await oneShot("edit", path, "--edits", edits, "--if-match", written.sha256);
+  assert.equal((await oneShot("search", root, "--query", "третья")).matches.length, 1);
+  await assert.rejects(oneShot("write", path, "--from", textFile, "--overwrite", "--if-match", written.sha256), (e) => e.code === 1);
+  assert.equal((await oneShot("move", path, moved)).moved, true);
+  assert.equal((await oneShot("info", moved)).isDirectory, false);
+  assert.equal((await oneShot("list", root)).entries[0].name, "moved.txt");
+  assert.equal((await oneShot("delete", moved)).deleted, true);
   console.log("All nine managed file methods, including edit with the previous read token: OK");
 
   const tree = join(local, "tree");

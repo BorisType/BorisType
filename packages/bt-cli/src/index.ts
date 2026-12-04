@@ -10,6 +10,11 @@ import { uploadCommand, execCommand, filesCommand } from "./cli/commands/remote"
 import { downloadCommand } from "./cli/commands/download";
 import { objectsApplyCommand } from "./cli/commands/objects";
 import { systemInfoCommand } from "./cli/commands/system";
+import { registerObjectManagement } from "./cli/commands/object-management";
+import { registerPackageManagement } from "./cli/commands/package-management";
+import { registerQueriesFields } from "./cli/commands/queries-fields";
+import { jsonOutput } from "./cli/commands/platform";
+import { registerFileManagement } from "./cli/commands/files-management";
 
 // Реэкспорт типов для обратной совместимости
 export type { BtcCompileOptions, BtcConfiguration } from "./core/building/types";
@@ -108,16 +113,18 @@ remoteOptions(
     .description("Run a UTF-8 BorisScript file once and print JSON. Kestrel requires the same revision installed on the node."),
 ).action(execCommand);
 
-remoteOptions(
-  program
-    .command("files")
-    .description("Run filesystem operations from stdin, one {method,input} JSON per line. Read tokens live for this process."),
+const files = remoteOptions(
+  program.command("files").description("Manage HCM files. Without a subcommand, read one {method,input} JSON per line from stdin."),
 ).action(filesCommand);
+registerFileManagement(files, remoteOptions);
 
 const objects = program.command("objects").description("Manage individual platform objects");
 remoteOptions(objects.command("apply <file>").description("Create or patch one HCM object from <objectType>/<decimal ID>.xml"))
   .option("--dry-run", "Preview the changes on the server")
   .action(objectsApplyCommand);
+registerObjectManagement(objects, remoteOptions);
+registerPackageManagement(program, remoteOptions);
+registerQueriesFields(program, remoteOptions);
 
 const system = program.command("system").description("Inspect the answering HCM node");
 remoteOptions(system.command("info").description("Show HCM, database and OS versions and active settings"))
@@ -125,7 +132,8 @@ remoteOptions(system.command("info").description("Show HCM, database and OS vers
   .option("--json", "Print the SDK result as JSON")
   .action(systemInfoCommand);
 
-program.parseAsync(process.argv).catch((error: Error) => {
-  console.error(error.message);
+program.parseAsync(process.argv).catch((error: unknown) => {
+  if (error instanceof Error && "details" in error) console.error(jsonOutput(error.details));
+  else console.error(error instanceof Error ? error.message : String(error));
   process.exitCode = 1;
 });

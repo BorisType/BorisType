@@ -163,6 +163,8 @@ const current = await api.objects.get({ id });
 const applied = await api.objects.patch({ id, readToken: current.readToken, xml });
 ```
 
+При чтении документа `api.objects.get({ id })` возвращает также `revision` — SHA-256 от JSON-массива с URL формы, XML схемы и XML документа. При выборе Kestrel `get`, `getForm`, `listTypes` и `listDataTypes` используют прямой обработчик чтения компонента. Для последующей записи SDK использует снимок текущего экземпляра API.
+
 Каждая попытка patch с действующим token расходует его, включая invalid XML,
 preview и no-op. `dryRun` по умолчанию `false`. Пропущенные поля сохраняются.
 При `bt-mode` на поле используйте `replace` или пустой `clear` для структуры.

@@ -1,4 +1,5 @@
 import { WshcmDispatchError } from "../exceptions.js";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { TransferFiles, type TransferFile, type TransferLocation } from "./transfer-files.js";
 import { LocalFileError } from "./local-file-access.js";
@@ -73,9 +74,15 @@ function decodeObjectResponse(wire: unknown): unknown {
 }
 
 async function execute(evaluator: WshcmEvaluator, request: Record<string, unknown>): Promise<unknown> {
-  const operation = request.operation === "patch_object" ? patchHelper + "\n" + template : template;
-  const wire = await evaluator.eval(buildScript(operation, { request: encodeRequest(request) }));
-  const result = decodeObjectResponse(wire);
+  let result: unknown;
+  if (evaluator.directObjectRead && (request.operation === "get_form" || request.operation === "get_object")) {
+    const json = await evaluator.directObjectRead(request.operation, request);
+    if (Buffer.byteLength(json, "utf8") > 4 * 1048576) throw new Error("Invalid platform object response size");
+    result = JSON.parse(json);
+  } else {
+    const operation = request.operation === "patch_object" ? patchHelper + "\n" + template : template;
+    result = decodeObjectResponse(await evaluator.eval(buildScript(operation, { request: encodeRequest(request) })));
+  }
   if (request.operation === "patch_object") {
     if (typeof result !== "object" || result === null || !("id" in result) || result.id !== request.id)
       throw new Error("Object patch response identity mismatch");
@@ -162,7 +169,10 @@ export class WshcmObjects {
         const result = await execute(this.evaluator, { operation: "get_object", id });
         const { ok: _, schemaXml, ...body } = readResponse.parse(result);
         if (body.id !== id) throw new Error("Object response identity mismatch");
-        return { ...(await this.output(input, body, destination)), readToken: this.reads.record({ ...body, schemaXml }) };
+        const revision = createHash("sha256")
+          .update(JSON.stringify([body.formUrl, schemaXml, body.xml]))
+          .digest("hex");
+        return { ...(await this.output(input, body, destination)), revision, readToken: this.reads.record({ ...body, schemaXml }) };
       } catch (error) {
         if (error instanceof WshcmObjectError) throw error;
         throw new WshcmObjectError(

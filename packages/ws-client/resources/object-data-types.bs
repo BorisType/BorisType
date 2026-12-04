@@ -30,4 +30,6 @@ function BtListObjectDataTypes(req) {
     }
 }
 
-return EncodeJson(BtListObjectDataTypes(ParseJson('${request}')));
+function BtReadRegistryPage(json) {
+    return BtListObjectDataTypes(ParseJson(json));
+}

@@ -1,0 +1,128 @@
+// Opt-in acceptance on a disposable HCM node with the Kestrel component installed.
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { WshcmApi, WshcmClient } from "../../../../ws-client/build/index.js";
+
+const { WSHCM_HOST: host, WSHCM_USERNAME: username, WSHCM_PASSWORD: password } = process.env;
+assert.ok(host && username && password, "Set WSHCM_HOST, WSHCM_USERNAME and WSHCM_PASSWORD for a disposable stand");
+const port = Number(process.env.WSHCM_PORT ?? 80);
+const overHttps = process.env.WSHCM_HTTPS === "true";
+const cwd = await mkdtemp(join(tmpdir(), "btc-package-commands-"));
+const cli = fileURLToPath(new URL("../../../../bt-cli/build/index.js", import.meta.url));
+const client = new WshcmClient({ transport: "soap", host, port, overHttps, username, password });
+const evaluator = client.createEvaluator();
+const api = new WshcmApi(evaluator);
+const marker = "btc-package-" + randomUUID();
+const ids = [];
+const zip = "objects.zip";
+
+async function run(...args) {
+  const { stdout, stderr } = await promisify(execFile)(process.execPath, [cli, "packages", ...args, "--json"], {
+    cwd,
+    env: { ...process.env, HOME: cwd, USERPROFILE: cwd },
+    timeout: 90000,
+  });
+  return { result: JSON.parse(stdout), stderr };
+}
+
+async function getOwned(id) {
+  const current = await api.objects.get({ id });
+  assert.ok(current.xml.includes("<code>" + marker + "</code>"), "Fixture identity changed: " + id);
+  return current;
+}
+
+try {
+  await writeFile(
+    join(cwd, "btconfig.properties"),
+    [`host=${host}`, `port=${port}`, `https=${overHttps}`, `username=${username}`, `password=${password}`, "transport=kestrel"].join("\n"),
+    { mode: 0o600 },
+  );
+  await client.initialize();
+  await evaluator.initialize();
+  for (let index = 0; index < 2; index++) {
+    const created = await api.objects.save({
+      mode: "create",
+      formUrl: "x-local://wtv/wtv_cost_center.xmd",
+      xml: `<cost_center><code>${marker}</code><name>archived-${index}</name></cost_center>`,
+    });
+    ids.push(created.id);
+  }
+  await writeFile(join(cwd, "all.txt"), ids.join("\n"));
+  const { result: exported } = await run("export", "--ids", "all.txt", "--out", zip);
+  assert.equal(exported.status, "completed");
+  assert.deepEqual(exported.objects.items.map((item) => item.id).sort(), [...ids].sort());
+  assert.equal(exported.file.path, join(cwd, zip));
+  const sha256 = createHash("sha256")
+    .update(await readFile(exported.file.path))
+    .digest("hex");
+  assert.equal(exported.artifact.sha256, sha256);
+
+  const { result: preview } = await run("inspect", zip);
+  assert.equal(preview.artifact.sha256, sha256);
+  assert.deepEqual(
+    preview.items
+      .filter((item) => item.kind === "object")
+      .map((item) => [item.id, item.conflict])
+      .sort(),
+    ids.map((id) => [id, false]).sort(),
+  );
+  const part = preview.items.find((item) => item.kind === "object" && item.id === ids[0]).packageId;
+  for (const id of ids) {
+    const { readToken } = await getOwned(id);
+    const edit = await api.objects.patch({ id, readToken, xml: "<cost_center><name>after-export</name></cost_center>" });
+    assert.equal(edit.changed, true);
+  }
+  await writeFile(join(cwd, "selected.json"), JSON.stringify([ids[0]]));
+  const operationId = randomUUID();
+  const { result: applied, stderr } = await run(
+    "import",
+    zip,
+    "--ids",
+    "selected.json",
+    "--package-ids",
+    part,
+    "--operation-id",
+    operationId,
+  );
+  assert.match(stderr, new RegExp(operationId));
+  assert.equal(applied.status, "completed");
+  assert.equal(applied.operationId, operationId);
+  assert.equal(applied.verification, "platform_report_only");
+  assert.ok(applied.reportIds.length);
+  assert.ok(applied.downloadIds.length);
+  assert.match((await getOwned(ids[0])).xml, /<name>archived-0<\/name>/);
+  assert.match((await getOwned(ids[1])).xml, /<name>after-export<\/name>/);
+  const { result: receipt } = await run("status", operationId);
+  assert.deepEqual(receipt, applied);
+  console.log(
+    JSON.stringify({
+      commands: ["export", "inspect", "import", "status"],
+      transport: "kestrel",
+      ids,
+      sha256,
+      operationId,
+      selectedObjectRestored: true,
+      unselectedObjectPreserved: true,
+    }),
+  );
+} finally {
+  try {
+    for (const id of ids) {
+      const { readToken } = await getOwned(id);
+      const deleted = await api.objects.delete({ id, readToken });
+      assert.equal(deleted.deleteStatus, "deleted");
+    }
+  } finally {
+    try {
+      assert.ok(await evaluator.close(), "Fixture evaluator cleanup unconfirmed");
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  }
+}

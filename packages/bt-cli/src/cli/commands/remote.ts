@@ -7,12 +7,12 @@ import type { PushCommandOptions } from "../../core/pushing/types";
 export async function withEvaluator<T>(
   options: PushCommandOptions,
   action: (evaluator: Evaluator) => Promise<T>,
-  direct: "directScriptCall" | "directFileCall" | "directSystemReport" = "directScriptCall",
+  direct: "directScriptCall" | "directFileCall" | "directSystemReport" | "directObjectRead" | "rpc" = "directScriptCall",
 ): Promise<T> {
   const { https, ...connection } = resolvePushConnectionOptions(process.cwd(), options);
   const client = new WshcmClient({ overHttps: https, ...connection });
   const evaluator = client.createEvaluator();
-  if (evaluator[direct]) return action(evaluator);
+  if (direct !== "rpc" && evaluator[direct]) return action(evaluator);
   await client.initialize();
   try {
     await evaluator.initialize();

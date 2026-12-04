@@ -4,6 +4,8 @@
 
 `btc system info --transport kestrel` вызывает `GET /api/boristype/v1/system/info`. После проверки Basic и полной административной роли обработчик получает отчёт из штатного `tools_report.gather_system_info()`. SDK получает текст отчёта и разбирает его заголовок. CLI выводит сводку, с `--report` — исходный текст, с `--json` — объект SDK. Лимит полного текста составляет 256 КиБ UTF-8 для обоих режимов. Старой версии компонента потребуется обновление и перезапуск ноды.
 
+Команды `btc objects types|data-types|form|get` работают через `POST /api/boristype/v1/objects/read` после той же административной проверки. Обработчик принимает ID, URL зарегистрированной формы вне файлового корня записи или параметры страницы реестра. При загрузке установленной формы возможны её штатные побочные эффекты. Для команд получения и обновления схем полей, пакетов, запуска агента, XQuery и изменений документов CLI обращается к действующему RPC через адаптер. [Команды, аргументы и таблица маршрутов](../../../../../docs/reference/hcm-cli.md)
+
 В CLI также есть прямые маршруты для установленного скрипта, объекта и публикации файлов. В SDK общий `callMethod` и `Evaluator.eval` по-прежнему используют адаптер JSON на `/api/spxml/CallMethod` и штатный диспетчер WebSoft, включая `OnCheckCallServerMethod`. Инициализация Kestrel-клиента теперь читает `GET /api/boristype/v1/status`. Прямые команды передают Basic в самой операции.
 
 Для экспериментального CLI нужен суперпользователь. Штатная проверка Basic должна вернуть сотрудника, у которого одновременно `access.is_arm_admin == true` и `access.access_role == "admin"`. Компонент проверяет это при входе и перед каждым JSON POST, включая передачу каждого чанка. При отказе во входе клиент получает HTTP 401, при недостаточной роли или флаге — 403. Отзыв роли действует со следующего запроса.
@@ -87,11 +89,13 @@ for script in "$probe"/test-scripts/*.bs; do
 done
 ```
 
-Задайте `WSHCM_HOST`, `WSHCM_USERNAME`, `WSHCM_PASSWORD` и при необходимости `WSHCM_PORT`, `WSHCM_HTTPS=true`. Проверка допуска создаёт временного сотрудника и меняет ему роль и флаги. Для проверки самого CLI прокси разрешает только пять прямых маршрутов. Через него выполняются две публикации реального `dev` с изменением исходного TypeScript между ними. Контроль штатного RPC и уборка тестовых данных используют отдельное соединение.
+Задайте `WSHCM_HOST`, `WSHCM_USERNAME`, `WSHCM_PASSWORD` и при необходимости `WSHCM_PORT`, `WSHCM_HTTPS=true`. Проверка допуска создаёт временного сотрудника и меняет ему роль и флаги. Для проверки самого CLI прокси разрешает только шесть прямых маршрутов. Через него выполняются две публикации реального `dev` с изменением исходного TypeScript между ними. Контроль штатного RPC и уборка тестовых данных используют отдельное соединение.
 
 ```sh
 node packages/dotnet/probes/HttpMapping/Cli/verify.mjs
 node packages/dotnet/probes/HttpMapping/Cli/verify-objects.mjs "$HCM_CONTAINER"
+node packages/dotnet/probes/HttpMapping/Cli/verify-query-commands.mjs
+node packages/dotnet/probes/HttpMapping/Cli/verify-package-commands.mjs
 WSHCM_TRANSPORT=kestrel pnpm --filter @boristype/ws-client test:e2e:values
 ```
 

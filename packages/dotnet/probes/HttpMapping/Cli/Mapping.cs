@@ -60,6 +60,11 @@ public sealed class Mapping : IDatexHttpMapping
             await ObjectEndpoint.Handle(context);
             return;
         }
+        if (request.Path == "/api/boristype/v1/objects/read")
+        {
+            await ObjectReadEndpoint.Handle(context);
+            return;
+        }
         if (request.Path == "/api/boristype/v1/files")
         {
             await FileEndpoint.Handle(context);
