@@ -287,9 +287,17 @@ async function verifyObjectCommands(editor, editorId, control) {
   const source = join(cwd, "source.xml");
   await writeFile(source, `<cost_center><name>before</name><code>${marker}</code></cost_center>`);
   await assert.rejects(
-    directObjects("create", "--form", "x-local://wtv/wtv_subdivision.xmd", "--from", source),
-    (e) => e.code === 1 && /FormNotWritable/.test(e.stderr),
+    directObjects("create", "--form", "x-local://wtv/unregistered_fixture.xmd", "--from", source),
+    (e) => e.code === 1 && /FormUnavailable/.test(e.stderr),
   );
+  const secondSource = join(cwd, "other-type.xml");
+  await writeFile(secondSource, `<subdivision><code>${marker}</code><name>another registered type</name></subdivision>`);
+  const otherType = await directObjects("create", "--form", "x-local://wtv/wtv_subdivision.xmd", "--from", secondSource);
+  try {
+    assert.equal((await directObjects("get", otherType.id)).root, "subdivision");
+  } finally {
+    await directObjects("trash", otherType.id);
+  }
   const { id } = await directObjects("create", "--form", form, "--from", source);
   try {
     const initial = await directObjects("get", id);

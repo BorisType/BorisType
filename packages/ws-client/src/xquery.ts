@@ -29,9 +29,7 @@ function invalid(message: string): never {
 }
 
 /**
- * Execute XQuery once and decode the private typed carrier. The direct transport
- * admits catalog lookups, supported SQL projections and deployed query text. The evaluator passes arbitrary
- * queries to native XQuery. Row bounds limit the response, never database work.
+ * Execute XQuery once and decode the private typed carrier. Both transports pass the text to native XQuery. Row bounds limit the response, never database work.
  * Results are limited to whole rows, depth 32, 10,000 values and 256 KiB of
  * JSON-compatible data. Strings preserve CR/LF; native dates become ISO strings.
  */

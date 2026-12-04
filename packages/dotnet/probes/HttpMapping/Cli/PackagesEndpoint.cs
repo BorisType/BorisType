@@ -12,7 +12,6 @@ namespace BorisType.CliTransport;
 internal static class PackagesEndpoint
 {
     private const string Library = "x-local://components/bt_cli_transport_v1/spxml/package-operation.bs";
-    private const string ApprovedUrl = "x-local://components/bt_cli_transport_v1/approved-packages/";
     private const string RootUrl = "x-local://trash/boristype_packages/";
     private const int ChunkBytes = 262144;
     private static readonly string[] Selections = ["includeFiles", "includeCustomTemplates", "includeAccessRoles", "includeDeletions", "includeLists"];
@@ -33,7 +32,6 @@ internal static class PackagesEndpoint
             if (FileEndpoint.Contains(files, root) || FileEndpoint.Contains(root, files)) throw new UnauthorizedAccessException();
             CheckFiles(root, id);
             string? archiveName = null;
-            var forms = new Dictionary<string, string>();
             switch (operation)
             {
                 case "get":
@@ -103,18 +101,13 @@ internal static class PackagesEndpoint
                     using (var normalized = new FileStream(destination, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
                     {
                         temporary = destination;
-                        if (!CopyApproved(scope, hash, normalized, data))
-                        {
-                            if (Selections.Any(key => Bool(data, key))) throw new InvalidDataException("File, template, role, list and deletion imports require a deployment-approved ZIP");
-                            forms = WritableObjectForms.Read(scope);
-                            PackageArchive.Prepare(original, normalized, forms, data);
-                        }
+                        PackageArchive.Prepare(original, normalized, data);
                     }
                     break;
                 default: throw new InvalidDataException("Unknown package operation");
             }
             dispatched = true;
-            return Invoke(scope, data.ToJsonString(), archiveName ?? "", JsonSerializer.Serialize(forms));
+            return Invoke(scope, data.ToJsonString(), archiveName ?? "");
         }
         catch (Exception e) when (e is InvalidDataException or FormatException or JsonException or InvalidOperationException or ArgumentException or System.Xml.XmlException or UnauthorizedAccessException or IOException)
         {
@@ -131,7 +124,7 @@ internal static class PackagesEndpoint
     {
         // Native create_list_package copies these saved source URLs and embeds the file codes into temporary names.
         var query = JsonSerializer.Serialize(new { operation = "get", operationId = Get(data, "operationId"), schemaId = Get(data, "schemaId"), offset = 0, limit = 1 });
-        using var lookup = JsonDocument.Parse(Invoke(scope, query, "", "{}"));
+        using var lookup = JsonDocument.Parse(Invoke(scope, query, ""));
         if (!lookup.RootElement.GetProperty("ok").GetBoolean()) throw new InvalidDataException("Saved package schema unavailable");
         var body = lookup.RootElement.GetProperty("body");
         if (body.GetProperty("snapshot").GetString() != Get(data, "expected")) throw new InvalidDataException("Saved package schema changed");
@@ -151,45 +144,15 @@ internal static class PackagesEndpoint
         }
     }
 
-    private static bool CopyApproved(DatexGlobal scope, string hash, Stream destination, JsonObject request)
+    private static string Invoke(DatexGlobal scope, string request, string archiveName)
     {
-        var root = FileEndpoint.Resolve(scope, ApprovedUrl);
-        var writable = FileEndpoint.Resolve(scope, FileEndpoint.RootUrl);
-        if (FileEndpoint.Contains(writable, root) || FileEndpoint.Contains(root, writable)) throw new UnauthorizedAccessException();
-        var dir = Path.Combine(root, hash);
-        TransferFiles.CheckAncestors(dir);
-        if (!Directory.Exists(dir)) return false;
-        var manifestPath = Path.Combine(dir, "manifest.json");
-        var approval = JsonNode.Parse(TransferFiles.ReadBounded(manifestPath, 16 * 1024 * 1024))?.AsObject();
-        if ((string?)approval?["sha256"] != hash || approval["parts"] is not JsonArray parts) throw new InvalidDataException("Invalid deployment approval");
-        PackageArchive.CheckSelection(request, parts, true);
-        var pinned = Path.Combine(dir, "archive.zip");
-        TransferFiles.CheckAncestors(pinned);
-        using var file = File.OpenRead(pinned);
-        if (file.Length is < 1 or > PackageArchive.MaxBytes) throw new InvalidDataException("Invalid approved ZIP size");
-        // Stream only deployed bytes to WebSoft; the caller's upload supplies identity, never a code grant.
-        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        byte[] buffer = new byte[64 * 1024];
-        int n;
-        while ((n = file.Read(buffer)) > 0)
-        {
-            if (destination.Position + n > PackageArchive.MaxBytes) throw new InvalidDataException("Approved ZIP exceeds limit");
-            digest.AppendData(buffer, 0, n);
-            destination.Write(buffer, 0, n);
-        }
-        if (Convert.ToHexStringLower(digest.GetHashAndReset()) != hash) throw new InvalidDataException("Installed package differs from approved SHA-256");
-        return true;
-    }
-
-    private static string Invoke(DatexGlobal scope, string request, string archiveName, string forms)
-    {
-        var result = scope.Invoke(BmCallType.Method, "CallCodeUrlFunction", [Library, "BtDirectPackage", request, archiveName, forms], typeof(string)) as string;
+        var result = scope.Invoke(BmCallType.Method, "CallCodeUrlFunction", [Library, "BtDirectPackage", request, archiveName], typeof(string)) as string;
         return result != null && Encoding.UTF8.GetByteCount(result) <= 40 * 1024 * 1024 ? result : throw new InvalidDataException("Invalid native package response");
     }
 
     private static void RequireOwner(DatexGlobal scope, string id)
     {
-        using var status = JsonDocument.Parse(Invoke(scope, JsonSerializer.Serialize(new { operation = "status", operationId = id }), "", "{}"));
+        using var status = JsonDocument.Parse(Invoke(scope, JsonSerializer.Serialize(new { operation = "status", operationId = id }), ""));
         if (!status.RootElement.GetProperty("ok").GetBoolean() || status.RootElement.GetProperty("body").GetProperty("operationId").GetString() != id)
             throw new InvalidDataException("Owned package receipt is unavailable");
     }

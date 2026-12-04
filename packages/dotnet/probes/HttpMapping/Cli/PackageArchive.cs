@@ -2,7 +2,6 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Xml;
@@ -11,7 +10,7 @@ using System.Xml.Linq;
 namespace BorisType.CliTransport;
 
 // WebSoft extracts a ZIP before reading its descriptor. Only a newly constructed archive
-// with component-generated entry names and checked XML is passed to that extractor.
+// with checked relative paths and validated descriptor XML is passed to that extractor.
 internal static class PackageArchive
 {
     internal const long MaxBytes = 128L * 1024 * 1024;
@@ -34,7 +33,7 @@ internal static class PackageArchive
         internal HashSet<string> ObjectIds = new(StringComparer.Ordinal);
     }
 
-    internal static void Prepare(Stream input, Stream output, IReadOnlyDictionary<string,string> forms, JsonObject request)
+    internal static void Prepare(Stream input, Stream output, JsonObject request)
     {
         var budget = new Budget();
         using var original = OpenZip(input, budget);
@@ -44,39 +43,59 @@ internal static class PackageArchive
         var parts = new HashSet<string>(StringComparer.Ordinal);
         using var normalized = new ZipArchive(output, ZipArchiveMode.Create, true, Utf8);
 
-        void Add(string id, XElement update, string url, string? date)
+        void AddPart(string id, string type, string url, string generated, JsonObject types, string? date, string? baseUrl)
         {
-            if (!Regex.IsMatch(id, @"\A[A-Za-z0-9_-]{1,256}\z") || !parts.Add(id)) throw new InvalidDataException("Duplicate or invalid package ID");
+            if (id.Contains('/') || !parts.Add(id)) throw new InvalidDataException("Duplicate or invalid package ID");
+            CheckPath(id);
+            var part = new XElement("download_package", new XElement("id", id), new XElement("type", type), new XElement("url", generated));
+            if (date != null) part.Add(new XElement("package_date", date));
+            if (baseUrl != null) part.Add(new XElement("base_url", baseUrl));
+            descriptor.Add(part);
+            manifest.Add(new JsonObject { ["id"] = id, ["type"] = type, ["url"] = url, ["objectCount"] = types.Count, ["objectTypes"] = types });
+        }
+
+        void AddObjects(string? expectedId, XElement update, string url, string? date, Dictionary<string,ZipArchiveEntry>? attachments)
+        {
             if (update.Name != "data") throw new InvalidDataException("Invalid object package root");
-            var basic = update.Elements("basic").Single();
-            Only(basic, "id", "server_version", "create_date");
-            if (Scalar(basic, "id") != id) throw new InvalidDataException("Object package ID differs from its descriptor");
+            var id = Scalar(update.Elements("basic").Single(), "id");
+            if (expectedId != null && id != expectedId) throw new InvalidDataException("Object package ID differs from its descriptor");
             var types = new JsonObject();
             var sections = new HashSet<XName>();
             foreach (var section in update.Elements())
             {
-                if (!sections.Add(section.Name)) throw new InvalidDataException("Repeated object package section");
-                if (section.Name == "basic") continue;
+                if (section.Name.Namespace != XNamespace.None || !sections.Add(section.Name)) throw new InvalidDataException("Invalid or repeated object package section");
                 var name = section.Name.LocalName;
-                if (!name.EndsWith('s') || !forms.ContainsKey(name[..^1])) throw new InvalidDataException("Direct import requires a deployment-approved object type: " + name);
+                if (name is "basic" or "custom_templates" or "access_roles" or "lists") continue;
+                if (name != "deleted_objects" && !Regex.IsMatch(name, @"\A[a-z][a-z0-9_]*s\z"))
+                    throw new InvalidDataException("Invalid object catalog");
                 foreach (var obj in section.Elements())
                 {
-                    if (obj.Name.LocalName + "s" != name) throw new InvalidDataException("Object does not match its catalog");
+                    if (name == "deleted_objects" ? obj.Name != "object" : obj.Name != name[..^1])
+                        throw new InvalidDataException("Object does not match its catalog");
                     string number = Scalar(obj, "id");
                     var hex = number.StartsWith("0x", StringComparison.OrdinalIgnoreCase);
                     if (!ulong.TryParse(hex ? number.AsSpan(2) : number, hex ? NumberStyles.AllowHexSpecifier : NumberStyles.None, CultureInfo.InvariantCulture, out var exact) || exact == 0)
                         throw new InvalidDataException("Invalid object ID");
                     var key = exact.ToString(CultureInfo.InvariantCulture);
                     if (!budget.ObjectIds.Add(key) || budget.ObjectIds.Count > MaxEntries) throw new InvalidDataException("Repeated object ID or object limit exceeded");
-                    types[key] = obj.Name.LocalName;
+                    if (name != "deleted_objects") types[key] = obj.Name.LocalName;
                 }
             }
-            var generated = "objects-" + manifest.Count.ToString(CultureInfo.InvariantCulture) + ".xml";
-            var part = new XElement("download_package", new XElement("id", id), new XElement("type", "objects"), new XElement("url", generated));
-            if (date != null) part.Add(new XElement("package_date", date));
-            descriptor.Add(part);
-            manifest.Add(new JsonObject { ["id"] = id, ["type"] = "objects", ["url"] = url, ["objectCount"] = types.Count, ["objectTypes"] = types });
-            WriteXml(normalized, generated, update);
+            string generated = "objects-" + manifest.Count.ToString(CultureInfo.InvariantCulture);
+            if (attachments is { Count: > 0 })
+            {
+                generated += ".zip";
+                using var part = normalized.CreateEntry(generated, CompressionLevel.NoCompression).Open();
+                using var bundle = new ZipArchive(part, ZipArchiveMode.Create, true, Utf8);
+                WriteXml(bundle, "update.xml", update);
+                CopyEntries(attachments, bundle, budget);
+            }
+            else
+            {
+                generated += ".xml";
+                WriteXml(normalized, generated, update);
+            }
+            AddPart(id, "objects", url, generated, types, date, null);
         }
 
         if (entries.Remove("desc.xml", out var description))
@@ -86,35 +105,53 @@ internal static class PackageArchive
             foreach (var p in desc.Elements())
             {
                 if (p.Name != "download_package") throw new InvalidDataException("Unknown package descriptor entry");
-                Only(p, "id", "type", "url", "package_date");
-                if (Scalar(p, "type") != "objects") throw new InvalidDataException("Direct package inspection and import support object data archives");
+                Only(p, "id", "type", "url", "package_date", "base_url");
+                var type = Scalar(p, "type");
+                var id = Scalar(p, "id");
                 var url = Scalar(p, "url");
+                var date = p.Element("package_date")?.Value;
                 if (!entries.Remove(url, out var entry)) throw new InvalidDataException("Package entry missing or repeated");
-                XElement update;
-                if (url.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                if (type == "objects" && url.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
                 {
-                    using var bytes = Read(entry, budget, MaxBytes);
-                    using var sub = OpenZip(bytes, budget);
-                    var nested = Index(sub, budget);
-                    if (nested.Count != 1 || !nested.TryGetValue("update.xml", out var xml)) throw new InvalidDataException("Unexpected files in object package");
-                    update = ReadXml(xml, budget, false);
+                    AddObjects(id, ReadXml(entry, budget, false), url, date, null);
+                    continue;
                 }
-                else update = ReadXml(entry, budget, false);
-                Add(Scalar(p, "id"), update, url, p.Element("package_date") is null ? null : Scalar(p, "package_date"));
+                using var bytes = Read(entry, budget, MaxBytes);
+                using var sub = OpenZip(bytes, budget);
+                var nested = Index(sub, budget);
+                if (type == "objects")
+                {
+                    if (!nested.Remove("update.xml", out var xml)) throw new InvalidDataException("Missing update.xml");
+                    AddObjects(id, ReadXml(xml, budget, false), url, date, nested);
+                }
+                else
+                {
+                    if (type is not ("web" or "courses" or "custom_file")) throw new InvalidDataException("Unknown package type");
+                    string? baseUrl = null;
+                    if (type == "custom_file")
+                    {
+                        baseUrl = Scalar(p, "base_url");
+                        const string prefix = "x-local://custom/";
+                        if (!baseUrl.StartsWith(prefix, StringComparison.Ordinal)) throw new InvalidDataException("Invalid custom file destination");
+                        if (baseUrl.Length > prefix.Length) CheckPath(baseUrl[prefix.Length..].TrimEnd('/'));
+                    }
+                    string generated = "files-" + manifest.Count.ToString(CultureInfo.InvariantCulture) + ".zip";
+                    using var part = normalized.CreateEntry(generated, CompressionLevel.NoCompression).Open();
+                    using var bundle = new ZipArchive(part, ZipArchiveMode.Create, true, Utf8);
+                    CopyEntries(nested, bundle, budget);
+                    AddPart(id, type, url, generated, new JsonObject(), date, baseUrl);
+                }
             }
+            if (entries.Keys.Any(name => !name.EndsWith('/'))) throw new InvalidDataException("Unexpected file outside the described packages");
         }
         else if (entries.Remove("update.xml", out var standalone))
-        {
-            var update = ReadXml(standalone, budget, false);
-            Add(Scalar(update.Elements("basic").Single(), "id"), update, "update.xml", null);
-        }
+            AddObjects(null, ReadXml(standalone, budget, false), "update.xml", null, entries);
         else throw new InvalidDataException("Package descriptor or update.xml missing");
-        if (entries.Count != 0) throw new InvalidDataException("Unexpected files in object package");
-        CheckSelection(request, manifest, false);
+        CheckSelection(request, manifest);
         WriteXml(normalized, "desc.xml", descriptor);
     }
 
-    internal static void CheckSelection(JsonObject request, JsonArray manifest, bool approved)
+    internal static void CheckSelection(JsonObject request, JsonArray manifest)
     {
         if (!JsonNode.DeepEquals(request["manifest"], manifest)) throw new InvalidDataException("Manifest differs from verified archive");
         var parts = manifest.Select(p => (string)p!["id"]!).ToHashSet(StringComparer.Ordinal);
@@ -123,7 +160,7 @@ internal static class PackageArchive
             .SelectMany(p => p["objectTypes"]!.AsObject().Select(k => k.Key)).ToHashSet(StringComparer.Ordinal);
         var chosen = Keys(request, "selectedObjects", selectable);
         if ((string?)request["operation"] == "import" && (selected.Count == 0 || chosen.Count == 0 &&
-            !(approved && IncludesExtras(request)))) throw new InvalidDataException("No package objects or extras selected");
+            !IncludesExtras(request))) throw new InvalidDataException("No package objects or extras selected");
         // Use server-verified metadata for the native comparison and selection.
         request["manifest"] = manifest.DeepClone();
     }
@@ -182,69 +219,119 @@ internal static class PackageArchive
     {
         if (zip.Entries.Count > MaxEntries - budget.Entries) throw new InvalidDataException("ZIP entry count exceeds limit");
         budget.Entries += zip.Entries.Count;
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var names = new Dictionary<string,bool>(StringComparer.OrdinalIgnoreCase);
         var entries = new Dictionary<string,ZipArchiveEntry>(StringComparer.Ordinal);
         foreach (var entry in zip.Entries)
         {
-            // These names only index compressed input; no client name becomes an output path.
-            var name = entry.FullName;
-            if (name.Length > 2048 || !Regex.IsMatch(name, @"\A[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:xml|zip)\z", RegexOptions.IgnoreCase) || !names.Add(name))
-                throw new InvalidDataException("Unsupported or ambiguous object package entry name");
+            string name = entry.FullName;
+            bool directory = name.EndsWith('/');
+            var path = directory ? name[..^1] : name;
+            CheckPath(path);
             var mode = (entry.ExternalAttributes >> 16) & 0xf000;
-            if (entry.IsEncrypted || mode is not (0 or 0x8000) || (entry.ExternalAttributes & ((int)FileAttributes.Directory | (int)FileAttributes.ReparsePoint)) != 0)
-                throw new InvalidDataException("Package entry is not a regular file");
+            if (!names.TryAdd(path, directory) || entry.IsEncrypted || (entry.ExternalAttributes & (int)FileAttributes.ReparsePoint) != 0 ||
+                (directory ? mode is not (0 or 0x4000) || entry.Length != 0 : mode is not (0 or 0x8000) || (entry.ExternalAttributes & (int)FileAttributes.Directory) != 0))
+                throw new InvalidDataException("Ambiguous or unsupported ZIP entry");
             entries.Add(name, entry);
+        }
+        foreach (var path in names.Keys)
+        {
+            for (int i = path.IndexOf('/'); i >= 0; i = path.IndexOf('/', i + 1))
+                if (names.TryGetValue(path[..i], out bool directory) && !directory) throw new InvalidDataException("Overlapping package paths");
         }
         return entries;
     }
 
-    private static MemoryStream Read(ZipArchiveEntry entry, Budget budget, long max)
+    private static void CheckPath(string path)
     {
-        if (entry.Length < 1 || entry.Length > max || budget.Expanded + entry.Length > 512L * 1024 * 1024) throw new InvalidDataException("Package entry size exceeds limit");
-        var dst = new MemoryStream((int)entry.Length);
+        if (path.Length is 0 or > 2048 || path.Any(c => char.IsControl(c) || "\\:%?#<>\"|*".Contains(c)))
+            throw new InvalidDataException("Invalid relative package path");
+        foreach (var segment in path.Split('/'))
+            if (segment.Length is 0 or > 255 || segment.EndsWith('.') || segment.EndsWith(' ') ||
+                Regex.IsMatch(segment.Split('.')[0].TrimEnd(), @"\A(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[0-9¹²³])\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+                throw new InvalidDataException("Invalid package path segment");
+    }
+
+    private static void CopyEntries(Dictionary<string,ZipArchiveEntry> entries, ZipArchive target, Budget budget)
+    {
+        foreach (var (name, entry) in entries)
+        {
+            // Re-create each entry with its checked name so native extraction sees the same name we verified.
+            var copy = target.CreateEntry(name, CompressionLevel.Fastest);
+            if (name.EndsWith('/')) continue;
+            using var output = copy.Open();
+            if (name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
+            {
+                using var bytes = Read(entry, budget, XmlBytes);
+                ValidateXml(bytes, descriptor: false);
+                bytes.Position = 0;
+                bytes.CopyTo(output);
+            }
+            else CopyChecked(entry, budget, 512L * 1024 * 1024, output);
+        }
+    }
+
+    private static void CopyChecked(ZipArchiveEntry entry, Budget budget, long max, Stream destination)
+    {
+        if (entry.Length > max || budget.Expanded + entry.Length > 512L * 1024 * 1024) throw new InvalidDataException("Package entry size exceeds limit");
         using var src = entry.Open();
         byte[] buffer = new byte[32768];
+        long size = 0;
         uint crc = uint.MaxValue;
         int n;
         while ((n = src.Read(buffer)) != 0)
         {
-            if (dst.Length + n > entry.Length) throw new InvalidDataException("Package entry expanded beyond its declared size");
+            size += n;
+            if (size > entry.Length) throw new InvalidDataException("Package entry expanded beyond its declared size");
             for (int i = 0; i < n; i++) crc = CrcTable[(crc ^ buffer[i]) & 255] ^ (crc >> 8);
-            dst.Write(buffer, 0, n);
+            destination.Write(buffer, 0, n);
         }
-        if (dst.Length != entry.Length || ~crc != entry.Crc32) throw new InvalidDataException("Package entry length or CRC differs from ZIP metadata");
-        budget.Expanded += dst.Length;
-        dst.Position = 0;
-        return dst;
+        if (size != entry.Length || ~crc != entry.Crc32) throw new InvalidDataException("Package entry length or CRC differs from ZIP metadata");
+        budget.Expanded += size;
+    }
+
+    private static MemoryStream Read(ZipArchiveEntry entry, Budget budget, long max)
+    {
+        var bytes = new MemoryStream();
+        CopyChecked(entry, budget, max, bytes);
+        bytes.Position = 0;
+        return bytes;
     }
 
     private static XElement ReadXml(ZipArchiveEntry entry, Budget budget, bool descriptor)
     {
         using var data = Read(entry, budget, XmlBytes);
-        var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = XmlBytes };
-        // Validate limits and form overrides before allocating an element tree.
-        using (var reader = XmlReader.Create(data, settings))
-        {
-            int nodes = 0;
-            while (reader.Read())
-            {
-                if (reader.NodeType == XmlNodeType.ProcessingInstruction) throw new InvalidDataException("Package XML instructions are not accepted");
-                if (reader.NodeType != XmlNodeType.Element) continue;
-                if (++nodes > 250000 || reader.Depth >= 64 || reader.NamespaceURI.Length != 0) throw new InvalidDataException("Unsupported package XML structure");
-                if (reader.HasAttributes && !(descriptor && reader.Depth == 0 && reader.Name == "download_packages" && reader.AttributeCount == 1 && reader.GetAttribute("SPXML-FORM") == DescriptorForm))
-                    throw new InvalidDataException("Unexpected attribute on package XML");
-            }
-        }
+        ValidateXml(data, descriptor);
         data.Position = 0;
-        using var checkedReader = XmlReader.Create(data, settings);
-        return XElement.Load(checkedReader, LoadOptions.PreserveWhitespace);
+        using var reader = XmlReader.Create(data, XmlSettings());
+        return XElement.Load(reader, LoadOptions.PreserveWhitespace);
+    }
+
+    private static XmlReaderSettings XmlSettings() => new() { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = XmlBytes };
+
+    private static void ValidateXml(Stream data, bool descriptor)
+    {
+        using var reader = XmlReader.Create(data, XmlSettings());
+        int nodes = 0;
+        while (reader.Read())
+        {
+            if (reader.NodeType == XmlNodeType.ProcessingInstruction) throw new InvalidDataException("Package XML instructions are not accepted");
+            if (reader.NodeType != XmlNodeType.Element) continue;
+            if (++nodes > 250000 || reader.Depth >= 64) throw new InvalidDataException("Unsupported package XML structure");
+            if (!reader.HasAttributes) continue;
+            bool formAllowed = descriptor && reader.Depth == 0 && reader.Name == "download_packages";
+            while (reader.MoveToNextAttribute())
+                if ((reader.LocalName.Equals("FORM", StringComparison.OrdinalIgnoreCase) || reader.LocalName.Equals("SPXML-FORM", StringComparison.OrdinalIgnoreCase)) &&
+                    !(formAllowed && reader.Name == "SPXML-FORM" && reader.Value == DescriptorForm))
+                    throw new InvalidDataException("Unexpected package XML form override");
+            reader.MoveToElement();
+        }
     }
 
     private static void Only(XElement element, params string[] fields)
     {
         var seen = new HashSet<string>();
         foreach (var child in element.Elements())
-            if (!fields.Contains(child.Name.LocalName) || !seen.Add(child.Name.LocalName) || child.HasElements)
+            if (child.Name.Namespace != XNamespace.None || !fields.Contains(child.Name.LocalName) || !seen.Add(child.Name.LocalName) || child.HasElements)
                 throw new InvalidDataException("Unsupported or repeated package metadata");
     }
 

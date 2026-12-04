@@ -344,15 +344,6 @@ function BtPackagePreview(r,root,receipt,receiptPath,directArchiveName) {
         return {nativeFailure:true,code:code,message:receipt.error,phase:phase,status:(applied ? 'unknown' : 'not_attempted')};
     }
 }
-function BtDirectPackage(json, archiveName, formsJson) {
-    var request = ParseJson(json);
-    if (request.operation == 'import' || request.operation == 'preview') {
-        var forms = ParseJson(formsJson);
-        var name;
-        for (name in forms) {
-            if (String(tools.get_object_form_url(name, false)) != forms[name])
-                return EncodeJson({ok:false,code:'FormUnavailable',message:'Native import form differs from deployed form',phase:'validate',status:'not_attempted'});
-        }
-    }
-    return EncodeJson(BtPackageOperationCore(request, archiveName));
+function BtDirectPackage(json, archiveName) {
+    return EncodeJson(BtPackageOperationCore(ParseJson(json), archiveName));
 }

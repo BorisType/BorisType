@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { WshcmApi, WshcmClient } from "../../../../ws-client/build/index.js";
+import { zip as makeZip } from "../../../../ws-client/test/helpers/package-fixtures.mjs";
 import { directTestProxy } from "./direct-test-proxy.mjs";
 
 const { WSHCM_HOST: host, WSHCM_USERNAME: username, WSHCM_PASSWORD: password } = process.env;
@@ -126,6 +127,28 @@ try {
   assert.match((await getOwned(ids[1])).xml, /<name>after-export<\/name>/);
   const { result: receipt } = await run("status", operationId);
   assert.deepEqual(receipt, applied);
+  const assetRoot = "x-local://custom/" + marker;
+  const asset = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMBAAZWfqsAAAAASUVORK5CYII=", "base64");
+  const descriptor = `<download_packages><download_package><id>${marker}</id><type>custom_file</type><url>media.zip</url><base_url>${assetRoot}/</base_url></download_package></download_packages>`;
+  await writeFile(
+    join(cwd, "media.zip"),
+    makeZip([
+      { name: "desc.xml", data: descriptor },
+      { name: "media.zip", data: makeZip([{ name: "image.png", data: asset }]) },
+    ]),
+  );
+  const path = JSON.stringify(assetRoot);
+  assert.equal(await evaluator.eval(`return IsDirectory(UrlToFilePath(${path}));`), false);
+  try {
+    const { result: files } = await run("import", "media.zip", "--include-files");
+    assert.equal(files.status, "completed");
+    assert.equal(
+      await evaluator.eval(`return Base64Encode(LoadFileData(UrlToFilePath(${path} + '/image.png')));`),
+      asset.toString("base64"),
+    );
+  } finally {
+    await evaluator.eval(`var path = UrlToFilePath(${path}); if (IsDirectory(path)) DeleteDirectory(path);`);
+  }
   console.log(
     JSON.stringify({
       directRequests: proxy.verify(),
@@ -135,6 +158,7 @@ try {
       ids,
       sha256,
       operationId,
+      mediaBytesVerified: true,
       selectedObjectRestored: true,
       unselectedObjectPreserved: true,
     }),

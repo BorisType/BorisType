@@ -40,30 +40,11 @@ internal static class CustomFieldsEndpoint
                 var changes = input.GetProperty("operations");
                 Require(changes.GetArrayLength() is >= 1 and <= 100);
                 foreach (var change in changes.EnumerateArray()) CheckChange(change);
-                if (!ExpressionsAllowed(scope, changes))
-                    return JsonSerializer.Serialize(new { ok = false, phase = "validate", writeStatus = "not_attempted",
-                        error = new { code = "ExpressionNotDeployed", message = "Install this native expression in the component's custom-field-expressions.json before using it." } });
             }
         }
         // WebSoft resolves the actor, registry and cache in the authenticated native scope.
         return (string)scope.Invoke(BmCallType.Method, "CallCodeUrlFunction",
             [Library, "BtReadOrPatchCustomFields", input.GetRawText()], typeof(string));
-    }
-
-    // These three settings are evaluated by WebSoft when a form is used.
-    // Empty values clear a setting. A deployed expression is specific to its native use.
-    private static bool ExpressionsAllowed(DatexGlobal scope, JsonElement changes)
-    {
-        var expressions = changes.EnumerateArray().Where(change => change.GetProperty("op").ValueEquals("upsertField"))
-            .SelectMany(change => change.GetProperty("set").EnumerateObject()).Where(property =>
-            property.Name is ("catalogFilter" or "defaultValueFormula" or "validationCondition") &&
-            !string.IsNullOrEmpty(property.Value.GetString())).ToArray();
-        if (expressions.Length == 0) return true;
-        var path = FileEndpoint.Resolve(scope, "x-local://components/bt_cli_transport_v1/custom-field-expressions.json");
-        if (FileEndpoint.Contains(FileEndpoint.Resolve(scope, FileEndpoint.RootUrl), path)) throw new UnauthorizedAccessException();
-        using var policy = JsonDocument.Parse(TransferFiles.ReadBounded(path, 256 * 1024));
-        return expressions.All(property => policy.RootElement.TryGetProperty(property.Name, out var values) &&
-            values.ValueKind == JsonValueKind.Array && values.EnumerateArray().Any(value => value.ValueEquals(property.Value.GetString())));
     }
 
     private static void CheckChange(JsonElement change)

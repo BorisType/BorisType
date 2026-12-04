@@ -1,4 +1,4 @@
-// A local synthetic ZIP containing an empty <lists/> section exercises the deployment-approved branch.
+// A local synthetic ZIP containing an empty <lists/> section exercises native import from a local file.
 // Only the exact synthetic fixture can be imported; ordinary file arguments are inspection-only.
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
@@ -13,7 +13,7 @@ import { directTestProxy } from "./direct-test-proxy.mjs";
 const fixture = zip([
   {
     name: "update.xml",
-    data: "<data><basic><id>btc-approved-list-preview</id><server_version>2025.2.1333 (2025-12-26)</server_version></basic><lists/></data>",
+    data: "<data><basic><id>btc-full-list-preview</id><server_version>2025.2.1333 (2025-12-26)</server_version></basic><lists/></data>",
   },
 ]);
 const args = process.argv.slice(2);
@@ -21,7 +21,7 @@ if (args.length === 2 && args[0] === "--write-fixture") {
   await writeFile(args[1], fixture, { flag: "wx" });
 } else {
   const apply = args.length === 2 && args[0] === "--import-fixture";
-  assert.ok(apply || args.length === 1, "Usage: verify-approved-package.mjs [--write-fixture | --import-fixture] <reviewed.zip>");
+  assert.ok(apply || args.length === 1, "Usage: verify-full-package.mjs [--write-fixture | --import-fixture] <package.zip>");
   const path = resolve(args.at(-1));
   const archive = await inspectPackageArchive(path);
   assert.ok(
@@ -30,7 +30,7 @@ if (args.length === 2 && args[0] === "--write-fixture") {
   );
   const { WSHCM_HOST: host, WSHCM_USERNAME: username, WSHCM_PASSWORD: password } = process.env;
   assert.ok(host && username && password);
-  const cwd = await mkdtemp(join(tmpdir(), "btc-approved-inspect-"));
+  const cwd = await mkdtemp(join(tmpdir(), "btc-full-inspect-"));
   const proxy = await directTestProxy({ host, port: Number(process.env.WSHCM_PORT || 80), overHttps: process.env.WSHCM_HTTPS === "true" }, [
     "packages",
   ]);

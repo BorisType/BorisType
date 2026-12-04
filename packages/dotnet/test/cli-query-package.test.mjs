@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -12,17 +11,10 @@ import { runInNewContext } from "node:vm";
 const probe = fileURLToPath(new URL("../probes/HttpMapping/Cli/", import.meta.url));
 const run = promisify(execFile);
 
-test("packaged direct query keeps UTF-8 identity and its installed entry point returns a typed JSON page", async (t) => {
+test("direct query entry point receives the original text and returns a typed JSON page", async (t) => {
   const out = await mkdtemp(join(tmpdir(), "boristype-query-"));
   t.after(() => rm(out, { recursive: true, force: true }));
-  const program = join(out, "input.xq");
-  const query = "for $x in cost_centers return $x/Fields('id')\r\n";
-  await writeFile(program, "\uFEFF" + query);
-  const { stdout } = await run(process.execPath, [join(probe, "prepare-query.mjs"), program, out]);
-  const digest = createHash("sha256").update(query).digest("hex");
-  assert.equal(stdout.trim(), digest);
-  assert.equal(await readFile(join(out, "spxml", "queries", digest + ".xq"), "utf8"), query);
-
+  const query = "sql:SELECT code, COUNT(*) FROM dbo.groups GROUP BY code\r\n";
   const library = join(out, "xquery.bs");
   await run(process.execPath, [join(probe, "assemble-query.mjs"), library]);
   const source = await readFile(library, "utf8");

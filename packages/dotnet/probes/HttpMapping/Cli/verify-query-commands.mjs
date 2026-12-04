@@ -70,7 +70,8 @@ try {
     const page = await command(transport, ["xquery", "--max-rows", "1"], sql);
     assert.deepEqual(page, { rows: [{ id: "9007199254740993" }], returnedRows: 1, truncated: true, limitReason: "rows" });
     if (transport === "kestrel") {
-      await assert.rejects(command(transport, ["xquery"], "sql:SELECT 2"), (err) => /prepare-query/.test(err.stderr));
+      const grouped = `sql:SELECT a.code, COUNT(*) AS n FROM dbo.server_agents a WHERE a.code = '${tag}' GROUP BY a.code`;
+      assert.deepEqual((await command(transport, ["xquery"], grouped)).rows, [{ code: tag, n: "1" }]);
       const joined = `sql:SELECT a.id AS id FROM dbo.server_agents a INNER JOIN dbo.server_agents b ON a.id = b.id WHERE b.code = '${tag}' ORDER BY a.id`;
       const matches = await command(transport, ["xquery"], joined);
       assert.deepEqual(matches.rows, [{ id }]);
@@ -118,21 +119,30 @@ try {
           ["custom-fields", "patch", "subdivision", "--dry-run", "--ops", "-"],
           JSON.stringify([{ op: "upsertField", name: tag, set: { type: "string", title: tag, defaultValueFormula: formula } }]),
         );
-      await assert.rejects(formulaPreview("'" + tag + "'"), (err) => /ExpressionNotDeployed/.test(err.stderr));
-      if (process.env.WSHCM_TEST_FIELD_EXPRESSION) {
-        const formula = process.env.WSHCM_TEST_FIELD_EXPRESSION;
-        const prepared = await formulaPreview(formula);
-        assert.equal(prepared.fields.find((field) => field.name === tag)?.defaultValueFormula, formula);
-      }
+      const formula = "'" + tag + "'";
+      const preview = await formulaPreview(formula);
+      assert.equal(preview.fields.find((field) => field.name === tag)?.defaultValueFormula, formula);
       const patch = (operations, revision) =>
         command(transport, ["custom-fields", "patch", "subdivision", "--ops", "-", "--if-match", revision], JSON.stringify(operations));
-      const added = await patch(operations, current.revision);
+      const added = await patch(
+        [...operations, { op: "upsertField", name: tag, set: { type: "string", title: tag, defaultValueFormula: formula } }],
+        current.revision,
+      );
       try {
         assert.equal(added.writeStatus, "saved");
-        assert.ok((await command("soap", options)).pages.some((page) => page.id === tag));
+        const stored = await command("soap", options);
+        assert.ok(stored.pages.some((page) => page.id === tag));
+        assert.equal(stored.fields.find((field) => field.name === tag)?.defaultValueFormula, formula);
       } finally {
         const fresh = await command(transport, options);
-        if (fresh.pages.some((page) => page.id === tag)) await patch([{ op: "removePage", id: tag }], fresh.revision);
+        if (fresh.pages.some((page) => page.id === tag))
+          await patch(
+            [
+              { op: "removeField", name: tag },
+              { op: "removePage", id: tag },
+            ],
+            fresh.revision,
+          );
       }
       assert.ok(!(await command("soap", options)).pages.some((page) => page.id === tag));
     }

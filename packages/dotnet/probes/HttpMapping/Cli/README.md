@@ -79,35 +79,11 @@ printf '%s\n' '{"method":"info","input":{"path":"x-local://data_local/assets"}}'
 - Тот же выбор транспорта применим к `push`, auto-push в `dev`, `objects apply` и к `new WshcmClient({ ...connection, transport: "kestrel" })`. При недоступной версии компонента клиент выдаёт ошибку. Таймаут или потерянный ответ оставляют исход выполнения неизвестным, автоматического повтора через SOAP нет.
 - Для совместимого SDK-вызова через SP-XML клиент отправляет Basic на каждый RPC. Адаптер ограничивает входной JSON и внутренний XML ответа 32 МиБ каждый.
 
-## Разрешённые формы, запросы и пакеты
-
-В `package/writable-object-forms.json` перечислены точные URL форм, разрешённых для прямых записей и обычного объектного ZIP. В комплект входит центр затрат. Компонент проверяет регистрацию и физический путь каждой формы. Размещение политики и библиотек компонента требует каталога вне файлового корня записи.
-
-Политика `package/custom-field-expressions.json` применяется при записи непустых выражений в определения настраиваемых полей. В поставке это пустой объект. Пример для значения по умолчанию:
-
-```json
-{ "defaultValueFormula": ["'pending'"] }
-```
-
-`catalogFilter` и `validationCondition` принимают такие же массивы проверенных выражений. Очистка настройки передаёт `null` или пустую строку.
-
-Простые выборки каталогов и SQL SELECT с проекцией, фильтром и JOIN выполняются по входным данным. Для более сложного запроса подготовьте его точный текст на машине сборки. Для ZIP полного формата подготовьте проверенный архив там же. Эти команды принимают каталог уже собранного компонента:
-
-```sh
-probe=packages/dotnet/probes/HttpMapping/Cli
-out="$probe/bin/Release/net9.0/package"
-node "$probe/prepare-query.mjs" report.xq "$out"
-node "$probe/prepare-package.mjs" release.zip "$out"
-```
-
-Перенесите полученные `spxml/queries/<sha256>.xq` и `approved-packages/<sha256>/{archive.zip,manifest.json}` в каталог компонента на нужных нодах с правом чтения для процесса WebSoft. Перед импортом проверяются хеш загруженных байтов, установленный ZIP, его состав и выбор пользователя. Для обычного переноса ZIP с данными разрешённых форм достаточно команд CLI.
-
 ## Повторить приёмку
 
 До установки компонента на одноразовую ноду подготовьте скрипты приёмки из test-scripts/ в каталоге поставки.
 
 ```sh
-node "$probe/prepare-query.mjs" "$probe/test-queries/exact-integer.xq" "$probe/bin/Release/net9.0/package"
 for script in "$probe"/test-scripts/*.bs; do
   node "$probe/prepare-script.mjs" "$script" "$probe/bin/Release/net9.0/package"
 done
@@ -129,12 +105,10 @@ WSHCM_TRANSPORT=kestrel pnpm --filter @boristype/ws-client test:e2e:values
 
 При аварийном завершении Linux-ноды с 134 или 139 сохраните консоль процесса и ELF core до перезапуска и удаления контейнера. Для следующего запуска на отдельном стенде предусмотрен [проверенный режим диагностики](../../../../../refs/research/dotnet/18-linux-exit-139.md#как-сохранить-первичную-ошибку-при-следующем-инциденте).
 
-Для проверки полного ZIP на одноразовом стенде создайте известный пустой список и включите его в поставку. В `--import-fixture` проверочный скрипт сверяет байты этого примера перед импортом и повторно читает квитанцию. Передача одного пути выполняет просмотр.
+Для проверки полного ZIP на одноразовом стенде создайте локальный пример с пустым разделом списков и передайте его в импорт. Проверка сопоставляет результат с квитанцией на ноде.
 
 ```sh
 fixture_dir=$(mktemp -d)
-node "$probe/verify-approved-package.mjs" --write-fixture "$fixture_dir/empty-lists.zip"
-node "$probe/prepare-package.mjs" "$fixture_dir/empty-lists.zip" "$out"
-# Установите каталог approved-packages из поставки на проверяемую ноду.
-node "$probe/verify-approved-package.mjs" --import-fixture "$fixture_dir/empty-lists.zip"
+node "$probe/verify-full-package.mjs" --write-fixture "$fixture_dir/empty-lists.zip"
+node "$probe/verify-full-package.mjs" --import-fixture "$fixture_dir/empty-lists.zip"
 ```

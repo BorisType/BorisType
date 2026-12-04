@@ -163,7 +163,7 @@ const current = await api.objects.get({ id });
 const applied = await api.objects.patch({ id, readToken: current.readToken, xml });
 ```
 
-При чтении документа `api.objects.get({ id })` возвращает также `revision` — SHA-256 от JSON-массива с URL формы, XML схемы и XML документа. При выборе Kestrel `get`, `getForm`, `listTypes` и `listDataTypes` используют прямой обработчик чтения компонента. Для последующей записи SDK использует снимок текущего экземпляра API. Операции изменения документов, XQuery, запуск агентов, определения полей и перенос ZIP при выборе Kestrel используют именованные HTTP-маршруты. Формы для записи задаются на ноде. [Поддерживаемые запросы, форматы ZIP и маршруты](https://boristype.github.io/BorisType/reference/hcm-cli#маршруты-kestrel)
+При чтении документа `api.objects.get({ id })` возвращает также `revision` — SHA-256 от JSON-массива с URL формы, XML схемы и XML документа. При выборе Kestrel `get`, `getForm`, `listTypes` и `listDataTypes` используют прямой обработчик чтения компонента. Для последующей записи SDK использует снимок текущего экземпляра API. Операции изменения документов, XQuery, запуск агентов, определения полей и перенос ZIP при выборе Kestrel используют именованные HTTP-маршруты. Для записи используется зарегистрированная форма документа. [Поддерживаемые запросы, форматы ZIP и маршруты](https://boristype.github.io/BorisType/reference/hcm-cli#маршруты-kestrel)
 
 Каждая попытка patch с действующим token расходует его, включая invalid XML,
 preview и no-op. `dryRun` по умолчанию `false`. Пропущенные поля сохраняются.

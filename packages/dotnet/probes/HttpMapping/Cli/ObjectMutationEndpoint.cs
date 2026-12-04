@@ -33,16 +33,17 @@ internal static class ObjectMutationEndpoint
             (req.Mode == "patch") != req.DryRun.HasValue)
             throw new InvalidDataException("Invalid object mutation request");
 
-        string? root;
-        try { root = WritableObjectForms.Read(scope).FirstOrDefault(pair => pair.Value == req.FormUrl).Key; }
-        catch (Exception)
+        ObjectReadEndpoint.FormData? form;
+        try { form = ObjectReadEndpoint.FetchForm(scope, req.FormUrl, false); }
+        catch (UnauthorizedAccessException)
         {
-            return Failure(req, req.Id, "validate", "not_attempted", "PolicyUnavailable",
-                "Could not load the installed writable-object-forms.json or one of its registered document forms");
+            return Failure(req, req.Id, "validate", "not_attempted", "FormUnavailable", "Expected a registered document form");
         }
-        if (root == null)
-            return Failure(req, req.Id, "validate", "not_attempted", "FormNotWritable",
-                "Direct writes require a data form listed in the installed writable-object-forms.json");
+        if (form == null)
+            return Failure(req, req.Id, "validate", "not_attempted", "OutputLimit", "Form XML exceeds 256 KiB");
+        if (form.IsCatalog || form.Url != req.FormUrl)
+            return Failure(req, req.Id, "validate", "not_attempted", "FormUnavailable", "Expected a registered document form");
+        var root = form.Root;
 
         // Re-serialize the validated request, so JSON deserializers in C# and
         // BorisScript cannot disagree on a duplicate, case variant or extra field.
