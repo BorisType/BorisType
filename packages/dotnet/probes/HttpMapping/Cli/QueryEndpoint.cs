@@ -6,7 +6,7 @@ namespace BorisType.CliTransport;
 
 internal static class QueryEndpoint
 {
-    private const string Libraries = "x-local://components/bt_cli_transport_v1/spxml/";
+    private static readonly string Libraries = TransportRelease.LibraryRoot;
     internal static string Run(DatexGlobal scope, JsonElement input)
     {
         if (input.ValueKind != JsonValueKind.Object || input.EnumerateObject().Count() != 2 ||

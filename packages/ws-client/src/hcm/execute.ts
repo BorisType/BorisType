@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { z } from "zod";
-import { WshcmDispatchError } from "../exceptions.js";
+import { UnauthorizedError, WshcmDispatchError } from "../exceptions.js";
 import type { WshcmValue } from "../types.js";
 import { carrierArray, carrierRecord, decodeCarrierString, projectionDecoder, projectionSource } from "../value-projection.js";
 import { wshcmSchemas } from "./schemas.js";
@@ -24,7 +24,8 @@ export class WshcmExecutionError extends Error {
   readonly details: ExecutionErrorDetails;
   constructor(phase: ExecutionErrorDetails["phase"], cause: unknown) {
     const message = (cause instanceof Error ? cause.message : String(cause)).slice(0, 2000).toWellFormed();
-    const unstarted = phase === "transport" && cause instanceof WshcmDispatchError && !cause.dispatched;
+    const unstarted =
+      phase === "transport" && (cause instanceof UnauthorizedError || (cause instanceof WshcmDispatchError && !cause.dispatched));
     super(`Execution ${unstarted ? "not started" : "outcome unknown"} (${phase}): ${message}`, { cause });
     this.name = "WshcmExecutionError";
     this.details = {
@@ -42,16 +43,12 @@ export async function executeBorisScript(evaluator: WshcmEvaluator, input: z.inp
   const { code } = wshcmSchemas.execute.parse(input);
   let response: unknown;
   try {
-    if (evaluator.directScriptCall) {
-      response = await evaluator.directScriptCall(code);
-    } else {
-      const literal = JSON.stringify(code)
-        .replace(/\u2028/g, "\\u2028")
-        .replace(/\u2029/g, "\\u2029");
-      const parts = { projectionSource, declareSource: `var _execSource = ${literal};`, scriptBody: "return eval(_execSource);" };
-      const source = template.replace(/\$\{(projectionSource|declareSource|scriptBody)\}/g, (_, name: keyof typeof parts) => parts[name]);
-      response = await evaluator.eval(source);
-    }
+    const literal = JSON.stringify(code)
+      .replace(/\u2028/g, "\\u2028")
+      .replace(/\u2029/g, "\\u2029");
+    const parts = { projectionSource, declareSource: `var _execSource = ${literal};`, scriptBody: "return eval(_execSource);" };
+    const source = template.replace(/\$\{(projectionSource|declareSource|scriptBody)\}/g, (_, name: keyof typeof parts) => parts[name]);
+    response = await evaluator.eval(source);
   } catch (cause) {
     throw new WshcmExecutionError("transport", cause);
   }
@@ -72,7 +69,7 @@ export async function executeBorisScript(evaluator: WshcmEvaluator, input: z.inp
       if (response.error !== null) throw new Error("Successful execution response contains an error");
       result = {
         ok: true,
-        value: projectionDecoder(!!evaluator.directScriptCall)(response.value, 0),
+        value: projectionDecoder()(response.value, 0),
         output,
         outputTruncated: response.outputTruncated,
       };

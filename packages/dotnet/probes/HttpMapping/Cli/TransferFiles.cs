@@ -48,7 +48,7 @@ internal static class TransferFiles
                 throw new UnauthorizedAccessException("Symbolic link in path");
     }
 
-    private static string DownloadPath(string root, JsonElement options)
+    internal static string DownloadPath(string root, JsonElement options)
     {
         string path = root;
         foreach (var part in options.GetProperty("parts").EnumerateArray())

@@ -1,0 +1,6 @@
+// Resolve the verified package helper using only constants from this SDK's own release.
+var btStagePath = FilePath(FilePath(FilePath(AppDirectoryPath(), 'dotnetcore'), 'shared'), '.boristype-runtime');
+var btHelperPath = FilePath(FilePath(FilePath(btStagePath, 'bootstrap'), '${helper}'), '${helper}.dll');
+var btStageAssembly = tools.dotnet_host.Object.GetAssembly(btHelperPath);
+var btResult = btStageAssembly.CallClassStaticMethod('BorisType.RuntimeBootstrap.KestrelInstaller', 'Stage', [AppDirectoryPath(), '${manifest}', '${payload}']);
+return EncodeJson(String(btResult));

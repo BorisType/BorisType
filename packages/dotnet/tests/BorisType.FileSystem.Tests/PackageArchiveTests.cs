@@ -59,6 +59,153 @@ public class PackageArchiveTests
         Assert.Equal("objects-0.xml", XElement.Load(description).Descendants("url").Single().Value);
     }
 
+    private const string Description = "<download_packages><download_package><id>part</id><type>objects</type><url>part.xml</url></download_package></download_packages>";
+
+    private static MemoryStream Described(Action<ZipArchive> supplement) => Zip(z => {
+        Xml(z, "desc.xml", Description);
+        Xml(z, "part.xml", Update);
+        supplement(z);
+    });
+
+    [Theory]
+    [InlineData("preview")]
+    [InlineData("import")]
+    public void Descriptor_controls_which_verified_entries_reach_native(string operation)
+    {
+        using var source = Described(z => {
+            Xml(z, "README.txt", "Notes from the package author");
+            Xml(z, "update.xml", "<unused/>");
+            using var nested = Zip(bundle => Xml(bundle, "desc.xml",
+                "<download_packages SPXML-FORM='x-local://wtv/wtv_form_download_packages.xmd'/>"));
+            using var entry = z.CreateEntry("documentation.zip").Open();
+            nested.CopyTo(entry);
+        });
+        var request = Request("part.xml");
+        request["operation"] = operation;
+        using var normalized = new MemoryStream();
+        PackageArchive.Prepare(source, normalized, request);
+        using var output = new ZipArchive(normalized);
+        Assert.Equal(["objects-0.xml", "desc.xml"], output.Entries.Select(e => e.FullName).ToArray());
+    }
+
+    [Theory]
+    [InlineData("extra.xml", "XML", false)]
+    [InlineData("notes.zip", "XML", true)]
+    [InlineData("notes.bin", "XML", true)]
+    [InlineData("notes.zip", "count", true)]
+    [InlineData("notes.zip", "depth", true)]
+    public void Supplemental_content_is_checked_with_the_same_limits_as_referenced_parts(string name, string error, bool nested)
+    {
+        using var source = Described(z => {
+            if (!nested) { Xml(z, name, "<extra FORM='unregistered'/>"); return; }
+            using var extra = Zip(bundle => {
+                if (error == "count")
+                    for (int i = 0; i < 9998; i++) bundle.CreateEntry($"entry-{i}");
+                else if (error == "depth")
+                {
+                    using var third = Zip(z => Xml(z, "data", "attachment"));
+                    using var attachment = bundle.CreateEntry("extra.bin").Open();
+                    third.CopyTo(attachment);
+                }
+                else Xml(bundle, "extra.xml", "<extra FORM='unregistered'/>");
+            });
+            using var entry = z.CreateEntry(name).Open();
+            extra.CopyTo(entry);
+        });
+        using var normalized = new MemoryStream();
+        var failure = Assert.Throws<InvalidDataException>(() => PackageArchive.Prepare(source, normalized, Request("part.xml")));
+        Assert.Contains(error, failure.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Package_identifiers_are_metadata_and_generated_urls_address_the_content()
+    {
+        const string id = "Regional/2026: Отчёт";
+        using var source = Zip(z => Xml(z, "update.xml", Update.Replace("<id>part</id>", $"<id>{id}</id>")));
+        var request = Request();
+        request["selectedPackages"] = new JsonObject { [id] = true };
+        request["manifest"]![0]!["id"] = id;
+        using var normalized = new MemoryStream();
+        PackageArchive.Prepare(source, normalized, request);
+        using var output = new ZipArchive(normalized);
+        using var desc = output.GetEntry("desc.xml")!.Open();
+        var part = XElement.Load(desc).Element("download_package")!;
+        Assert.Equal(id, part.Element("id")!.Value);
+        Assert.Equal("objects-0.xml", part.Element("url")!.Value);
+    }
+
+    [Fact]
+    public void Ignored_files_share_the_expanded_byte_budget_with_the_described_content()
+    {
+        using var source = Described(z => {
+            z.CreateEntry("notes1.bin");
+            z.CreateEntry("notes2.bin");
+        });
+        var bytes = source.ToArray();
+        // Include both large declared supplemental lengths in preflight before opening their streams.
+        int position = (int)BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(bytes.Length - 6));
+        for (int i = 0; i < 4; i++)
+        {
+            var record = bytes.AsSpan(position);
+            if (i >= 2) BinaryPrimitives.WriteUInt32LittleEndian(record[24..], 256 * 1024 * 1024);
+            position += 46 + BinaryPrimitives.ReadUInt16LittleEndian(record[28..]) +
+                BinaryPrimitives.ReadUInt16LittleEndian(record[30..]) + BinaryPrimitives.ReadUInt16LittleEndian(record[32..]);
+        }
+        using var oversized = new MemoryStream(bytes);
+        using var normalized = new MemoryStream();
+        var failure = Assert.Throws<InvalidDataException>(() => PackageArchive.Prepare(oversized, normalized, Request("part.xml")));
+        Assert.Contains("size", failure.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Ignored_files_must_have_a_valid_checksum()
+    {
+        using var source = Described(z => Xml(z, "README.txt", "notes"));
+        var bytes = source.ToArray();
+        int lastRecord = bytes.AsSpan().LastIndexOf(new byte[] { 0x50, 0x4b, 0x01, 0x02 });
+        bytes[lastRecord + 16] ^= 1;
+        using var corrupt = new MemoryStream(bytes);
+        using var normalized = new MemoryStream();
+        var failure = Assert.Throws<InvalidDataException>(() => PackageArchive.Prepare(corrupt, normalized, Request("part.xml")));
+        Assert.Contains("CRC", failure.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(5000, false)]
+    public void Selected_parts_can_share_one_verified_payload_within_the_native_extraction_budget(int entryCount, bool fits)
+    {
+        const string part = "<download_package><id>{0}</id><type>web</type><url>assets.zip</url></download_package>";
+        using var assets = Zip(z => {
+            for (int i = 0; i < entryCount; i++) Xml(z, $"file-{i}.txt", "Web");
+        });
+        using var source = Zip(z => {
+            Xml(z, "desc.xml", "<download_packages>" + string.Format(part, "first") + string.Format(part, "second") + "</download_packages>");
+            using var entry = z.CreateEntry("assets.zip").Open();
+            assets.CopyTo(entry);
+        });
+        var request = new JsonObject {
+            ["operation"] = "import", ["includeFiles"] = true,
+            ["selectedPackages"] = new JsonObject { ["first"] = true, ["second"] = true }, ["selectedObjects"] = new JsonObject(),
+            ["manifest"] = new JsonArray(new[] { "first", "second" }.Select(id => new JsonObject {
+                ["id"] = id, ["type"] = "web", ["url"] = "assets.zip", ["objectCount"] = 0, ["objectTypes"] = new JsonObject()
+            }).ToArray())
+        };
+        using var normalized = new MemoryStream();
+        if (!fits)
+        {
+            Assert.Throws<InvalidDataException>(() => PackageArchive.Prepare(source, normalized, request));
+            return;
+        }
+        PackageArchive.Prepare(source, normalized, request);
+        using var output = new ZipArchive(normalized);
+        using var desc = output.GetEntry("desc.xml")!.Open();
+        var urls = XElement.Load(desc).Descendants("url").Select(x => x.Value).ToArray();
+        Assert.Equal(2, urls.Length);
+        Assert.Equal(urls[0], urls[1]);
+        Assert.NotNull(output.GetEntry(urls[0]));
+    }
+
     [Fact]
     public void Reads_other_document_types_and_optional_sections_from_the_uploaded_archive()
     {

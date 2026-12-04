@@ -163,7 +163,7 @@ const current = await api.objects.get({ id });
 const applied = await api.objects.patch({ id, readToken: current.readToken, xml });
 ```
 
-При чтении документа `api.objects.get({ id })` возвращает также `revision` — SHA-256 от JSON-массива с URL формы, XML схемы и XML документа. При выборе Kestrel `get`, `getForm`, `listTypes` и `listDataTypes` используют прямой обработчик чтения компонента. Для последующей записи SDK использует снимок текущего экземпляра API. Операции изменения документов, XQuery, запуск агентов, определения полей и перенос ZIP при выборе Kestrel используют именованные HTTP-маршруты. Для записи используется зарегистрированная форма документа. [Поддерживаемые запросы, форматы ZIP и маршруты](https://boristype.github.io/BorisType/reference/hcm-cli#маршруты-kestrel)
+При чтении документа `api.objects.get({ id })` возвращает также `revision` — SHA-256 от JSON-массива с URL формы, XML схемы и XML документа. При выборе Kestrel `get`, `getForm`, `listTypes` и `listDataTypes` используют прямой обработчик чтения компонента. Для последующей записи SDK использует снимок текущего экземпляра API. Операции изменения документов, XQuery, запуск агентов, определения полей и перенос ZIP при выборе Kestrel используют именованные HTTP-маршруты. Для записи используется доступная локальная форма документа. [Поддерживаемые запросы, форматы ZIP и маршруты](https://boristype.github.io/BorisType/reference/hcm-cli#маршруты-kestrel)
 
 Каждая попытка patch с действующим token расходует его, включая invalid XML,
 preview и no-op. `dryRun` по умолчанию `false`. Пропущенные поля сохраняются.
@@ -347,10 +347,12 @@ const { report } = await api.systemInfo({ includeReport: true });
 `runMode` (строки или `null`) и `cluster`, `fullTextIndex`, `personalData`
 (boolean или `null`). Отсутствующие поля и неизвестные значения флагов — `null`.
 Сводка извлекается только из заголовка, до первой секции конфигурации.
-При `transport: "kestrel"` SDK получает штатный отчёт одним GET-запросом к
+При `transport: "kestrel"` SDK проверяет версию компонента при первом обращении и получает штатный отчёт запросом к
 `/api/boristype/v1/system/info` и может работать сразу после `createEvaluator()`.
 Компонент проверяет полный административный доступ на каждом запросе.
 Оба транспорта используют один разборщик сводки в SDK.
+При отсутствующем или устаревшем компоненте `initialize()` и первая операция SDK подготавливают поставку, затем сообщают `restart_required`. Перезапустите web-ноду и повторите операцию. Для проверки без установки вызовите `client.getTransportStatus()`. Локальные BS и инициализаторы выполняются через штатный RPC с временным evaluator. Закрывайте его в `finally` через `await evaluator.close()`.
+
 Типы `SystemInfoSummary` и `SystemInfoResult` экспортируются из пакета.
 
 По умолчанию `report` отсутствует. При `includeReport: true` он содержит исходный

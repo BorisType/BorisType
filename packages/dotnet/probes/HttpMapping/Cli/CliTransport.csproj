@@ -1,11 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <AssemblyName>BorisType.CliTransport.V1</AssemblyName>
+    <AssemblyName Condition="'$(KestrelReleaseVersion)' == ''">BorisType.CliTransport.V1</AssemblyName>
+    <AssemblyName Condition="'$(KestrelReleaseVersion)' != ''">BorisType.CliTransport.V$(KestrelReleaseVersion)</AssemblyName>
+    <Version Condition="'$(KestrelReleaseVersion)' != ''">$(KestrelReleaseVersion)</Version>
+    <PathMap Condition="'$(KestrelReleaseVersion)' != ''">$(MSBuildProjectDirectory)/../../../=/_/dotnet/</PathMap>
     <IsPackable>false</IsPackable>
     <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../src/BorisType.FileSystem/BorisType.FileSystem.csproj" />
+    <AssemblyMetadata Include="BorisType.ApiVersion" Value="2" />
+    <Compile Condition="'$(KestrelReleaseVersion)' != ''" Include="../../../src/BorisType.FileSystem/*.cs" />
+    <ProjectReference Condition="'$(KestrelReleaseVersion)' == ''" Include="../../../src/BorisType.FileSystem/BorisType.FileSystem.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Reference Include="Websoft.Commons" HintPath="$(WebsoftReferenceDir)/Websoft.Commons.dll" Private="false" />
     <Reference Include="Datex.Core" HintPath="$(WebsoftReferenceDir)/Datex.Core.dll" Private="false" />

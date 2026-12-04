@@ -10,7 +10,7 @@ namespace BorisType.CliTransport;
 
 internal static class ObjectMutationEndpoint
 {
-    private const string Library = "x-local://components/bt_cli_transport_v1/spxml/objects.bs";
+    private static readonly string Library = TransportRelease.LibraryRoot + "objects.bs";
     private const int XmlBytes = 256 * 1024;
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -34,15 +34,15 @@ internal static class ObjectMutationEndpoint
             throw new InvalidDataException("Invalid object mutation request");
 
         ObjectReadEndpoint.FormData? form;
-        try { form = ObjectReadEndpoint.FetchForm(scope, req.FormUrl, false); }
+        try { form = ObjectReadEndpoint.FetchForm(scope, req.FormUrl); }
         catch (UnauthorizedAccessException)
         {
-            return Failure(req, req.Id, "validate", "not_attempted", "FormUnavailable", "Expected a registered document form");
+            return Failure(req, req.Id, "validate", "not_attempted", "FormUnavailable", "Expected an available local document form");
         }
         if (form == null)
             return Failure(req, req.Id, "validate", "not_attempted", "OutputLimit", "Form XML exceeds 256 KiB");
         if (form.IsCatalog || form.Url != req.FormUrl)
-            return Failure(req, req.Id, "validate", "not_attempted", "FormUnavailable", "Expected a registered document form");
+            return Failure(req, req.Id, "validate", "not_attempted", "FormUnavailable", "Expected an available local document form");
         var root = form.Root;
 
         // Re-serialize the validated request, so JSON deserializers in C# and

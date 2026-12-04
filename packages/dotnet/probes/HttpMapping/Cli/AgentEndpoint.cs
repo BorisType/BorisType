@@ -8,7 +8,7 @@ namespace BorisType.CliTransport;
 
 internal static class AgentEndpoint
 {
-    private const string Library = "x-local://components/bt_cli_transport_v1/spxml/run-agent.bs";
+    private static readonly string Library = TransportRelease.LibraryRoot + "run-agent.bs";
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web)
     {
         PropertyNameCaseInsensitive = false,

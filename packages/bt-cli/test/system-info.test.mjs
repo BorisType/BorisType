@@ -1,3 +1,4 @@
+import { getBundledKestrelIdentity } from "../../ws-client/build/hcm/runtime/kestrel.js";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
@@ -9,8 +10,13 @@ import { promisify } from "node:util";
 test("btc system info displays the summary, preserves the full report on request and fails cleanly for an older component", async (t) => {
   const report = "WT version: 2025.test\r\nCluster: No\r\n///// settings\r\nfixture=Я中\r\n";
   const paths = [];
+  const identity = await getBundledKestrelIdentity();
   let installed = true;
   const server = createServer((req, res) => {
+    if (req.url === "/api/boristype/v1/status") {
+      res.setHeader("X-BorisType-Transport", "1");
+      return res.end(JSON.stringify({ filesRoot: "x-local://", ...identity }));
+    }
     paths.push([req.method, req.url]);
     if (installed) res.setHeader("X-BorisType-System-Info", "1");
     res.end(installed ? JSON.stringify(report) : "<html>legacy HCM</html>");

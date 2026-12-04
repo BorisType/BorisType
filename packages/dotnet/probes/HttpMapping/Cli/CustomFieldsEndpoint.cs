@@ -9,7 +9,7 @@ namespace BorisType.CliTransport;
 
 internal static class CustomFieldsEndpoint
 {
-    private const string Library = "x-local://components/bt_cli_transport_v1/spxml/custom-field-definitions.bs";
+    private static readonly string Library = TransportRelease.LibraryRoot + "custom-field-definitions.bs";
 
     internal static string Run(DatexGlobal scope, JsonElement input)
     {

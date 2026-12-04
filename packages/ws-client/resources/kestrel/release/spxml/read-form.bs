@@ -1,0 +1,9 @@
+// Keep the form and its top element in Datex. Only ordinary text crosses into .NET.
+function BtReadForm(formUrl) {
+    var form;
+    try { form = FetchForm(formUrl); } catch (err) { return 'unavailable'; }
+    var root = form.TopElem;
+    var xml = root.Xml;
+    if (StrLen(xml) > 262144) return '';
+    return EncodeJson({Url:form.Url, Root:root.Name, Xml:xml, IsCatalog:form.IsCatalog});
+}

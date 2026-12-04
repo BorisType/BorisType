@@ -11,7 +11,7 @@ namespace BorisType.CliTransport;
 internal static class ObjectReadEndpoint
 {
     private const int XmlLimit = 256 * 1024;
-    private const string LibraryRoot = "x-local://components/bt_cli_transport_v1/spxml/";
+    private static readonly string LibraryRoot = TransportRelease.LibraryRoot;
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
     internal static async Task Handle(HttpContext context)
@@ -89,23 +89,23 @@ internal static class ObjectReadEndpoint
             path.Split('/').All(segment => segment != "" && segment != "." && segment != "..");
     }
 
-    private static void CheckFormPath(DatexGlobal scope, string url, string writableRoot, bool fromRegistry = false)
+    private static void CheckFormPath(DatexGlobal scope, string url, string appRoot, bool fromRegistry = false)
     {
         if (!ValidFormUrl(url, fromRegistry)) throw new UnauthorizedAccessException();
         var path = FileEndpoint.Resolve(scope, url);
-        if (FileEndpoint.Contains(writableRoot, path)) throw new UnauthorizedAccessException();
+        if (!FileEndpoint.Contains(appRoot, path)) throw new UnauthorizedAccessException();
         if (OperatingSystem.IsWindows())
             foreach (var part in path[Path.GetPathRoot(path)!.Length..].Split(Path.DirectorySeparatorChar))
                 TransferFiles.Segment(part);
         TransferFiles.CheckAncestors(path);
     }
 
-    internal static FormData? FetchForm(DatexGlobal scope, string url, bool fromDocument)
+    internal static FormData? FetchForm(DatexGlobal scope, string url)
     {
-        CheckFormPath(scope, url, FileEndpoint.Resolve(scope, FileEndpoint.RootUrl));
+        CheckFormPath(scope, url, FileEndpoint.ApplicationRoot(scope));
         var json = scope.Invoke(BmCallType.Method, "CallCodeUrlFunction",
-            [LibraryRoot + "read-form.bs", "BtReadForm", url, fromDocument], typeof(string)) as string;
-        if (json == "unregistered") throw new UnauthorizedAccessException();
+            [LibraryRoot + "read-form.bs", "BtReadForm", url], typeof(string)) as string;
+        if (json == "unavailable") throw new UnauthorizedAccessException();
         if (json == "") return null;
         if (json is null || json.Length > 6 * XmlLimit + 16384) throw new InvalidDataException("Invalid form response");
         var form = JsonSerializer.Deserialize<FormData>(json) ?? throw new InvalidDataException("Missing form");
@@ -119,11 +119,11 @@ internal static class ObjectReadEndpoint
     {
         try
         {
-            var form = FetchForm(scope, url, false);
+            var form = FetchForm(scope, url);
             if (form is null) return Failure("", "OutputLimit", "Form XML exceeds 256 KiB");
             return JsonSerializer.Serialize(new { ok = true, formUrl = form.Url, root = form.Root, xml = form.Xml });
         }
-        catch (UnauthorizedAccessException) { return Failure("", "FormUnavailable", "Direct form reads require a registered XMD outside the writable file root"); }
+        catch (UnauthorizedAccessException) { return Failure("", "FormUnavailable", "Expected an available local XMD form"); }
         catch (Exception) { return Failure("", "PlatformError", "Could not read the requested form"); }
     }
 
@@ -134,7 +134,7 @@ internal static class ObjectReadEndpoint
             using var doc = scope.OpenDoc(unchecked((long)ulong.Parse(id, CultureInfo.InvariantCulture)));
             if (unchecked((ulong)doc.DocID).ToString(CultureInfo.InvariantCulture) != id) throw new InvalidOperationException();
             var formUrl = doc.FormUrl;
-            var form = FetchForm(scope, formUrl, true);
+            var form = FetchForm(scope, formUrl);
             var xml = doc.TopElem.Xml;
             if (Utf8.GetByteCount(xml) > XmlLimit || form is null)
                 return Failure(id, "OutputLimit", "Object or form XML exceeds 256 KiB");
@@ -151,7 +151,7 @@ internal static class ObjectReadEndpoint
             [LibraryRoot + library, "BtRegistryFormUrls", request], typeof(string)) as string;
         using var page = JsonDocument.Parse(candidates ?? throw new InvalidDataException());
         if (page.RootElement.ValueKind == JsonValueKind.Object) return candidates!; // SDK registry error
-        var root = FileEndpoint.Resolve(scope, FileEndpoint.RootUrl);
+        var root = FileEndpoint.ApplicationRoot(scope);
         var checkedUrls = new Dictionary<string, bool>(StringComparer.Ordinal);
         foreach (var item in page.RootElement.EnumerateArray())
         {

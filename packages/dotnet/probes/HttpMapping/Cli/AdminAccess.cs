@@ -10,7 +10,7 @@ namespace BorisType.CliTransport;
 internal static class AdminAccess
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
-    private const string Policy = "x-local://components/bt_cli_transport_v1/spxml/access.bs";
+    private static readonly string Policy = TransportRelease.LibraryRoot + "access.bs";
 
     internal static int Check(HttpRequest request, Action<DatexGlobal, long>? onAdmitted = null)
     {

@@ -71,7 +71,10 @@ program
   });
 
 function transportOption() {
-  return new Option("--transport <name>", "HCM transport (kestrel requires the experimental component)").choices(["soap", "kestrel"]);
+  return new Option("--transport <name>", "HCM transport (Kestrel stages its component on first use and requires a node restart)").choices([
+    "soap",
+    "kestrel",
+  ]);
 }
 
 function remoteOptions(command: Command) {
@@ -91,11 +94,7 @@ program
   .option("--no-push", "Disable auto-push to WSHCM server after linking")
   .action(devCommand);
 
-remoteOptions(
-  program
-    .command("push")
-    .description("Upload dist to HCM. Kestrel accepts files within the configured project root; module reinit requires SOAP."),
-).action(pushCommand);
+remoteOptions(program.command("push").description("Upload the full dist tree to HCM and run its module initializers.")).action(pushCommand);
 
 remoteOptions(
   program.command("download <source> <destination>").description("Download a physical HCM file or directory tree to a new local path"),
@@ -108,9 +107,7 @@ remoteOptions(program.command("upload <source> <destination>").description("Uplo
   .action(uploadCommand);
 
 remoteOptions(
-  program
-    .command("exec <file>")
-    .description("Run a UTF-8 BorisScript file once and print JSON. Kestrel requires the same revision installed on the node."),
+  program.command("exec <file>").description("Run a local UTF-8 BorisScript file once as the authenticated administrator and print JSON."),
 ).action(execCommand);
 
 const files = remoteOptions(

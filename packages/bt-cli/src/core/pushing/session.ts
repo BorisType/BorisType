@@ -42,7 +42,6 @@ export class DeploySession {
   private client: WshcmClient | null = null;
   private evaluator: Evaluator | null = null;
   private initialized = false;
-  private filesRoot?: string;
 
   /**
    * Создаёт новую deploy-сессию
@@ -67,15 +66,9 @@ export class DeploySession {
       username: this.connectionOptions.username,
       password: this.connectionOptions.password,
     });
-    if (this.connectionOptions.transport === "kestrel") {
-      this.filesRoot = (await this.client.getTransportStatus()).filesRoot;
-      this.evaluator = this.client.createEvaluator();
-    } else {
-      await this.client.initialize();
-      this.evaluator = this.client.createEvaluator();
-      await this.evaluator.initialize();
-    }
-
+    await this.client.initialize();
+    this.evaluator = this.client.createEvaluator();
+    if (this.connectionOptions.transport !== "kestrel") await this.evaluator.initialize();
     this.initialized = true;
   }
 
@@ -114,13 +107,12 @@ export class DeploySession {
   async close(): Promise<void> {
     if (this.evaluator) {
       try {
-        if (this.filesRoot === undefined) await this.evaluator.close();
+        await this.evaluator.close();
       } catch {
         // Игнорируем ошибки при закрытии
       }
       this.evaluator = null;
     }
-    this.filesRoot = undefined;
     this.client = null;
     this.initialized = false;
   }
@@ -129,12 +121,12 @@ export class DeploySession {
    * Выполняет push без retry-логики
    */
   private async executePush(distPath: string): Promise<void> {
-    if (this.filesRoot !== undefined) {
-      await uploadDist(this.evaluator!, distPath, undefined, this.filesRoot);
-      return;
-    }
     await uploadDist(this.evaluator!, distPath);
-    await reinitModules(this.evaluator!, distPath);
+    try {
+      await reinitModules(this.evaluator!, distPath);
+    } catch (cause) {
+      throw new Error("Files uploaded, activation failed. Check the stand before retrying: " + (cause as Error).message, { cause });
+    }
   }
 
   /**

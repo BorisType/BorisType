@@ -6,16 +6,20 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="Fixtures/**/*.cs" />
+    <Content Include="../../../ws-client/resources/kestrel/**/*" Link="kestrel/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../probes/HttpMapping/Cli/package/spxml/component.js" Link="legacy-component.js" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit.v3.mtp-off" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
     <ProjectReference Include="../../src/BorisType.RuntimeBootstrap/BorisType.RuntimeBootstrap.csproj" />
+    <ProjectReference Include="Fixtures/CliV1/CliV1.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="Fixtures/V1/V1.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="Fixtures/V2/V2.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="Fixtures/V1Alt/V1Alt.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="Fixtures/UnknownApi/UnknownApi.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
   <Target Name="CopyRuntimeFixtures" AfterTargets="Build">
+    <Copy SourceFiles="Fixtures/CliV1/bin/$(Configuration)/net9.0/BorisType.CliTransport.V1.0.0.dll" DestinationFolder="$(OutDir)fixtures/cli-v1" />
     <Copy SourceFiles="Fixtures/V1/bin/$(Configuration)/net9.0/BorisType.RuntimeFixture.dll" DestinationFolder="$(OutDir)fixtures/v1" />
     <Copy SourceFiles="Fixtures/V2/bin/$(Configuration)/net9.0/BorisType.RuntimeFixture.dll" DestinationFolder="$(OutDir)fixtures/v2" />
     <Copy SourceFiles="Fixtures/V1Alt/bin/$(Configuration)/net9.0/BorisType.RuntimeFixture.dll" DestinationFolder="$(OutDir)fixtures/v1-alt" />

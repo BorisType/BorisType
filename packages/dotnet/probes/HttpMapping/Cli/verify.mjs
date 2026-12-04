@@ -28,7 +28,7 @@ const direct = join(local, "direct");
 const noProxy = [process.env.NO_PROXY, process.env.no_proxy, "127.0.0.1"].filter(Boolean).join(",");
 const directEnv = { ...process.env, NO_PROXY: noProxy, no_proxy: noProxy };
 const runDirect = (...args) => promisify(execFile)(process.execPath, [cli, ...args], { cwd: direct, env: directEnv, timeout: 90000 });
-// For CLI acceptance, reject every call to admin pages or the SP-XML bridge.
+// Only exec and module activation use the authenticated Kestrel RPC adapter.
 let requests = 0;
 const unexpectedPaths = [];
 const proxy = createServer((req, res) => {
@@ -40,7 +40,7 @@ const proxy = createServer((req, res) => {
           req.url === "/api/boristype/v1/objects/read" ||
           req.url === "/api/boristype/v1/objects/mutate" ||
           req.url === "/api/boristype/v1/objects/apply" ||
-          /^\/api\/boristype\/v1\/scripts\/[0-9a-f]{64}$/.test(req.url));
+          (req.url === "/api/spxml/CallMethod" && req.headers["content-type"] === "application/vnd.boristype.call.v1+json"));
   if (!allowed) {
     unexpectedPaths.push(req.url);
     res.writeHead(404).end();
@@ -71,7 +71,7 @@ async function verifyDispatchRights() {
   const module = "x-local://data_local/" + tag + ".bs";
   const marker = "x-local://data_local/" + tag + ".txt";
   const account = { username: tag, password: randomBytes(20).toString("hex") };
-  let accountId;
+  let accountId, actorEvaluator;
   try {
     await control.callMethod("tools", "put_url_text_server", [
       module,
@@ -109,9 +109,10 @@ async function verifyDispatchRights() {
     assert.deepEqual(results[0], results[1]);
     console.log("Stock and Kestrel POST denial status (non-exported method / restricted user / bad password):", results[1].join("/"));
     const kestrel = new WshcmClient({ ...base, ...account, transport: "kestrel" });
-    const directApi = new WshcmApi(kestrel.createEvaluator());
+    actorEvaluator = kestrel.createEvaluator();
+    const directApi = new WshcmApi(actorEvaluator);
     const files = directApi.files;
-    const scriptDenied = (e) => e.details?.executionStatus === "not_started" && e.cause?.cause?.statusCode === 403;
+    const scriptDenied = (e) => e.details?.executionStatus === "not_started" && e.cause?.statusCode === 403;
     const transfer = kestrel.createEvaluator().directFileCall;
     const otherAdmin = new WshcmClient({ ...base, transport: "kestrel" }).createEvaluator().directFileCall;
     const stock = new WshcmClient({ ...base, ...account });
@@ -166,10 +167,11 @@ async function verifyDispatchRights() {
     await setAccess(true, false, "admin");
     assert.equal(await transfer("UploadCancel", marker, { id }), true);
     await assert.rejects(transfer("UploadCancel", marker, { id }), denied(404));
-    await assert.rejects(files.move({ source: marker, destination: module.replace("data_local/", "wt/") }), denied(403));
+    await assert.rejects(files.move({ source: marker, destination: "x-local://trash/boristype_packages/test.txt" }), denied(403));
     console.log("Superuser admitted; read_only and content-only admin refused on GET and POST; revocation prevented the next write: OK");
   } finally {
     try {
+      if (actorEvaluator) await actorEvaluator.close();
       if (accountId) await ev.eval(`DeleteDoc(UrlFromDocID(Int("${accountId}")));return true;`);
       await ev.eval(`if (FilePathExists(UrlToFilePath("${marker}"))) DeleteFile("${marker}");DeleteFile("${module}");return true;`);
     } finally {
@@ -274,6 +276,17 @@ async function verifyObjectCommands(editor, editorId, control) {
   assert.deepEqual(await directObjects("types", "--limit", "3"), await run("types", "--limit", "3", "--transport", "soap"));
   const shape = await directObjects("form", form);
   assert.deepEqual(shape, await run("form", form, "--transport", "soap"));
+  const customForm = "x-local://custom/btc-" + randomUUID() + ".xmd";
+  await control.eval(
+    `PutUrlText(${JSON.stringify(customForm)}, '<SPXML-FORM><cli_sample><name TYPE="string"/></cli_sample></SPXML-FORM>'); return true;`,
+  );
+  try {
+    const custom = await directObjects("form", customForm);
+    assert.equal(custom.root, "cli_sample");
+    assert.deepEqual(custom, await run("form", customForm, "--transport", "soap"));
+  } finally {
+    await control.eval(`DeleteFile(${JSON.stringify(customForm)});return true;`);
+  }
   await assert.rejects(
     directObjects("form", "x-local://data_local/unregistered.xmd"),
     (e) => e.code === 1 && /FormUnavailable/.test(e.stderr),
@@ -347,7 +360,7 @@ async function verifyObjectCommands(editor, editorId, control) {
   console.log("Object CLI: registry, form and full snapshot match SOAP; preview, patch, revision guard, replace and trash: OK");
 }
 
-let child;
+let child, scriptEvaluator;
 try {
   proxy.listen(0, "127.0.0.1");
   await once(proxy, "listening");
@@ -372,10 +385,10 @@ try {
     const expected = await new WshcmApi(reference).systemInfo({ includeReport: true });
     const before = requests;
     const actual = JSON.parse((await runDirect("system", "info", "--report", "--json")).stdout);
-    assert.equal(requests - before, 1);
+    assert.equal(requests - before, 2);
     assert.deepEqual(actual.summary, expected.summary);
     assert.ok(expected.report?.length && actual.report === expected.report, "Full reports must match including line endings");
-    console.log("CLI system info: one Kestrel GET; summary and native report match SOAP: OK");
+    console.log("CLI system info: authenticated status and report; summary and native report match SOAP: OK");
   } finally {
     assert.ok(await reference.close(), "System info control evaluator cleanup failed");
   }
@@ -386,9 +399,14 @@ try {
     (e) =>
       e.code === 1 && JSON.parse(e.stdout).error.message.includes("expected test error") && JSON.parse(e.stdout).output[0] === "before",
   );
-  const api = new WshcmApi(
-    new WshcmClient({ ...base, transport: "kestrel", host: "127.0.0.1", overHttps: false, port: proxy.address().port }).createEvaluator(),
-  );
+  scriptEvaluator = new WshcmClient({
+    ...base,
+    transport: "kestrel",
+    host: "127.0.0.1",
+    overHttps: false,
+    port: proxy.address().port,
+  }).createEvaluator();
+  const api = new WshcmApi(scriptEvaluator);
   const pair = await api.execute({ code: await readFile(fixture("two-documents"), "utf8") });
   assert.equal(pair.ok, true);
   assert.equal(pair.value.length, 2);
@@ -397,7 +415,7 @@ try {
     assert.equal(typeof saved.id, "bigint");
     assert.deepEqual([saved.createdBy, saved.editedBy], [username, username]);
   }
-  console.log("One direct script saved and reopened two documents under the authenticated author: OK");
+  console.log("One local script saved and reopened two documents under the authenticated author: OK");
   const values = await api.execute({ code: await readFile(fixture("values"), "utf8") });
   assert.deepEqual(values, {
     ok: true,
@@ -412,10 +430,7 @@ try {
       xml: { name: "hello" },
     },
   });
-  await assert.rejects(
-    api.execute({ code: authorCode + "// " + randomUUID() }),
-    (e) => e.details?.executionStatus === "not_started" && /404/.test(e.message),
-  );
+  assert.deepEqual((await api.execute({ code: authorCode + "// " + randomUUID() })).output, [username]);
   for (const transport of ["soap", "kestrel"]) {
     const client = new WshcmClient({ ...base, password: randomUUID(), transport });
     await assert.rejects(client.initialize(), (e) => e.statusCode === 401);
@@ -499,14 +514,46 @@ try {
   const artifact = "btc-" + randomUUID() + ".txt";
   await mkdir(join(direct, "dist", "data_local"), { recursive: true });
   await writeFile(join(direct, "dist", "data_local", artifact), "push receipt");
-  await writeFile(join(direct, "dist", "outside.txt"), "outside root");
-  const before = requests;
-  await assert.rejects(runDirect("push"), /outside Kestrel file root/);
-  assert.equal(requests - before, 1, "Only GET status is allowed during a rejected push");
-  await rm(join(direct, "dist", "outside.txt"));
-  await runDirect("push");
+  await mkdir(join(direct, "dist", "wt"));
+  await writeFile(join(direct, "dist", "wt", artifact), "second directory");
+  // This fixture needs a clean installation. Preserve an existing project's startup registration.
+  const activationControl = new WshcmClient(base).createEvaluator();
+  const registry = "x-local://source/api_ext.xml";
+  const initUrl = "x-local://wt/bt-startup-objects/init.xml";
+  const activationFile = root + "/activated.txt";
+  try {
+    for (const url of [registry, initUrl]) {
+      assert.equal(
+        await activationControl.eval(`return FilePathExists(UrlToFilePath(${JSON.stringify(url)}));`),
+        false,
+        "Use a disposable node without an existing startup registration",
+      );
+    }
+    await mkdir(join(direct, "dist", "source"));
+    await mkdir(join(direct, "dist", "components"));
+    await mkdir(join(direct, "dist", "wt", "bt-startup-objects"));
+    await writeFile(join(direct, "dist", "components", artifact), "component directory");
+    await writeFile(
+      join(direct, "dist", "source", "api_ext.xml"),
+      `<api_ext><apis><api><name>module:bt-startup-objects</name><libs><lib><path>${initUrl}</path></lib></libs></api></apis></api_ext>`,
+    );
+    const init = join(direct, "dist", "wt", "bt-startup-objects", "init.xml");
+    await writeFile(
+      init,
+      `<SPXML-INLINE-FORM><OnInit PROPERTY="1" EXPR="PutUrlText('${activationFile}', 'init ran')"/></SPXML-INLINE-FORM>`,
+    );
+    await runDirect("push");
+    assert.equal((await file("read", { path: activationFile })).content, "init ran");
+    await writeFile(init, `<SPXML-INLINE-FORM><OnInit PROPERTY="1" EXPR="throw 'expected activation failure'"/></SPXML-INLINE-FORM>`);
+    await assert.rejects(runDirect("push"), /expected activation failure/);
+    for (const path of [activationFile, registry, initUrl, "x-local://components/" + artifact]) await file("delete", { path });
+  } finally {
+    await activationControl.close();
+  }
   assert.equal((await file("read", { path: "x-local://data_local/" + artifact })).content, "push receipt");
+  assert.equal((await file("read", { path: "x-local://wt/" + artifact })).content, "second directory");
   await file("delete", { path: "x-local://data_local/" + artifact });
+  await file("delete", { path: "x-local://wt/" + artifact });
   const candidate = (randomBytes(8).readBigUInt64BE() >> 1n).toString();
   await mkdir(join(local, "cost_center"));
   const definition = join(local, "cost_center", candidate + ".xml");
@@ -518,7 +565,7 @@ try {
   assert.equal((await exited)[0], 0);
   assert.deepEqual(unexpectedPaths, []);
   assert.ok(requests > 20);
-  console.log(`${requests} direct requests; no SP-XML or evaluator route available: OK`);
+  console.log(`${requests} requests through the selected Kestrel transport: OK`);
   // Managed delete is file-only. Remove this run's three empty directories.
   const cleanup = new WshcmClient(base).createEvaluator();
   try {
@@ -531,6 +578,7 @@ try {
     await cleanup.close();
   }
 } finally {
+  if (scriptEvaluator) await scriptEvaluator.close();
   proxy.closeAllConnections();
   if (proxy.listening) await new Promise((resolve) => proxy.close(resolve));
   if (child && child.exitCode === null) child.kill();

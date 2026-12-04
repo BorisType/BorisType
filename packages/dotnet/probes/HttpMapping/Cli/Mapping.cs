@@ -17,6 +17,9 @@ public sealed class Mapping : IDatexHttpMapping
 
     public static bool Register() => Middleware.RegisterAspNetMapping(typeof(Mapping).Assembly.FullName!, typeof(Mapping).FullName!);
 
+    public static bool RegisterCompiled(string expectedBuildId) =>
+        Guid.TryParse(expectedBuildId, out var expected) && expected == typeof(Mapping).Module.ModuleVersionId && Register();
+
     public (bool, Exception?) Initialize(IApplicationBuilder app, IEndpointRouteBuilder endpoints, Dictionary<string, object> settings, clog log)
     {
         app.Use(Handle);
@@ -47,12 +50,7 @@ public sealed class Mapping : IDatexHttpMapping
                 response.StatusCode = status;
                 return;
             }
-            await response.WriteAsJsonAsync(new { filesRoot = FileEndpoint.RootUrl }, context.RequestAborted);
-            return;
-        }
-        if (request.Path.StartsWithSegments("/api/boristype/v1/scripts", out var suffix))
-        {
-            await ScriptEndpoint.Handle(context, suffix.Value ?? "");
+            await response.WriteAsJsonAsync(new { filesRoot = FileEndpoint.RootUrl, version = TransportRelease.Version, buildId = TransportRelease.BuildId }, context.RequestAborted);
             return;
         }
         if (request.Path == "/api/boristype/v1/objects/apply")

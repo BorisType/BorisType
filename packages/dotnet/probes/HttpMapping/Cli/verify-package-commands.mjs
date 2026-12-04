@@ -23,6 +23,10 @@ const api = new WshcmApi(evaluator);
 const marker = "btc-package-" + randomUUID();
 const ids = [];
 const zip = "objects.zip";
+const namedSource = "x-local://custom/" + marker + ".zip";
+const namedBytes = makeZip([{ name: "note.txt", data: marker }]).toString("base64");
+const namedSourcePath = "UrlToFilePath(" + JSON.stringify(namedSource) + ")";
+let ownsNamedSource = false;
 const proxy = await directTestProxy({ host, port, overHttps }, ["packages"]);
 
 async function run(...args) {
@@ -57,7 +61,11 @@ try {
     ids.push(created.id);
   }
   // Use ordinary admin APIs only for setup/cleanup of this uniquely named fixture.
-  const schema = await api.packages.saveSchema({ name: marker, operationId: randomUUID() });
+  assert.equal(await evaluator.eval(`return FilePathExists(${namedSourcePath});`), false);
+  await evaluator.eval(`PutFileData(${namedSourcePath}, Base64Decode(${JSON.stringify(namedBytes)})); return true;`);
+  ownsNamedSource = true;
+  const namedFile = { code: marker, type: "custom_file", url: namedSource, baseUrl: "x-local://custom/" + marker + "/" };
+  const schema = await api.packages.saveSchema({ name: marker, operationId: randomUUID(), settings: { files: [namedFile] } });
   try {
     const member = await api.packages.addObjects({ schemaId: schema.schemaId, revision: schema.revision, objectIds: [ids[1]] });
     const saved = await api.packages.getSchema({ schemaId: schema.schemaId });
@@ -67,13 +75,15 @@ try {
       saved.objects.map((o) => o.id),
       [ids[1]],
     );
-    assert.deepEqual(saved.settings.files, []);
+    assert.deepEqual(saved.settings.files, [namedFile]);
     const { result: named } = await run("export", "--schema", schema.schemaId, "--if-match", saved.revision, "--out", "named.zip");
     assert.equal(named.status, "completed");
     assert.deepEqual(
       named.objects.items.map((o) => o.id),
       [ids[1]],
     );
+    const { result: namedPreview } = await run("inspect", "named.zip");
+    assert.ok(namedPreview.items.some((item) => item.kind === "package" && item.packageId === marker && item.type === "custom_file"));
     assert.equal((await api.packages.getSchema({ schemaId: schema.schemaId })).revision, saved.revision);
   } finally {
     const current = await api.packages.getSchema({ schemaId: schema.schemaId });
@@ -133,6 +143,7 @@ try {
   await writeFile(
     join(cwd, "media.zip"),
     makeZip([
+      { name: "README.txt", data: "Supplemental information about this archive" },
       { name: "desc.xml", data: descriptor },
       { name: "media.zip", data: makeZip([{ name: "image.png", data: asset }]) },
     ]),
@@ -140,6 +151,11 @@ try {
   const path = JSON.stringify(assetRoot);
   assert.equal(await evaluator.eval(`return IsDirectory(UrlToFilePath(${path}));`), false);
   try {
+    const { result: mediaPreview } = await run("inspect", "media.zip");
+    assert.deepEqual(
+      mediaPreview.items.filter((item) => item.kind === "package").map((item) => item.packageId),
+      [marker],
+    );
     const { result: files } = await run("import", "media.zip", "--include-files");
     assert.equal(files.status, "completed");
     assert.equal(
@@ -152,7 +168,8 @@ try {
   console.log(
     JSON.stringify({
       directRequests: proxy.verify(),
-      namedSchemaExport: true,
+      namedSchemaFileExport: true,
+      supplementaryReadmeIgnored: true,
       commands: ["export", "inspect", "import", "status"],
       transport: "kestrel",
       ids,
@@ -165,6 +182,10 @@ try {
   );
 } finally {
   try {
+    if (ownsNamedSource) {
+      assert.equal(await evaluator.eval(`return Base64Encode(LoadFileData(${namedSourcePath}));`), namedBytes);
+      await evaluator.eval(`DeleteFile(${namedSourcePath}); return true;`);
+    }
     for (const id of ids) {
       const { readToken } = await getOwned(id);
       const deleted = await api.objects.delete({ id, readToken });

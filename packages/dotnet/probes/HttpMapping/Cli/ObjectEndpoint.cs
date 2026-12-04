@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -13,8 +12,7 @@ namespace BorisType.CliTransport;
 
 internal static class ObjectEndpoint
 {
-    private const string Library = "x-local://components/bt_cli_transport_v1/spxml/objects.bs";
-    private const string Deployment = "x-local://wt/bt-startup-objects/";
+    private static readonly string Library = TransportRelease.LibraryRoot + "objects.bs";
     private const int XmlLimit = 256 * 1024;
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private static readonly SemaphoreSlim Writes = new(1, 1);
@@ -22,13 +20,14 @@ internal static class ObjectEndpoint
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     private sealed record ApplyCall(
         [property: JsonRequired] string ObjectType, [property: JsonRequired] string Id,
-        [property: JsonRequired] bool DryRun, string? Sha256 = null, string? Xml = null);
+        [property: JsonRequired] bool DryRun, [property: JsonRequired] string Xml);
 
     internal static async Task Handle(HttpContext http)
     {
         var request = http.Request;
         var response = http.Response;
         response.Headers["X-BorisType-Objects"] = "1";
+        response.Headers["X-BorisType-Dispatch"] = "not-attempted";
         response.Headers.CacheControl = "no-store";
         if (!HttpMethods.IsPost(request.Method))
         { response.Headers.Allow = "POST"; response.StatusCode = 405; return; }
@@ -43,11 +42,8 @@ internal static class ObjectEndpoint
         if (call?.ObjectType is null || call.Id is null ||
             !Regex.IsMatch(call.ObjectType, @"\A[a-zA-Z_][a-zA-Z0-9_]{0,127}\z") ||
             !Regex.IsMatch(call.Id, @"\A[1-9][0-9]{0,19}\z") ||
-            !ulong.TryParse(call.Id, NumberStyles.None, CultureInfo.InvariantCulture, out _))
-        { response.StatusCode = 400; return; }
-
-        if (call.DryRun ? call.Sha256 != null || string.IsNullOrEmpty(call.Xml) || Utf8.GetByteCount(call.Xml) > XmlLimit
-                        : call.Xml != null || call.Sha256 is null || !Regex.IsMatch(call.Sha256, @"\A[0-9a-f]{64}\z"))
+            !ulong.TryParse(call.Id, NumberStyles.None, CultureInfo.InvariantCulture, out _) ||
+            string.IsNullOrEmpty(call.Xml) || Utf8.GetByteCount(call.Xml) > XmlLimit)
         { response.StatusCode = 400; return; }
 
         string? receipt = null;
@@ -56,14 +52,9 @@ internal static class ObjectEndpoint
         {
             int status = AdminAccess.Check(request, (scope, actor) =>
             {
-                string xml;
-                try { xml = call.DryRun ? call.Xml! : ReadDeclaration(scope, call); }
-                catch (FileNotFoundException) { response.StatusCode = 404; return; }
-                catch (DirectoryNotFoundException) { response.StatusCode = 404; return; }
-                catch (InvalidDataException) { response.StatusCode = 409; return; }
-                catch (DecoderFallbackException) { response.StatusCode = 409; return; }
                 AdminAccess.BindAuthor(scope, actor);
-                receipt = Apply(scope, xml, call);
+                response.Headers.Remove("X-BorisType-Dispatch");
+                receipt = Apply(scope, call);
             });
             if (status != 204)
             {
@@ -72,7 +63,6 @@ internal static class ObjectEndpoint
                 return;
             }
         }
-        catch (UnauthorizedAccessException) { response.StatusCode = 403; return; }
         catch (Exception) { response.StatusCode = 503; return; }
         finally { Writes.Release(); }
         if (receipt is null) return;
@@ -80,22 +70,9 @@ internal static class ObjectEndpoint
         await response.WriteAsync(receipt, http.RequestAborted);
     }
 
-    private static string ReadDeclaration(DatexGlobal scope, ApplyCall call)
+    private static string Apply(DatexGlobal scope, ApplyCall call)
     {
-        var root = scope.Invoke(BmCallType.Method, "UrlToFilePath", [Deployment], typeof(string)) as string;
-        if (root is null || !Path.IsPathFullyQualified(root)) throw new InvalidOperationException();
-        var init = Utf8.GetString(TransferFiles.ReadBounded(Path.Combine(root, "init.xml"), 65536));
-        var release = Regex.Match(init, @"<!-- btc: startup objects ([0-9a-f]{64}) -->\s*\z");
-        if (!release.Success) throw new InvalidDataException();
-        var bytes = TransferFiles.ReadBounded(Path.Combine(root, release.Groups[1].Value, "objects", TransferFiles.Segment(call.ObjectType), call.Id + ".xml"), XmlLimit);
-        if (!SHA256.HashData(bytes).AsSpan().SequenceEqual(Convert.FromHexString(call.Sha256!)))
-            throw new InvalidDataException();
-        return Utf8.GetString(bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble) ? bytes.AsSpan(3) : bytes);
-    }
-
-    private static string Apply(DatexGlobal scope, string xml, ApplyCall call)
-    {
-        var args = new object[] { Library, "BtCliPrepare", xml, call.ObjectType, call.Id, call.DryRun };
+        var args = new object[] { Library, "BtCliPrepare", call.Xml, call.ObjectType, call.Id, call.DryRun };
         if (scope.Invoke(BmCallType.Method, "CallCodeUrlFunction", args, typeof(IntPtr)) is not IntPtr state || state == IntPtr.Zero)
             throw new InvalidOperationException("Missing prepared object");
         try

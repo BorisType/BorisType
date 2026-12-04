@@ -15,7 +15,7 @@ internal static class Uploads
     private static readonly Timer Expiry = new(_ => Expire(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
     private static readonly StringComparer Paths = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
-    internal static string Begin(long owner, string destination, JsonElement options)
+    internal static string Begin(long owner, string destination, JsonElement options, Action<string> checkAccess)
     {
         string mode = options.GetProperty("kind").GetString() ?? "";
         if (mode is not ("file" or "directory" or "contents")) throw new InvalidDataException();
@@ -27,6 +27,7 @@ internal static class Uploads
             throw new IOException("Invalid upload destination");
         var target = mode != "contents" && directory ? Path.Combine(destination, name) : destination;
         if (mode == "file" && Path.EndsInDirectorySeparator(target)) throw new IOException("Expected a file");
+        checkAccess(target);
         TransferFiles.CheckAncestors(target);
         var manifest = options.GetProperty("files");
         if (manifest.ValueKind != JsonValueKind.Array || manifest.GetArrayLength() > 10000 ||
@@ -50,6 +51,7 @@ internal static class Uploads
         }
         foreach (var file in files)
         {
+            checkAccess(file.Path);
             TransferFiles.CheckAncestors(file.Path);
             if (System.IO.Directory.Exists(file.Path)) throw new IOException("Directory at file destination");
             for (var parent = Path.GetDirectoryName(file.Path); parent != null; parent = Path.GetDirectoryName(parent))

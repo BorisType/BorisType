@@ -10,13 +10,13 @@ internal static class FileEndpoint
 {
     private const int MaxRequestBytes = 9 * 1024 * 1024;
     private static readonly SemaphoreSlim Mutations = new(1, 1);
-    internal static readonly string RootUrl = Environment.GetEnvironmentVariable("BORISTYPE_CLI_FILES_ROOT") ?? "x-local://data_local/";
+    internal const string RootUrl = "x-local://";
     private static readonly Lazy<bool> FileApiReady = new(() =>
     {
         using var metadata = JsonDocument.Parse(LibraryInfo.GetMetadataJson());
         return metadata.RootElement.GetProperty("apiVersion").GetInt32() == 2;
     });
-    private sealed record FileCall(string Method, string Path, string? Destination, JsonElement Options, long Actor);
+    private sealed record FileCall(string Method, string Path, string? Destination, JsonElement Options, long Actor, string[] Reserved);
 
     internal static async Task Handle(HttpContext context)
     {
@@ -80,26 +80,20 @@ internal static class FileEndpoint
             throw new InvalidDataException();
         var method = body.GetProperty("method").GetString()!;
         var options = body.GetProperty("options");
-        if (!Uri.TryCreate(RootUrl, UriKind.Absolute, out var rootUrl) || rootUrl.Scheme != "x-local" ||
-            rootUrl.Host.Length == 0 || rootUrl.UserInfo.Length != 0 || rootUrl.Query.Length != 0 || rootUrl.Fragment.Length != 0)
-            throw new NotSupportedException("Invalid configured file root");
-        var root = Resolve(scope, RootUrl);
-        // Trusted component code and installed object declarations live outside the writable project.
-        foreach (var url in new[] { "x-local://components/bt_cli_transport_v1/", "x-local://wt/bt-startup-objects/", "x-local://trash/boristype_packages/" })
-        {
-            var trusted = Resolve(scope, url);
-            if (Contains(root, trusted) || Contains(trusted, root))
-                throw new NotSupportedException("File root overlaps a protected deployment directory");
-        }
+        var root = ApplicationRoot(scope);
+        var reserved = ReservedPaths(scope, root);
         bool transfer = method is "DownloadInfo" or "DownloadChunk" or "UploadBegin" or "UploadChunk" or "UploadFinish" or "UploadCancel";
         var path = ResolveDataPath(scope, root, body.GetProperty("path"), transfer);
         var destination = method == "MoveJson" ? ResolveDataPath(scope, root, options.GetProperty("destination")) : null;
-        return new FileCall(method, path, destination, options, actor);
+        CheckAccess(path, reserved, recursive: method == "FindJson");
+        if (destination != null) CheckAccess(destination, reserved);
+        if (method is "DownloadInfo" or "DownloadChunk") CheckAccess(TransferFiles.DownloadPath(path, options), reserved);
+        return new FileCall(method, path, destination, options, actor, reserved);
     }
 
     private static string Execute(FileCall call, CancellationToken cancellation)
     {
-        var (method, path, destination, options, actor) = call;
+        var (method, path, destination, options, actor, reserved) = call;
         var json = options.GetRawText();
         return method switch
         {
@@ -114,13 +108,30 @@ internal static class FileEndpoint
             "FindJson" => Search.FindJsonWithCancellation(path, json, cancellation),
             "DownloadInfo" => TransferFiles.Info(path, options),
             "DownloadChunk" => TransferFiles.Read(path, options),
-            "UploadBegin" => Uploads.Begin(actor, path, options),
+            "UploadBegin" => Uploads.Begin(actor, path, options, resolved => CheckAccess(resolved, reserved)),
             "UploadChunk" => Uploads.Append(actor, path, options),
             "UploadFinish" => Uploads.Finish(actor, path, options),
             "UploadCancel" => Uploads.Cancel(actor, path, options),
             _ => throw new InvalidDataException()
         };
     }
+
+    internal static string[] ReservedPaths(DatexGlobal scope, string root) => [
+        Resolve(scope, "x-local://components/bt_cli_transport_v1/"),
+        Resolve(scope, "x-local://trash/boristype_packages/"),
+        Path.Combine(root, "dotnetcore", "shared", ".boristype-runtime"),
+        Path.Combine(root, ".boristype-cli-installer")
+    ];
+
+    internal static void CheckAccess(string path, string[] reserved, bool recursive = false)
+    {
+        if (reserved.Any(directory => Contains(directory, path) || recursive && Contains(path, directory)))
+            throw new UnauthorizedAccessException("Path includes transport or package state");
+    }
+
+    internal static string ApplicationRoot(DatexGlobal scope) =>
+        scope.Invoke(BmCallType.Method, "CallCodeUrlFunction", [TransportRelease.LibraryRoot + "access.bs", "application_root"], typeof(string)) is string path && Path.IsPathFullyQualified(path)
+            ? Path.GetFullPath(path) : throw new InvalidDataException("HCM did not return an absolute application directory");
 
     internal static bool Contains(string parent, string path)
     {
@@ -138,7 +149,8 @@ internal static class FileEndpoint
         var url = input.GetString()!;
         if (url.Length > 4096 || url.IndexOfAny(['\0', '?', '#']) >= 0) throw new InvalidDataException();
         string full;
-        if (url.StartsWith("x-local://", StringComparison.Ordinal) ||
+        if (url == RootUrl) full = root;
+        else if (url.StartsWith("x-local://", StringComparison.Ordinal) ||
             transfer && (url.StartsWith("file://", StringComparison.Ordinal) || url.StartsWith("x-app://", StringComparison.Ordinal)))
             full = Resolve(scope, url);
         else if (transfer && Path.IsPathFullyQualified(url)) full = Path.GetFullPath(url);

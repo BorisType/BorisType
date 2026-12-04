@@ -14,6 +14,7 @@
     <Project Path="tools/AssemblyIdentity/AssemblyIdentity.csproj" />
   </Folder>
   <Folder Name="/tests/fixtures/">
+    <Project Path="tests/BorisType.RuntimeBootstrap.Tests/Fixtures/CliV1/CliV1.csproj" />
     <Project Path="tests/BorisType.RuntimeBootstrap.Tests/Fixtures/V1/V1.csproj" />
     <Project Path="tests/BorisType.RuntimeBootstrap.Tests/Fixtures/V2/V2.csproj" />
     <Project Path="tests/BorisType.RuntimeBootstrap.Tests/Fixtures/V1Alt/V1Alt.csproj" />

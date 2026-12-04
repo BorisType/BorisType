@@ -1,3 +1,4 @@
+import { getBundledKestrelIdentity } from "../../ws-client/build/hcm/runtime/kestrel.js";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
@@ -9,8 +10,13 @@ const path = "x-local://data_local/test.txt";
 const sha256 = "3".repeat(64);
 
 async function fixture(t, handle) {
+  const identity = await getBundledKestrelIdentity();
   const calls = [];
   const server = createServer(async (req, res) => {
+    if (req.url === "/api/boristype/v1/status") {
+      res.setHeader("X-BorisType-Transport", "1");
+      return res.end(JSON.stringify({ filesRoot: "x-local://", ...identity }));
+    }
     const chunks = [];
     for await (const part of req) chunks.push(part);
     const input = JSON.parse(Buffer.concat(chunks));

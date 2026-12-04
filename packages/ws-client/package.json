@@ -11,7 +11,7 @@
     "README.md"
   ],
   "scripts": {
-    "build": "node tools/prepare-runtime.mjs && tsc",
+    "build": "node tools/prepare-kestrel.mjs && node tools/prepare-runtime.mjs && tsc",
     "build:runtime": "node tools/prepare-runtime.mjs",
     "test": "node --test test/*.test.mjs",
     "prepublishOnly": "pnpm build",

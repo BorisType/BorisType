@@ -11,7 +11,7 @@ namespace BorisType.CliTransport;
 
 internal static class PackagesEndpoint
 {
-    private const string Library = "x-local://components/bt_cli_transport_v1/spxml/package-operation.bs";
+    private static readonly string Library = TransportRelease.LibraryRoot + "package-operation.bs";
     private const string RootUrl = "x-local://trash/boristype_packages/";
     private const int ChunkBytes = 262144;
     private static readonly string[] Selections = ["includeFiles", "includeCustomTemplates", "includeAccessRoles", "includeDeletions", "includeLists"];
@@ -28,8 +28,9 @@ internal static class PackagesEndpoint
             operation = Get(data, "operation");
             var id = Uuid(data, "operationId");
             var root = FileEndpoint.Resolve(scope, RootUrl);
-            var files = FileEndpoint.Resolve(scope, FileEndpoint.RootUrl);
-            if (FileEndpoint.Contains(files, root) || FileEndpoint.Contains(root, files)) throw new UnauthorizedAccessException();
+            var application = FileEndpoint.ApplicationRoot(scope);
+            if (!FileEndpoint.Contains(application, root) || Path.GetRelativePath(application, root) == ".")
+                throw new UnauthorizedAccessException();
             CheckFiles(root, id);
             string? archiveName = null;
             switch (operation)
@@ -47,7 +48,7 @@ internal static class PackagesEndpoint
                     {
                         Code(data, "schemaId"); Hash(data, "revision");
                         if (Get(data, "expected").Length > 33554432 || data.ContainsKey("objectIds") || data.ContainsKey("customTemplates")) throw new InvalidDataException("Invalid saved schema selection");
-                        CheckExportFiles(scope, data, files);
+                        CheckExportFiles(scope, data, application);
                     }
                     else
                     {
@@ -120,7 +121,7 @@ internal static class PackagesEndpoint
         finally { if (temporary is not null) File.Delete(temporary); }
     }
 
-    private static void CheckExportFiles(DatexGlobal scope, JsonObject data, string writable)
+    private static void CheckExportFiles(DatexGlobal scope, JsonObject data, string application)
     {
         // Native create_list_package copies these saved source URLs and embeds the file codes into temporary names.
         var query = JsonSerializer.Serialize(new { operation = "get", operationId = Get(data, "operationId"), schemaId = Get(data, "schemaId"), offset = 0, limit = 1 });
@@ -128,6 +129,7 @@ internal static class PackagesEndpoint
         if (!lookup.RootElement.GetProperty("ok").GetBoolean()) throw new InvalidDataException("Saved package schema unavailable");
         var body = lookup.RootElement.GetProperty("body");
         if (body.GetProperty("snapshot").GetString() != Get(data, "expected")) throw new InvalidDataException("Saved package schema changed");
+        var reserved = FileEndpoint.ReservedPaths(scope, application);
         foreach (var file in body.GetProperty("result").GetProperty("settings").GetProperty("files").EnumerateArray())
         {
             var url = file.GetProperty("url").GetString();
@@ -137,8 +139,11 @@ internal static class PackagesEndpoint
                 url[10..].Split('/').Any(s => s is "" or "." or ".." || s.EndsWith('.')))
                 throw new InvalidDataException("Saved file has an unsupported source URL or file code");
             var path = FileEndpoint.Resolve(scope, url);
-            if (Path.GetRelativePath(writable, path) == "." || !FileEndpoint.Contains(writable, path)) throw new InvalidDataException("Saved package file lies outside the configured file root");
-            foreach (var segment in Path.GetRelativePath(writable, path).Split(Path.DirectorySeparatorChar)) TransferFiles.Segment(segment);
+            var relative = Path.GetRelativePath(application, path);
+            if (relative == "." || !FileEndpoint.Contains(application, path))
+                throw new InvalidDataException("Saved package file lies outside permitted application sources");
+            FileEndpoint.CheckAccess(path, reserved);
+            foreach (var segment in relative.Split(Path.DirectorySeparatorChar)) TransferFiles.Segment(segment);
             TransferFiles.CheckAncestors(path);
             if (!File.Exists(path)) throw new InvalidDataException("Saved package file is unavailable");
         }
