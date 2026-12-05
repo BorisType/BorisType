@@ -147,6 +147,29 @@ try {
   assert.match((await getOwned(ids[1])).xml, /<name>after-export<\/name>/);
   const { result: receipt } = await run("status", operationId);
   assert.deepEqual(receipt, applied);
+  // Import the other object from the same ZIP through SOAP, keeping the first object's latest edit.
+  const first = await getOwned(ids[0]);
+  await api.objects.patch({ id: ids[0], readToken: first.readToken, xml: "<cost_center><name>keep-first</name></cost_center>" });
+  await writeFile(join(cwd, "selected.json"), JSON.stringify([ids[1]]));
+  const { result: soapImport } = await run(
+    "import",
+    zip,
+    "--ids",
+    "selected.json",
+    "--allow-reimport",
+    "--transport",
+    "soap",
+    "--host",
+    host,
+    "--port",
+    String(port),
+    ...(overHttps ? ["--https"] : []),
+  );
+  assert.equal(soapImport.status, "completed");
+  assert.match((await getOwned(ids[0])).xml, /<name>keep-first<\/name>/);
+  assert.match((await getOwned(ids[1])).xml, /<name>archived-1<\/name>/);
+  assert.deepEqual((await run("status", soapImport.operationId)).result, soapImport);
+
   const assetRoot = "x-local://custom/" + marker;
   const asset = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMBAAZWfqsAAAAASUVORK5CYII=", "base64");
   const descriptor = `<download_packages><download_package><id>${marker}</id><type>custom_file</type><url>media.zip</url><base_url>${assetRoot}/</base_url></download_package></download_packages>`;
@@ -182,7 +205,7 @@ try {
       namedSchemaFileExport: true,
       supplementaryReadmeIgnored: true,
       commands: ["export", "inspect", "import", "status"],
-      transport: "kestrel",
+      importTransports: ["kestrel", "soap"],
       ids,
       sha256,
       operationId,
