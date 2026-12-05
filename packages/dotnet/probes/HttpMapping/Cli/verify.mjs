@@ -12,7 +12,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
-import { WshcmApi, WshcmClient } from "../../../../ws-client/build/index.js";
+import { WshcmApi, WshcmClient, WshcmSoapFault } from "../../../../ws-client/build/index.js";
 
 const { WSHCM_HOST: host, WSHCM_USERNAME: username, WSHCM_PASSWORD: password } = process.env;
 assert.ok(host && username && password, "Set WSHCM_HOST, WSHCM_USERNAME and WSHCM_PASSWORD");
@@ -66,6 +66,14 @@ const proxy = createServer((req, res) => {
 async function verifyDispatchRights() {
   const control = new WshcmClient(base);
   await control.initialize();
+  const missingMethod = "bt_missing_" + randomUUID().replaceAll("-", "");
+  for (const client of [control, new WshcmClient({ ...base, transport: "kestrel" })]) {
+    await assert.rejects(client.callMethod("tools", missingMethod), (error) => {
+      assert.ok(error instanceof WshcmSoapFault);
+      assert.equal(error.message, "ERR: (Server) Internal Server Error");
+      return true;
+    });
+  }
   const ev = control.createEvaluator();
   const tag = "btc" + randomUUID().replaceAll("-", "");
   const module = "x-local://data_local/" + tag + ".bs";

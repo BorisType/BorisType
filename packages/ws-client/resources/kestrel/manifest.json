@@ -1,6 +1,6 @@
 {
-  "version": "2.0.1",
-  "buildId": "7c5c7d24-750e-4c67-9aa5-387274e71917",
+  "version": "2.0.2",
+  "buildId": "60f177f3-960d-4a07-83d3-e79a6039c048",
   "files": [
     {
       "path": "package.json",
@@ -8,9 +8,9 @@
       "sha256": "35527e5a2a9ba2f63f0ae69c92c36b50479bdde183a016e919d29adf46af2a0a"
     },
     {
-      "path": "release/BorisType.CliTransport.V2.0.1.dll",
-      "bytes": 200704,
-      "sha256": "d9d2e161891ddd89e0df7411ca4a917549f69e4c16c96a4f0bd1b3e1544406f5"
+      "path": "release/BorisType.CliTransport.V2.0.2.dll",
+      "bytes": 206336,
+      "sha256": "054e2bdc518bba31598d208d8201c1a962ad2f6a2a921085ab0b41d7e8f4031f"
     },
     {
       "path": "release/spxml/access.bs",
@@ -39,8 +39,8 @@
     },
     {
       "path": "release/spxml/package-operation.bs",
-      "bytes": 24542,
-      "sha256": "26c164294f2999a97c4ee016a2c09a4320bf1b784e780e180e4a1b306448b7bc"
+      "bytes": 24927,
+      "sha256": "51d59f18854800a81f44494a45f403e5a4e4737825bc212efff92451bd86293c"
     },
     {
       "path": "release/spxml/read-form.bs",
@@ -54,8 +54,8 @@
     },
     {
       "path": "release/spxml/xquery.bs",
-      "bytes": 5320,
-      "sha256": "51a9a862abced550b656191136cbc506e55023047a385bf0a56ec9aaac763d93"
+      "bytes": 5572,
+      "sha256": "0459f678d94aa7aa8fa3f5d792d4d2300df0a37b299a6c9a74bd824a8ea54f07"
     },
     {
       "path": "spxml/component.js",

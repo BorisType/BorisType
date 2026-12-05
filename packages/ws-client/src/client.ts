@@ -4,7 +4,7 @@ import * as https from "https";
 import * as http from "http";
 import type { WshcmClientOptions, WshcmRequestOptions } from "./types.js";
 import { UnauthorizedError, WshcmDispatchError, WshcmRequestError, WshcmSoapFault } from "./exceptions.js";
-import { renderRequest, parseResponse, encodeArguments, parseResultValue } from "./soap-utils.js";
+import { renderRequest, parseResponse, encodeCall, parseResultValue } from "./soap-utils.js";
 import { Evaluator } from "./evaluator.js";
 import type { DirectFileCall, DirectObjectRead, DirectPlatformCall } from "./hcm/types.js";
 
@@ -151,7 +151,7 @@ export class WshcmClient {
    */
   async callMethod<T = any>(lib: string, method: string, methodArgs: any[] = [], options: WshcmRequestOptions = {}): Promise<T> {
     if (this.transport === "kestrel") {
-      const body = JSON.stringify({ lib, method, args: encodeArguments(methodArgs) });
+      const body = JSON.stringify(encodeCall(lib, method, methodArgs));
       const { status, data, headers } = await this.makeRequest(
         "/api/spxml/CallMethod",
         "POST",
@@ -188,7 +188,8 @@ export class WshcmClient {
     const response = await this.makeRequest("/api/spxml/CallMethod", "POST", options, headers, body);
     if (response.status < 200 || response.status >= 300) {
       try {
-        parseResponse(response.data);
+        const media = response.headers["content-type"]?.split(";", 1)[0].trim().toLowerCase();
+        parseResponse(response.data, response.status === 500 && media === "application/soap+xml");
       } catch (error) {
         if (error instanceof WshcmSoapFault) throw error;
       }

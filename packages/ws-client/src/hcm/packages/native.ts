@@ -6,18 +6,6 @@ import type { WshcmEvaluator } from "../types.js";
 import { WshcmPackageError } from "./contracts.js";
 const template = readFileSync(new URL("../../../resources/package-operation.bs", import.meta.url), "utf8");
 const soapEntry = "\nreturn EncodeJson(EncodeJson(BtPackageOperation(ParseJson('${request}'))));";
-const directOperations = new Set([
-  "get",
-  "export",
-  "finish_export",
-  "upload",
-  "read_chunk",
-  "write_chunk",
-  "seal_upload",
-  "preview",
-  "import",
-  "status",
-]);
 const max = 40 * 1024 * 1024;
 const envelope = z.discriminatedUnion("ok", [
   z.strictObject({ ok: z.literal(true), body: z.unknown() }),
@@ -35,8 +23,8 @@ export async function packageNative<T>(evaluator: WshcmEvaluator, request: Recor
   const json = JSON.stringify(request);
   if (Buffer.byteLength(json) > max)
     throw new WshcmPackageError({ code: "InputLimit", message: "Native request exceeds bound", phase: "input", status: "not_attempted" });
+  const direct = evaluator.directPlatformCall;
   try {
-    const direct = directOperations.has(String(request.operation)) ? evaluator.directPlatformCall : undefined;
     const wire = direct ? await direct("packages", request) : await evaluator.eval(buildScript(template + soapEntry, { request: json }));
     if (typeof wire !== "string" || Buffer.byteLength(wire) > max * 6 + 2) throw new Error("Invalid native carrier");
     const text: unknown = direct ? wire : JSON.parse(wire);
@@ -46,12 +34,14 @@ export async function packageNative<T>(evaluator: WshcmEvaluator, request: Recor
     return schema.parse(result.body);
   } catch (error) {
     if (error instanceof WshcmPackageError) throw error;
+    // Direct calls report whether this step was dispatched. A status lookup concerns an earlier operation.
+    const tracksDispatch = direct ? request.operation !== "status" : request.operation === "import";
     throw new WshcmPackageError(
       {
         code: "TransportError",
         message: String(error).slice(0, 2000),
         phase: "transport",
-        status: request.operation === "import" && error instanceof WshcmDispatchError && !error.dispatched ? "not_attempted" : "unknown",
+        status: tracksDispatch && error instanceof WshcmDispatchError && !error.dispatched ? "not_attempted" : "unknown",
         ...(operationId ? { operationId } : {}),
       },
       { cause: error },

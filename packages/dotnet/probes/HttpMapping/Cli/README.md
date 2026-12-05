@@ -30,6 +30,7 @@ node packages/dotnet/probes/HttpMapping/Cli/verify.mjs
 node packages/dotnet/probes/HttpMapping/Cli/verify-objects.mjs
 node packages/dotnet/probes/HttpMapping/Cli/verify-query-commands.mjs
 node packages/dotnet/probes/HttpMapping/Cli/verify-package-commands.mjs
+node packages/dotnet/probes/HttpMapping/Cli/verify-package-schemas.mjs
 WSHCM_TRANSPORT=kestrel pnpm --filter @boristype/ws-client test:e2e:values
 ```
 

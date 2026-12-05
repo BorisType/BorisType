@@ -41,6 +41,39 @@ test("package schemas preserve exact IDs, defaults, XOR and revision requirement
 });
 
 import { packagePlatform as platform, packageExportPlatform as exportingPlatform } from "./helpers/package-platform.mjs";
+test("Kestrel manages package schemas and receipts through the packages route", async () => {
+  const library = await readFile(new URL("../resources/package-operation.bs", import.meta.url), "utf8");
+  const p = platform({ LdsCurUserID: 42n });
+  const service = new sdk.WshcmPackages({
+    eval: () => assert.fail("Unexpected evaluator fallback"),
+    directPlatformCall: (route, input) => {
+      assert.equal(route, "packages");
+      return p.evaluator.eval(library + "\nreturn BtDirectPackage(" + JSON.stringify(JSON.stringify(input)) + ", '', false);");
+    },
+  });
+  const {
+    items: [neighbor],
+  } = await service.listSchemas();
+  const created = await service.saveSchema({ name: "own" });
+  assert.equal((await service.getOperation({ operationId: created.operation.operationId })).accountId, "42");
+  const schemaId = created.schemaId;
+  const id = "18446744073709551615";
+  const added = await service.addObjects({ schemaId, revision: created.revision, objectIds: [id] });
+  const { objects } = await service.getSchema({ schemaId });
+  assert.deepEqual(
+    objects.map((object) => object.id),
+    [id],
+  );
+  await assert.rejects(service.deleteSchema({ schemaId, revision: neighbor.revision }), /Conflict/);
+  const removed = await service.removeObjects({ schemaId, revision: added.revision, objectIds: [id] });
+  const renamed = await service.saveSchema({ schemaId, revision: removed.revision, name: "renamed" });
+  await service.deleteSchema({ schemaId, revision: renamed.revision });
+  assert.deepEqual(
+    (await service.listSchemas()).items.map((item) => item.schemaId),
+    [neighbor.schemaId],
+  );
+});
+
 test("native resource retains neighbors, exact IDs and rejects stale common revision", async () => {
   assert.ok(sdk.WshcmPackages);
   const p = platform();
@@ -59,6 +92,41 @@ test("native resource retains neighbors, exact IDs and rejects stale common revi
     /Conflict/,
   );
   assert.equal(p.saves, 2);
+});
+
+test("an unchecked named export records a failed receipt even if the schema snapshot is current again", async () => {
+  const library = await readFile(new URL("../resources/package-operation.bs", import.meta.url), "utf8");
+  let exports = 0;
+  const p = platform({
+    LdsCurUserID: 42n,
+    tools: {
+      create_list_package: () => {
+        exports++;
+        throw Error("Unexpected export");
+      },
+    },
+  });
+  async function call(request) {
+    const result = await p.evaluator.eval(
+      library + "\nreturn BtDirectPackage(" + JSON.stringify(JSON.stringify(request)) + ", '', false);",
+    );
+    return JSON.parse(result);
+  }
+  const schemaId = "baseline";
+  const {
+    body: { snapshot },
+  } = await call({ operation: "get", operationId: randomUUID(), schemaId, offset: 0, limit: 1 });
+  const operationId = randomUUID();
+  const error = await call({ operation: "export", operationId, schemaId, expected: snapshot });
+  assert.equal(exports, 0);
+  assert.equal(error.code, "Conflict");
+  assert.equal(error.status, "not_attempted");
+  const { body: receipt } = await call({ operation: "status", operationId });
+  assert.equal(receipt.accountId, "42");
+  assert.equal(receipt.operationId, operationId);
+  assert.equal(receipt.status, "failed");
+  assert.equal(receipt.phase, error.phase);
+  assert.equal(receipt.error, error.message);
 });
 test("lost native acknowledgement exposes durable receipt identity and never repeats mutation", async () => {
   assert.ok(sdk.WshcmPackages);
@@ -87,6 +155,24 @@ test("lost native acknowledgement exposes durable receipt identity and never rep
   const receipt = await service.getOperation({ operationId: failure.details.operationId });
   assert.equal(receipt.status, "completed");
   assert.equal(p.saves, 1);
+});
+
+test("direct package preflight distinguishes a new mutation from a historical receipt", async () => {
+  const operationId = randomUUID();
+  const service = new sdk.WshcmPackages({
+    directPlatformCall: () => {
+      throw new sdk.WshcmDispatchError("Transport unavailable", false);
+    },
+    eval: () => assert.fail("Unexpected evaluator fallback"),
+  });
+  await assert.rejects(
+    service.saveSchema({ name: "new", operationId }),
+    (error) => error.details.operationId === operationId && error.details.status === "not_attempted",
+  );
+  await assert.rejects(
+    service.getOperation({ operationId }),
+    (error) => error.details.operationId === operationId && error.details.status === "unknown",
+  );
 });
 import { mkdtemp, writeFile, readFile, rm, mkdir, chmod, readdir, link, symlink } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";

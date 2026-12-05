@@ -60,7 +60,11 @@ try {
   `);
   assert.match(id, /^[1-9][0-9]{0,19}$/);
   await writeFile(join(cwd, "agent.xq"), findAgent);
+  const integers = "sql:SELECT n AS a, n AS b, n AS c, n AS d, n AS e, n AS f FROM generate_series(1,500) n ORDER BY n";
+  const expectedRows = Array.from({ length: 500 }, (_, i) => Object.fromEntries([..."abcdef"].map((key) => [key, String(i + 1)])));
   for (const transport of ["soap", "kestrel"]) {
+    const all = await command(transport, ["xquery", "--max-rows", "500"], integers);
+    assert.deepEqual(all, { rows: expectedRows, returnedRows: 500, truncated: false, limitReason: null });
     const catalog = await command(transport, ["xquery", "--file", "agent.xq"]);
     assert.deepEqual(
       [catalog.rows.length, catalog.rows[0]?.id, catalog.returnedRows, catalog.truncated, catalog.limitReason],

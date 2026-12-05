@@ -94,7 +94,10 @@ type ValueElement = { "@_VALUE-TYPE": string; [key: string]: unknown };
 function buildArgumentValue(arg: unknown, ancestors: Set<object>): ValueElement {
   if (arg === null) return { "@_VALUE-TYPE": "null" };
   if (arg === undefined) return { "@_VALUE-TYPE": "undefined" };
-  if (typeof arg === "string") return { "@_VALUE-TYPE": "string", "#text": arg };
+  if (typeof arg === "string") {
+    validateXmlCharacters(arg);
+    return { "@_VALUE-TYPE": "string", "#text": arg };
+  }
   if (typeof arg === "boolean") return { "@_VALUE-TYPE": "bool", "#text": arg ? "1" : "0" };
   if (typeof arg === "bigint") {
     if (arg < INT64_MIN || arg > INT64_MAX) throw new WshcmException("SOAP integer is outside signed int64 range");
@@ -152,8 +155,10 @@ function buildArgumentValue(arg: unknown, ancestors: Set<object>): ValueElement 
 }
 
 /** Typed fields shared by both wire formats. */
-export function encodeArguments(args: unknown[]): ValueElement[] {
-  return Array.from(args, (arg) => buildArgumentValue(arg, new Set()));
+export function encodeCall(lib: string, method: string, methodArgs: unknown[]) {
+  validateXmlCharacters(lib);
+  validateXmlCharacters(method);
+  return { lib, method, args: Array.from(methodArgs, (arg) => buildArgumentValue(arg, new Set())) };
 }
 
 /**
@@ -163,8 +168,8 @@ export function encodeArguments(args: unknown[]): ValueElement[] {
  */
 export function renderRequest(lib: string, method: string, methodArgs: unknown[]): string {
   const argData: Record<string, ValueElement> = Object.create(null);
-  for (const [i, value] of encodeArguments(methodArgs).entries()) argData[`arg-${i}`] = value;
-  const request = soapBuilder.build({
+  for (const [i, value] of encodeCall(lib, method, methodArgs).args.entries()) argData[`arg-${i}`] = value;
+  return soapBuilder.build({
     "?xml": { "@_version": "1.0", "@_encoding": "utf-8" },
     "soap:Envelope": {
       "@_xmlns:soap": "http://schemas.xmlsoap.org/soap/envelope/",
@@ -172,8 +177,6 @@ export function renderRequest(lib: string, method: string, methodArgs: unknown[]
       "soap:Body": { CallMethod: { LibName: lib, MethodName: method, ArgData: argData } },
     },
   });
-  validateXmlCharacters(request);
-  return request;
 }
 
 /** Find SOAP protocol elements by local name, retaining record field prefixes. */
@@ -189,9 +192,13 @@ function findElement(obj: unknown, key: string): unknown {
   return undefined;
 }
 
-/** A SOAP fault must belong to the envelope body. HTTP error pages can also contain a field named Fault. */
-function responseFault(parsed: unknown): unknown {
-  const soapNamespaces = ["http://schemas.xmlsoap.org/soap/envelope/", "http://www.w3.org/2003/05/soap-envelope"];
+/** Trust the envelope namespace, or HCM's standalone Fault on a SOAP HTTP 500. */
+function responseFault(parsed: unknown, allowStandalone: boolean): unknown {
+  const soapNamespaces = [
+    "http://schemas.xmlsoap.org/soap/envelope/",
+    "http://www.w3.org/2003/05/soap-envelope",
+    "http://www.w3.org/2003/05/soap-envelope/", // Native HCM spelling
+  ];
   function child(local: string, scope: Record<string, unknown>[], expected?: string) {
     for (const [name, value] of Object.entries(scope[0])) {
       const colon = name.indexOf(":");
@@ -206,7 +213,12 @@ function responseFault(parsed: unknown): unknown {
     return undefined;
   }
   if (!parsed || typeof parsed !== "object") return undefined;
-  const envelope = child("Envelope", [parsed as Record<string, unknown>]);
+  const root = parsed as Record<string, unknown>;
+  if (allowStandalone && root.Fault && typeof root.Fault === "object") {
+    const fault = root.Fault as Record<string, unknown>;
+    if (Object.keys(fault).length === 2 && typeof fault.faultcode === "string" && typeof fault.faultstring === "string") return fault;
+  }
+  const envelope = child("Envelope", [root]);
   if (!envelope) return undefined;
   const body = child("Body", envelope.scope, envelope.namespace);
   return body && child("Fault", body.scope, envelope.namespace)?.scope[0];
@@ -272,7 +284,7 @@ export function parseResultValue(element: unknown): WshcmValue {
  * Decode a SOAP response into recursive values. Every integer becomes bigint;
  * native raw XML/date and malformed or untyped values throw WshcmException.
  */
-export function parseResponse(responseText: string): WshcmValue {
+export function parseResponse(responseText: string, allowStandaloneFault = false): WshcmValue {
   let parsed: unknown;
   try {
     validateXmlCharacters(responseText);
@@ -281,7 +293,7 @@ export function parseResponse(responseText: string): WshcmValue {
   } catch (error) {
     throw new WshcmException(`Malformed SOAP XML: ${error instanceof Error ? error.message : String(error)}`);
   }
-  const soapFault = responseFault(parsed);
+  const soapFault = responseFault(parsed, allowStandaloneFault);
   const fault = soapFault ?? findElement(parsed, "Fault");
   if (fault && typeof fault === "object") {
     const Fault = soapFault ? WshcmSoapFault : WshcmException;

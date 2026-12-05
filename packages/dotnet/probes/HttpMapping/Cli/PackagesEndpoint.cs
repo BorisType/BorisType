@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -6,6 +5,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Datex.Core;
 using Datex.Global;
+using static BorisType.CliTransport.PackageArguments;
 
 namespace BorisType.CliTransport;
 
@@ -33,22 +33,20 @@ internal static class PackagesEndpoint
                 throw new UnauthorizedAccessException();
             CheckFiles(root, id);
             string? archiveName = null;
+            var exportFilesChecked = false;
             switch (operation)
             {
-                case "get":
-                    Fields(data, "schemaId", "offset", "limit");
-                    Code(data, "schemaId");
-                    Integer(data, "offset", 0, 10000000);
-                    Integer(data, "limit", 1, 1000);
+                case "list": case "get": case "save": case "delete": case "add": case "remove":
+                    ValidateSchema(operation, data);
                     break;
                 case "export":
-                    Fields(data, "schemaId", "revision", "expected", "objectIds", "customTemplates", "includeCategories", "includeRelatedObjects", "includeFiles", "includeAssessmentItems");
-                    foreach (var flag in new[] { "includeCategories", "includeRelatedObjects", "includeFiles", "includeAssessmentItems" }) Bool(data, flag);
+                    Fields(data, ["schemaId", "revision", "expected", "objectIds", "customTemplates", ..InclusionFlags]);
+                    foreach (var flag in InclusionFlags) Bool(data, flag);
                     if (data.ContainsKey("schemaId"))
                     {
-                        Code(data, "schemaId"); Hash(data, "revision");
-                        if (Get(data, "expected").Length > 33554432 || data.ContainsKey("objectIds") || data.ContainsKey("customTemplates")) throw new InvalidDataException("Invalid saved schema selection");
-                        CheckExportFiles(scope, data, application);
+                        RequireSnapshot(data);
+                        if (data.ContainsKey("objectIds") || data.ContainsKey("customTemplates")) throw new InvalidDataException("Invalid saved schema selection");
+                        exportFilesChecked = CheckExportFiles(scope, data, application);
                     }
                     else
                     {
@@ -108,7 +106,7 @@ internal static class PackagesEndpoint
                 default: throw new InvalidDataException("Unknown package operation");
             }
             dispatched = true;
-            return Invoke(scope, data.ToJsonString(), archiveName ?? "");
+            return Invoke(scope, data.ToJsonString(), archiveName ?? "", exportFilesChecked);
         }
         catch (Exception e) when (e is InvalidDataException or FormatException or JsonException or InvalidOperationException or ArgumentException or System.Xml.XmlException or UnauthorizedAccessException or IOException)
         {
@@ -121,14 +119,14 @@ internal static class PackagesEndpoint
         finally { if (temporary is not null) File.Delete(temporary); }
     }
 
-    private static void CheckExportFiles(DatexGlobal scope, JsonObject data, string application)
+    private static bool CheckExportFiles(DatexGlobal scope, JsonObject data, string application)
     {
         // Native create_list_package copies these saved source URLs and embeds the file codes into temporary names.
         var query = JsonSerializer.Serialize(new { operation = "get", operationId = Get(data, "operationId"), schemaId = Get(data, "schemaId"), offset = 0, limit = 1 });
         using var lookup = JsonDocument.Parse(Invoke(scope, query, ""));
-        if (!lookup.RootElement.GetProperty("ok").GetBoolean()) throw new InvalidDataException("Saved package schema unavailable");
+        if (!lookup.RootElement.GetProperty("ok").GetBoolean()) return false;
         var body = lookup.RootElement.GetProperty("body");
-        if (body.GetProperty("snapshot").GetString() != Get(data, "expected")) throw new InvalidDataException("Saved package schema changed");
+        if (body.GetProperty("snapshot").GetString() != Get(data, "expected")) return false;
         var reserved = FileEndpoint.ReservedPaths(scope, application);
         foreach (var file in body.GetProperty("result").GetProperty("settings").GetProperty("files").EnumerateArray())
         {
@@ -147,11 +145,12 @@ internal static class PackagesEndpoint
             TransferFiles.CheckAncestors(path);
             if (!File.Exists(path)) throw new InvalidDataException("Saved package file is unavailable");
         }
+        return true;
     }
 
-    private static string Invoke(DatexGlobal scope, string request, string archiveName)
+    private static string Invoke(DatexGlobal scope, string request, string archiveName, bool exportFilesChecked = false)
     {
-        var result = scope.Invoke(BmCallType.Method, "CallCodeUrlFunction", [Library, "BtDirectPackage", request, archiveName], typeof(string)) as string;
+        var result = scope.Invoke(BmCallType.Method, "CallCodeUrlFunction", [Library, "BtDirectPackage", request, archiveName, exportFilesChecked], typeof(string)) as string;
         return result != null && Encoding.UTF8.GetByteCount(result) <= 40 * 1024 * 1024 ? result : throw new InvalidDataException("Invalid native package response");
     }
 
@@ -174,30 +173,5 @@ internal static class PackagesEndpoint
         TransferFiles.CheckAncestors(Path.Combine(root, "identity.txt"));
         foreach (var file in new[] { "archive.zip", "receipt.json", "binding.json", "owned-paths.json", "view.xml", "source.json", "download-urls.json" })
             TransferFiles.CheckAncestors(Path.Combine(root, id, file));
-    }
-
-    private static string Get(JsonObject data, string key) => (string?)data[key] ?? throw new InvalidDataException("Missing package field " + key);
-    private static void Fields(JsonObject data, params string[] allowed)
-    {
-        if (data.Any(pair => pair.Key is not ("operation" or "operationId") && !allowed.Contains(pair.Key))) throw new InvalidDataException("Unexpected package argument");
-    }
-    private static bool Bool(JsonObject data, string key) => (bool?)data[key] ?? throw new InvalidDataException("Missing package flag " + key);
-    private static int Integer(JsonObject data, string key, int min, int max) =>
-        (int?)data[key] is int n && n >= min && n <= max ? n : throw new InvalidDataException("Invalid package integer " + key);
-    private static string Uuid(JsonObject data, string key) =>
-        Guid.TryParseExact(Get(data, key), "D", out var id) && id.ToString("D") == Get(data, key) ? id.ToString("D") : throw new InvalidDataException("Invalid package UUID");
-    private static string Hash(JsonObject data, string key) =>
-        Get(data, key) is string hash && Regex.IsMatch(hash, @"\A[a-f0-9]{64}\z") ? hash : throw new InvalidDataException("Invalid package hash");
-    private static void Code(JsonObject data, string key)
-    {
-        if (!Regex.IsMatch(Get(data, key), @"\A[A-Za-z0-9_-]{1,128}\z")) throw new InvalidDataException("Invalid schema code");
-    }
-    private static bool CanonicalId(string id) => ulong.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n != 0 && id == n.ToString(CultureInfo.InvariantCulture);
-    private static int Strings(JsonObject data, string key, int limit, Func<string,bool> valid)
-    {
-        if (!data.ContainsKey(key)) return 0;
-        var array = data[key] as JsonArray ?? throw new InvalidDataException("Expected a package selection array");
-        if (array.Count > limit || array.Any(o => (string?)o is not string value || !valid(value))) throw new InvalidDataException("Invalid package selection");
-        return array.Count;
     }
 }

@@ -9,6 +9,7 @@
     <PackageReference Include="xunit.v3.mtp-off" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
     <Compile Include="../../probes/HttpMapping/Cli/PackageArchive.cs" Link="Cli/PackageArchive.cs" />
+    <Compile Include="../../probes/HttpMapping/Cli/PackageArguments.cs" Link="Cli/PackageArguments.cs" />
     <ProjectReference Include="../../src/BorisType.FileSystem/BorisType.FileSystem.csproj" />
   </ItemGroup>
 </Project>

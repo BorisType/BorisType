@@ -74,10 +74,15 @@ internal static class Wire
         if (start < text.Length) writer.WriteString(text[start..]);
     }
 
-    internal static object FromNative(Stream stream)
+    internal static object FromNative(Stream stream, bool allowStandaloneFault)
     {
         using var reader = XmlReader.Create(stream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
         var root = XDocument.Load(reader, LoadOptions.PreserveWhitespace).Root;
+        // HCM also returns an unqualified Fault as the entire body of a SOAP HTTP 500.
+        if (allowStandaloneFault && root?.Name == "Fault" && !root.HasAttributes && root.Elements().Count() == 2 &&
+            root.Element("faultcode") is { HasAttributes: false, HasElements: false } code &&
+            root.Element("faultstring") is { HasAttributes: false, HasElements: false } reason)
+            return new { fault = $"ERR: ({code.Value}) {reason.Value}" };
         if (root?.Name.LocalName != "Envelope") throw new InvalidDataException("Missing native envelope");
         var ns = root.Name.Namespace;
         if (ns != Soap && ns.NamespaceName.TrimEnd('/') != "http://www.w3.org/2003/05/soap-envelope")

@@ -18,7 +18,7 @@ test("direct query entry point receives the original text and returns a typed JS
   const library = join(out, "xquery.bs");
   await run(process.execPath, [join(probe, "assemble-query.mjs"), library]);
   const source = await readFile(library, "utf8");
-  const result = runInNewContext(source + "\nBtQueryJson(input, 1)", {
+  const context = {
     input: query,
     XQuery: (value) => {
       assert.equal(value, query);
@@ -27,10 +27,35 @@ test("direct query entry point receives the original text and returns a typed JS
     ArrayRange: (items, offset, count) => items.slice(offset, offset + count),
     ArraySelectAll: (items) => items,
     ArrayCount: (items) => items.length,
-    DataType: (value) => (typeof value === "bigint" ? "integer" : typeof value),
+    DataType: (value) => {
+      if (typeof value === "bigint") return "integer";
+      if (typeof value === "number") return "real";
+      return value === null ? "null" : typeof value;
+    },
+    ObjectType: (value) => (Array.isArray(value) ? "JsArray" : "JsObject"),
+    GetObjectProperty: (value, key) => value[key],
     StrSignedInt: String,
+    StrLowerCase: (value) => value.toLowerCase(),
     StrCharCount: (text) => [...text].length,
-    EncodeJson: JSON.stringify,
-  });
+    EncodeJson: (value) => JSON.stringify(value, (_, item) => (typeof item === "bigint" ? JSON.rawJSON(String(item)) : item)),
+  };
+  const result = runInNewContext(source + "\nBtQueryJson(input, 1)", context);
   assert.deepEqual(JSON.parse(result), { rows: [{ integer: "9007199254740993" }], returnedRows: 1, truncated: true, limitReason: "rows" });
+
+  // This row fits the shared output budget before JSON adds an integer tag for every value.
+  const values = Array(5000).fill(1n);
+  context.XQuery = () => [{ values }];
+  const raw = runInNewContext(source + "\nBtQueryRows(input, 1)", context);
+  assert.equal(raw.returnedRows, 1);
+  assert.equal(raw.truncated, false);
+  const page = JSON.parse(runInNewContext(source + "\nBtQueryJson(input, 1)", context));
+  assert.equal(page.truncated, raw.truncated);
+  assert.equal(page.returnedRows, raw.returnedRows);
+  assert.deepEqual(page.rows[0].entries[0], ['"values"', values.map(() => ({ integer: "1" }))]);
+
+  context.XQuery = () => [[null, undefined, 1.5, NaN, Infinity, -Infinity]];
+  const special = JSON.parse(runInNewContext(source + "\nBtQueryJson(input, 1)", context));
+  assert.deepEqual(special.rows, [
+    [null, { special: "undefined" }, 1.5, { special: "NaN" }, { special: "Infinity" }, { special: "-Infinity" }],
+  ]);
 });

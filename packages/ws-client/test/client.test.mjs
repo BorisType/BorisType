@@ -33,7 +33,7 @@ test("SOAP response preserves UTF-8 characters split across HTTP chunks", { time
   assert.equal(await client.callMethod("tools", "fixture"), expected);
 });
 
-async function fixture(t, handler) {
+async function fixture(t, handler, transport) {
   const server = createServer((request, response) => {
     request.resume();
     handler(request, response);
@@ -53,8 +53,33 @@ async function fixture(t, handler) {
     username: "fixture",
     password: "secret",
     requestTimeout: 300,
+    transport,
   });
 }
+
+test("both RPC transports reject invalid XML characters before contacting HCM", async (t) => {
+  for (const transport of ["soap", "kestrel"]) {
+    await t.test(transport, async (t) => {
+      let requests = 0;
+      const client = await fixture(
+        t,
+        (_req, res) => {
+          requests++;
+          res.writeHead(500).end();
+        },
+        transport,
+      );
+      for (const call of [
+        ["lib\0", "method", []],
+        ["lib", "method\ud800", []],
+        ["lib", "method", [{ nested: ["text\uffff"] }]],
+      ]) {
+        await assert.rejects(client.callMethod(...call), /Forbidden XML 1.0 character/);
+      }
+      assert.equal(requests, 0);
+    });
+  }
+});
 
 test("login and SOAP distinguish HTTP service and authentication failures without response disclosure", async (t) => {
   let status;
@@ -82,6 +107,28 @@ test("HTTP 500 SOAP fault keeps the native diagnostic", async (t) => {
     );
   });
   await assert.rejects(client.callMethod("tools", "fixture"), { message: "ERR: (Server) Native failure", name: "WshcmSoapFault" });
+});
+
+test("HTTP 500 recognizes HCM's standalone SOAP fault", async (t) => {
+  const fault = "<Fault><faultcode>Server</faultcode><faultstring>Internal Server Error</faultstring></Fault>";
+  const media = "application/soap+xml; charset=utf-8";
+  let reply;
+  const client = await fixture(t, (_req, res) => res.writeHead(reply.status, { "content-type": reply.type }).end(reply.xml));
+  for (reply of [
+    { type: media, xml: fault, status: 500, native: true },
+    { type: "text/html", xml: fault, status: 500 },
+    { type: media, xml: fault, status: 502 },
+    { type: media, xml: `<page>${fault}</page>`, status: 500 },
+    { type: media, xml: fault.replace("<Fault>", '<Fault xmlns="urn:app">'), status: 500 },
+    { type: media, xml: fault.replace("<faultcode>Server</faultcode>", ""), status: 500 },
+  ]) {
+    await assert.rejects(
+      client.callMethod("tools", "fixture"),
+      reply.native
+        ? { name: "WshcmSoapFault", message: "ERR: (Server) Internal Server Error" }
+        : { kind: "http", message: `HCM returned HTTP ${reply.status}` },
+    );
+  }
 });
 
 test("per-request deadline covers slow streamed login, independent of the next ordinary call", async (t) => {
@@ -182,6 +229,11 @@ test("HTTP 500 trusts SOAP namespaces on the envelope, body and fault", async (t
   });
   const cases = [
     ["inherited alias", `<s:Envelope xmlns:s="${ns}" xmlns:f="${ns}"><f:Body><f:Fault>${diagnostic}</f:Fault></f:Body></s:Envelope>`, true],
+    [
+      "HCM namespace",
+      `<Envelope xmlns="http://www.w3.org/2003/05/soap-envelope/"><Body><Fault>${diagnostic}</Fault></Body></Envelope>`,
+      true,
+    ],
     ["default namespace", `<Envelope xmlns="${ns}"><Body><Fault>${diagnostic}</Fault></Body></Envelope>`, true],
     [
       "alias declared on Fault",

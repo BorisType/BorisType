@@ -1,8 +1,9 @@
 # @boristype/ws-client
 
-Node.js SOAP-клиент и HCM SDK для WebSoft HCM. Используется CLI и MCP BorisType;
-не требует установки компилятора. Node.js 24 или новее. DLL для файлового API
-включены в npm-пакет и автоматически подготавливаются на HCM.
+SDK для WebSoft HCM на Node.js 24 и новее. CLI и MCP BorisType используют его через SOAP по умолчанию.
+В SDK можно выбрать `new WshcmClient({ ...options, transport: "kestrel" })`, в CLI — `--transport kestrel`.
+При первом обращении SDK проверяет версию компонента .NET. Если нужна установка или обновление, SDK выполняет её через административный SOAP и просит перезапустить web-ноду.
+DLL для файлового API также входят в npm-пакет.
 
 ```sh
 npm install @boristype/ws-client@next
@@ -131,14 +132,14 @@ SDK сохраняет бинарные данные и пустые катал�
   При `wait_timeout` поток может продолжать работу.
 - `xquery({query,maxRows?})` возвращает typed `XQueryResult`: integer как bigint,
   real как number, XML-поля проецируются на сервере. SQL префикс передаётся без
-  read-only проверки. XML/XQuery не требуют подготовки DLL.
+  read-only проверки. Через SOAP запросы работают без подготовки DLL.
 - `systemInfo({includeReport?})` возвращает `SystemInfoResult`: сводку версий
   и настроек стенда, при `includeReport: true` — также полный штатный отчёт.
-  Параметр по умолчанию `{}`, DLL не требуется. Контракт описан ниже.
+  Параметр по умолчанию `{}`. Контракт описан ниже.
 - `execute({code})` выполняет серверный BorisScript один раз. Возвращает
   `ExecutionResult` с результатом, сообщениями `print(value)` и native ошибкой.
-  DLL не требуется; выполнение имеет права подключённого аккаунта.
-- `packages.listSchemas/getSchema/saveSchema/deleteSchema/addObjects/removeObjects/exportPackage/inspectPackage/importPackage/getOperation(input)` — штатные схемы, ZIP-артефакты, preview/import и серверные receipts, без DLL. Контракт и примеры — ниже.
+  Выполнение имеет права подключённого аккаунта.
+- `packages.listSchemas/getSchema/saveSchema/deleteSchema/addObjects/removeObjects/exportPackage/inspectPackage/importPackage/getOperation(input)` — штатные схемы, ZIP-артефакты, preview/import и серверные квитанции. Контракт и примеры — ниже.
 - `runtime.ensure()` автоматически подготавливает зависимости и возвращает
   статус; локальная ошибка или потеря transport-ответа выбрасывает
   `WshcmRuntimeError` с `.status`. `runtime.requireReady()` дополнительно
@@ -163,7 +164,7 @@ const current = await api.objects.get({ id });
 const applied = await api.objects.patch({ id, readToken: current.readToken, xml });
 ```
 
-При чтении документа `api.objects.get({ id })` возвращает также `revision` — SHA-256 от JSON-массива с URL формы, XML схемы и XML документа. При выборе Kestrel `get`, `getForm`, `listTypes` и `listDataTypes` используют прямой обработчик чтения компонента. Для последующей записи SDK использует снимок текущего экземпляра API. Операции изменения документов, XQuery, запуск агентов, определения полей и перенос ZIP при выборе Kestrel используют именованные HTTP-маршруты. Для записи используется доступная локальная форма документа. [Поддерживаемые запросы, форматы ZIP и маршруты](https://boristype.github.io/BorisType/reference/hcm-cli#маршруты-kestrel)
+При чтении документа `api.objects.get({ id })` возвращает также `revision` — SHA-256 от JSON-массива с URL формы, XML схемы и XML документа. При выборе Kestrel `get`, `getForm`, `listTypes` и `listDataTypes` используют прямой обработчик чтения компонента. Для последующей записи SDK использует снимок текущего экземпляра API. Операции изменения документов, XQuery, запуск агентов, определения полей, схемы пакетов и перенос ZIP при выборе Kestrel используют именованные HTTP-маршруты. Для записи используется доступная локальная форма документа. [Поддерживаемые запросы, форматы ZIP и маршруты](https://boristype.github.io/BorisType/reference/hcm-cli#маршруты-kestrel)
 
 Каждая попытка patch с действующим token расходует его, включая invalid XML,
 preview и no-op. `dryRun` по умолчанию `false`. Пропущенные поля сохраняются.
@@ -252,6 +253,8 @@ try {
   throw error;
 }
 ```
+
+В режиме Kestrel все методы `api.packages` обращаются к `/api/boristype/v1/packages`. SOAP и Kestrel работают с одним документом схем в HCM. Оба транспорта возвращают ревизию при чтении и позволяют проверить квитанцию по `operationId` под той же учётной записью.
 
 `packageSchemas` — экспортируемые strict Zod input schemas. Методы используют один
 контракт с десятью MCP tools (`wshcm_list_package_schemas`, `wshcm_get_package_schema`,

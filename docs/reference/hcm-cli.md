@@ -84,7 +84,7 @@ btc files search x-local://data_local/ --glob '*.txt' --query after --json
 
 Для `objects create` передайте URL доступной локальной формы документа. Для `patch`, `replace` и `trash` CLI получает форму по ID. При полной замене исходный `doc_info` можно передать или опустить. WebSoft сохраняет автора создания и проставляет текущего редактора.
 
-Команда `btc xquery --file report.xq` передаёт исходный текст в WebSoft. Синтаксис определяют XQuery платформы и СУБД для запросов с префиксом `sql:`. Например, на PostgreSQL можно передать `sql:SELECT code, COUNT(*) AS n FROM dbo.server_agents GROUP BY code`. Лимит строк применяется к результату.
+Команда `btc xquery --file report.xq` передаёт исходный текст в WebSoft. Синтаксис определяют XQuery платформы и СУБД для запросов с префиксом `sql:`. Например, на PostgreSQL можно передать `sql:SELECT code, COUNT(*) AS n FROM dbo.server_agents GROUP BY code`. SOAP и Kestrel применяют лимит строк и ограничение размера к одной проекции. В `--json` поля `returnedRows`, `truncated` и `limitReason` показывают, сколько строк вернулось и сработал ли лимит.
 
 В `custom-fields patch` значения `catalogFilter`, `validationCondition` и `defaultValueFormula` передаются в JSON операции `upsertField`. WebSoft интерпретирует их при использовании поля.
 

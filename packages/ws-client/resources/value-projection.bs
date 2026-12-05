@@ -1,6 +1,5 @@
 // Shared bounded native XML/date/ordinary-value projection.
 var _btValueValues = 0;
-var _btValueJsonScalars = false;
 function _btValueCheck(depth) {
     if (depth > 32) throw 'Value projection exceeds depth limit (32)';
     _btValueValues++;
@@ -11,18 +10,6 @@ function _btValueScalar(value) {
     // JSON-string transport protects CR/LF from SOAP XML normalization.
     // Dates are an explicit ISO-string projection, not generic SOAP date support.
     if ((kind == 'string') || (kind == 'date')) return EncodeJson(value);
-    // JSON preserves finite reals, but has no int64, undefined or non-finite numbers.
-    if (_btValueJsonScalars) {
-        if (kind == 'integer') return {integer:StrSignedInt(value)};
-        if (kind == 'undefined') return {special:'undefined'};
-        if (kind == 'real' && value - value != 0) {
-            var spelling = StrLowerCase('' + value);
-            if (spelling == 'nan' || spelling == '-nan') return {special:'NaN'};
-            if (spelling == 'inf' || spelling == 'infinity') return {special:'Infinity'};
-            if (spelling == '-inf' || spelling == '-infinity') return {special:'-Infinity'};
-            throw 'Unsupported non-finite real representation';
-        }
-    }
     if ((kind == 'integer') || (kind == 'real') || (kind == 'bool') || (kind == 'null') || (kind == 'undefined')) return value;
     throw 'Value projection encountered an unsupported scalar';
 }

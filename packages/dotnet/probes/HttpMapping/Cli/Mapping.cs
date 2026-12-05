@@ -135,6 +135,8 @@ public sealed class Mapping : IDatexHttpMapping
         }
 
         var nativeStatus = response.StatusCode;
+        var nativeMedia = response.ContentType?.Split(';', 2)[0].Trim();
+        bool allowStandaloneFault = nativeStatus == 500 && string.Equals(nativeMedia, "application/soap+xml", StringComparison.OrdinalIgnoreCase);
         response.ContentLength = null;
         response.Headers.Remove("Content-Encoding");
         response.Headers.Remove("ETag");
@@ -145,7 +147,7 @@ public sealed class Mapping : IDatexHttpMapping
         if (nativeStatus is 401 or 403) return;
         nativeResponse.Position = 0;
         object payload;
-        try { payload = Wire.FromNative(nativeResponse); }
+        try { payload = Wire.FromNative(nativeResponse, allowStandaloneFault); }
         catch (Exception e) when (e is XmlException or InvalidDataException or InvalidOperationException or ArgumentException)
         {
             if (nativeStatus is >= 200 and < 300) response.StatusCode = 502;
