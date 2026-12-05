@@ -120,6 +120,7 @@ internal static class FileEndpoint
         Resolve(scope, "x-local://components/bt_cli_transport_v1/"),
         Resolve(scope, "x-local://trash/boristype_packages/"),
         Path.Combine(root, "dotnetcore", "shared", ".boristype-runtime"),
+        Path.Combine(root, "components", ".boristype-cli-installer"),
         Path.Combine(root, ".boristype-cli-installer")
     ];
 

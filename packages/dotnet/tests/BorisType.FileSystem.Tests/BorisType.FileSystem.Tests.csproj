@@ -10,6 +10,8 @@
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
     <Compile Include="../../probes/HttpMapping/Cli/PackageArchive.cs" Link="Cli/PackageArchive.cs" />
     <Compile Include="../../probes/HttpMapping/Cli/PackageArguments.cs" Link="Cli/PackageArguments.cs" />
+    <Compile Include="../../probes/HttpMapping/Cli/Wire.cs" Link="Cli/Wire.cs" />
+    <None Include="../../../ws-client/test/fixtures/soap-object-qnames.xml" Link="soap-object-qnames.xml" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../src/BorisType.FileSystem/BorisType.FileSystem.csproj" />
   </ItemGroup>
 </Project>

@@ -5,6 +5,11 @@ import { buildScript } from "./hcm/load.js";
 import type { WshcmEvaluator } from "./hcm/types.js";
 import { z } from "zod";
 
+function uploadEntryName(name: string): string {
+  if (name.includes("\\")) throw new Error("Backslash in upload entry name: " + name);
+  return name;
+}
+
 /**
  * Описание файла для загрузки
  */
@@ -20,7 +25,7 @@ class FileDescription {
 
   constructor(filePath: string, basePath: string) {
     this.path = filePath;
-    this.relative = path.relative(basePath, filePath).replace(/\\/g, "/");
+    this.relative = path.relative(basePath, filePath).split(path.sep).join("/");
     this.hash = crypto.createHash("md5").update(this.relative).digest("hex").toUpperCase();
     this.size = fs.statSync(filePath).size;
   }
@@ -91,6 +96,8 @@ export interface WshcmUploaderOptions {
   destination: string;
   /** Размер чанка в байтах (по умолчанию 4MB) */
   chunkSize?: number;
+  /** Reject symlinks and other special entries when deploying a complete tree. */
+  rejectSpecialEntries?: boolean;
 }
 
 /**
@@ -129,13 +136,9 @@ export class WshcmUploader {
   private uploadPath: string;
   private destination: string;
 
-  private isDir = false;
-  private isFile = false;
-  private isGlob = false;
+  private rejectSpecialEntries: boolean;
   private totalSize = 0;
 
-  /** Базовый путь для вычисления relative paths */
-  private basePath: string = "";
   /** Имя для finish скрипта (пустое для glob режима) */
   private uploadName: string = "";
 
@@ -157,6 +160,7 @@ export class WshcmUploader {
     this.evaluator = options.evaluator;
     this.uploadPath = options.path;
     this.destination = options.destination;
+    this.rejectSpecialEntries = options.rejectSpecialEntries ?? false;
     this.chunkSize = options.chunkSize ?? 4 * 1024 * 1024;
     if (!Number.isSafeInteger(this.chunkSize) || this.chunkSize <= 0) throw new RangeError("chunkSize must be a positive integer");
   }
@@ -172,37 +176,20 @@ export class WshcmUploader {
   async prepare(): Promise<void> {
     if (this.uploadId) throw new Error("An upload is already active");
     this.files = [];
-    this.isGlob = this.isDir = this.isFile = false;
-    // Проверяем glob-паттерн (dir/* или dir\*)
-    if (this.uploadPath.endsWith("/*") || this.uploadPath.endsWith("\\*")) {
-      this.isGlob = true;
-      const dirPath = this.uploadPath.slice(0, -2);
-
-      if (!fs.existsSync(dirPath) || !fs.statSync(dirPath).isDirectory()) {
-        throw new Error(`Glob pattern requires existing directory: ${dirPath}`);
-      }
-
-      this.basePath = dirPath;
-      this.uploadName = ""; // пустое имя сигнализирует glob-режим на сервере
-      this.scanDirectory(dirPath, dirPath);
+    const contents = this.uploadPath.endsWith("/*") || (path.sep === "\\" && this.uploadPath.endsWith("\\*"));
+    const selected = contents ? this.uploadPath.slice(0, -2) : this.uploadPath;
+    if (!selected) throw new Error("Expected an upload source");
+    const source = this.rejectSpecialEntries ? path.resolve(selected) : selected;
+    this.uploadName = contents ? "" : uploadEntryName(path.basename(source));
+    const stats = this.rejectSpecialEntries ? fs.lstatSync(source) : fs.statSync(source);
+    if (contents && !stats.isDirectory()) throw new Error("Glob pattern requires a directory: " + source);
+    const basePath = contents ? source : path.dirname(source);
+    if (stats.isDirectory()) {
+      this.scanDirectory(source, basePath);
+    } else if (stats.isFile()) {
+      this.files.push(new FileDescription(source, basePath));
     } else {
-      // Обычный режим: файл или директория
-      const stats = fs.statSync(this.uploadPath);
-
-      if (stats.isDirectory()) {
-        this.isDir = true;
-        this.basePath = path.dirname(this.uploadPath);
-        this.uploadName = path.basename(this.uploadPath);
-        this.scanDirectory(this.uploadPath, this.basePath);
-      } else if (stats.isFile()) {
-        this.isFile = true;
-        this.basePath = path.dirname(this.uploadPath);
-        this.uploadName = path.basename(this.uploadPath);
-        const fileDesc = new FileDescription(this.uploadPath, this.basePath);
-        this.files.push(fileDesc);
-      } else {
-        throw new Error("Path is not a file or directory");
-      }
+      throw new Error("Unsupported upload entry: " + source);
     }
 
     // Сортируем файлы по размеру (от меньших к большим) для эффективного батчинга
@@ -215,7 +202,7 @@ export class WshcmUploader {
       if (this.chunkSize > 4 * 1024 * 1024) throw new RangeError("Direct upload chunks cannot exceed 4 MiB");
       const result = await this.evaluator.directFileCall("UploadBegin", this.destination, {
         name: this.uploadName,
-        kind: this.isGlob ? "contents" : this.isDir ? "directory" : "file",
+        kind: contents ? "contents" : stats.isDirectory() ? "directory" : "file",
         files: this.files.map(({ relative, size }) => ({ relative, size })),
       });
       this.uploadId = z.object({ id: z.uuid() }).parse(result).id;
@@ -315,13 +302,15 @@ export class WshcmUploader {
     const entries = fs.readdirSync(dirPath, { withFileTypes: true });
 
     for (const entry of entries) {
-      const fullPath = path.join(dirPath, entry.name);
+      const fullPath = path.join(dirPath, uploadEntryName(entry.name));
 
       if (entry.isDirectory()) {
         this.scanDirectory(fullPath, basePath);
       } else if (entry.isFile()) {
         const fileDesc = new FileDescription(fullPath, basePath);
         this.files.push(fileDesc);
+      } else if (this.rejectSpecialEntries) {
+        throw new Error("Unsupported upload entry: " + fullPath);
       }
     }
   }
@@ -375,11 +364,14 @@ export class WshcmUploader {
    */
   private async uploadBatch(batch: ChunkInfo[]): Promise<number> {
     const statements: string[] = [];
+    const directData = this.evaluator.directFileCall
+      ? Buffer.allocUnsafe(batch.reduce((size, chunk) => size + (chunk.chunkEnd - chunk.chunkStart), 0))
+      : undefined;
     let totalSize = 0;
 
     for (const chunk of batch) {
       const size = chunk.chunkEnd - chunk.chunkStart;
-      const buffer = Buffer.alloc(size);
+      const buffer = directData?.subarray(totalSize, totalSize + size) ?? Buffer.alloc(size);
       const fd = await fs.promises.open(chunk.path, "r");
       try {
         let offset = 0;
@@ -392,26 +384,26 @@ export class WshcmUploader {
         await fd.close();
       }
 
-      const encoded = buffer.toString("base64");
-      if (this.evaluator.directFileCall) {
-        if (!this.uploadId) throw new Error("Upload has not been prepared");
-        const result = await this.evaluator.directFileCall("UploadChunk", this.destination, {
-          id: this.uploadId,
-          offset: this.offset,
-          data: encoded,
-        });
-        const next = this.offset + size;
-        if (z.object({ received: z.number() }).parse(result).received !== next) throw new Error("Unexpected upload acknowledgement");
-        this.offset = next;
-        totalSize += size;
-        continue;
+      if (!directData) {
+        const serverPath = `${this.chunkPath1}${chunk.hash}${this.chunkPath2}_${chunk.index}`;
+        statements.push(`PutFileData(${JSON.stringify(serverPath)}, Base64Decode('${buffer.toString("base64")}'))`);
       }
-      const serverPath = `${this.chunkPath1}${chunk.hash}${this.chunkPath2}_${chunk.index}`;
-      statements.push(`PutFileData(${JSON.stringify(serverPath)}, Base64Decode('${encoded}'))`);
       totalSize += size;
     }
 
-    if (statements.length) await this.evaluator.eval(statements.join("\n"));
+    if (directData && this.evaluator.directFileCall) {
+      if (!this.uploadId) throw new Error("Upload has not been prepared");
+      const result = await this.evaluator.directFileCall("UploadChunk", this.destination, {
+        id: this.uploadId,
+        offset: this.offset,
+        data: directData.toString("base64"),
+      });
+      const next = this.offset + totalSize;
+      if (z.object({ received: z.number() }).parse(result).received !== next) throw new Error("Unexpected upload acknowledgement");
+      this.offset = next;
+    } else {
+      await this.evaluator.eval(statements.join("\n"));
+    }
     return totalSize;
   }
 

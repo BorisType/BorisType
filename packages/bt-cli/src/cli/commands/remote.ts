@@ -45,7 +45,8 @@ export async function uploadCommand(source: string, destination: string, options
 
 export async function execCommand(file: string, options: PushCommandOptions) {
   const code = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await readFile(file));
-  const result = await withEvaluator(options, (evaluator) => new WshcmApi(evaluator).execute({ code }));
+  const input = wshcmSchemas.execute.parse({ code });
+  const result = await withEvaluator(options, (evaluator) => new WshcmApi(evaluator).execute(input));
   console.log(
     JSON.stringify(result, (_, v) =>
       typeof v === "bigint" || (typeof v === "number" && !Number.isFinite(v)) ? String(v) : v === undefined ? null : v,

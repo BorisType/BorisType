@@ -27,10 +27,11 @@ public static class KestrelInstaller
         string app = Path.GetFullPath(appDirectory);
         string components = Path.Combine(app, "components");
         string component = Path.Combine(components, ComponentName);
-        string working = Path.Combine(app, ".boristype-cli-installer");
-        using var guard = new ArtifactStore(working).Lock();
         ArtifactStore.RejectAncestors(component);
         if (!Directory.Exists(components)) throw new DirectoryNotFoundException("WebSoft components directory missing");
+        // Directory.Move publishes atomically only within the destination filesystem.
+        string working = Path.Combine(components, ".boristype-cli-installer");
+        using var guard = new ArtifactStore(working).Lock();
         string scratch = Path.Combine(working, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(scratch);
         try

@@ -1,0 +1,11 @@
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns="http://www.datex-soft.com/soap/">
+  <soap:Body><CallMethodResponse><ResultData>
+    <Result VALUE-TYPE="Object" xmlns:p="urn:test" xmlns:q="urn:test">
+      <p:id VALUE-TYPE="integer">1</p:id>
+      <id VALUE-TYPE="integer">2</id>
+      <q:id VALUE-TYPE="integer">3</q:id>
+      <__proto__ VALUE-TYPE="Object"><polluted VALUE-TYPE="bool">1</polluted></__proto__>
+      <constructor VALUE-TYPE="string">own</constructor>
+    </Result>
+  </ResultData></CallMethodResponse></soap:Body>
+</soap:Envelope>

@@ -84,6 +84,22 @@ public sealed class KestrelInstallerTests : IDisposable
         JsonDocument.Parse(KestrelInstaller.Stage(root, manifest.ToJsonString(), JsonSerializer.Serialize(payload))).RootElement.Clone();
 
     [Fact]
+    public void Install_and_upgrade_use_only_the_components_directory()
+    {
+        // The HCM application may be read-only with components on a separate writable volume.
+        var appPath = Path.Combine(root, ".boristype-cli-installer");
+        File.WriteAllText(appPath, "outside the components volume");
+        var old = OlderBundle();
+        Assert.True(Stage(old.Manifest, old.Payload).GetProperty("changed").GetBoolean());
+        var next = Bundle();
+        Assert.True(Stage(next.Manifest, next.Payload).GetProperty("changed").GetBoolean());
+        Assert.False(Stage(next.Manifest, next.Payload).GetProperty("changed").GetBoolean());
+        Assert.Equal("outside the components volume", File.ReadAllText(appPath));
+        var working = Path.Combine(root, "components", ".boristype-cli-installer");
+        Assert.Equal(Path.Combine(working, ".install.lock"), Assert.Single(Directory.EnumerateFileSystemEntries(working)));
+    }
+
+    [Fact]
     public async Task Concurrent_first_staging_publishes_once_and_reports_restart()
     {
         var (manifest, payload) = Bundle();

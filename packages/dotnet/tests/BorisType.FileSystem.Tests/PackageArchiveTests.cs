@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
+using System.Text;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using BorisType.CliTransport;
@@ -22,10 +23,10 @@ public class PackageArchiveTests
         })
     };
 
-    private static MemoryStream Zip(Action<ZipArchive> write)
+    private static MemoryStream Zip(Action<ZipArchive> write, Encoding? entryNameEncoding = null)
     {
         var file = new MemoryStream();
-        using (var zip = new ZipArchive(file, ZipArchiveMode.Create, true)) write(zip);
+        using (var zip = new ZipArchive(file, ZipArchiveMode.Create, true, entryNameEncoding)) write(zip);
         file.Position = 0;
         return file;
     }
@@ -60,6 +61,24 @@ public class PackageArchiveTests
     }
 
     private const string Description = "<download_packages><download_package><id>part</id><type>objects</type><url>part.xml</url></download_package></download_packages>";
+
+    [Theory]
+    [InlineData(437)]
+    [InlineData(65001)]
+    public void Matches_non_ascii_descriptor_targets_in_legacy_and_utf8_archives(int codePage)
+    {
+        const string target = "café.xml";
+        var encoding = CodePagesEncodingProvider.Instance.GetEncoding(codePage) ?? Encoding.GetEncoding(codePage);
+        using var source = Zip(z => {
+            Xml(z, "desc.xml", Description.Replace("part.xml", target));
+            Xml(z, target, Update);
+        }, encoding);
+        using var normalized = new MemoryStream();
+        PackageArchive.Prepare(source, normalized, Request(target));
+        using var output = new ZipArchive(normalized);
+        using var update = output.GetEntry("objects-0.xml")!.Open();
+        Assert.True(XNode.DeepEquals(XElement.Parse(Update), XElement.Load(update)));
+    }
 
     private static MemoryStream Described(Action<ZipArchive> supplement) => Zip(z => {
         Xml(z, "desc.xml", Description);

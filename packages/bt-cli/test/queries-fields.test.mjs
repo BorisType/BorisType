@@ -76,6 +76,37 @@ test("exec writes a value or a script error to stdout and sets the exit code", a
   });
 });
 
+test("exec rejects empty and oversized scripts before Kestrel initialization", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "btc-exec-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const script = join(dir, "script.bs");
+  const requests = [];
+  const server = createServer((req, res) => {
+    requests.push(req.url);
+    res.writeHead(401).end();
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  for (const code of ["", "Я".repeat(32769)]) {
+    await writeFile(script, code);
+    await assert.rejects(
+      exec(process.execPath, [
+        cli,
+        "exec",
+        script,
+        "--transport",
+        "kestrel",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        String(server.address().port),
+      ]),
+      (error) => error.code === 1 && /invalid input/i.test(error.stderr),
+    );
+  }
+  assert.deepEqual(requests, []);
+});
+
 test("xquery reads UTF-8 files or stdin and preserves exact rows and truncation metadata", async (t) => {
   const { run, calls } = await fixture(
     t,

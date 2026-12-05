@@ -53,7 +53,7 @@ export class WshcmApi {
     return getSystemInfo(this.evaluator, input);
   }
 
-  /** Execute BorisScript once; native failures retain print output, transport failures have an unknown outcome. */
+  /** Execute BorisScript once and project its return value, including XML documents. */
   execute(input: z.input<typeof wshcmSchemas.execute>): Promise<ExecutionResult> {
     return executeBorisScript(this.evaluator, input);
   }

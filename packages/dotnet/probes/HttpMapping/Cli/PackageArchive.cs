@@ -18,6 +18,8 @@ internal static class PackageArchive
     private const int XmlBytes = 32 * 1024 * 1024;
     private const int MaxEntries = 10000;
     private static readonly UTF8Encoding Utf8 = new(false, true);
+    // ZIP uses CP437 for names without the UTF-8 flag. ZipArchive gives the flag precedence.
+    private static readonly Encoding LegacyZipNames = CodePagesEncodingProvider.Instance.GetEncoding(437)!;
     private const string DescriptorForm = "x-local://wtv/wtv_form_download_packages.xmd";
 
     private static readonly uint[] CrcTable = Enumerable.Range(0, 256).Select(i =>
@@ -265,7 +267,7 @@ internal static class PackageArchive
         }
         if (bytes.Position != directoryEnd) throw new InvalidDataException("ZIP record count mismatch");
         bytes.Position = 0;
-        return new ZipArchive(bytes, ZipArchiveMode.Read, true, Utf8);
+        return new ZipArchive(bytes, ZipArchiveMode.Read, true, LegacyZipNames);
     }
 
     private static Dictionary<string,ZipArchiveEntry> Index(ZipArchive zip, Budget budget)

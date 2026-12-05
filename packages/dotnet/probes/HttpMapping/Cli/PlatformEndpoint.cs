@@ -10,7 +10,7 @@ internal static class PlatformEndpoint
     internal sealed record Operation(int MaxBytes, Func<DatexGlobal, JsonElement, string> Run, SemaphoreSlim? Gate = null);
     private static readonly Dictionary<string, Operation> Operations = new(StringComparer.Ordinal)
     {
-        ["/api/boristype/v1/objects/mutate"] = new(4 * 1024 * 1024, ObjectMutationEndpoint.Run, new(1, 1)),
+        ["/api/boristype/v1/objects/mutate"] = new(4 * 1024 * 1024, ObjectMutationEndpoint.Run, ObjectEndpoint.Writes),
         ["/api/boristype/v1/custom-fields"] = new(2 * 1024 * 1024, CustomFieldsEndpoint.Run, new(1, 1)),
         ["/api/boristype/v1/packages"] = new(40 * 1024 * 1024, PackagesEndpoint.Run, new(1, 1)),
         ["/api/boristype/v1/xquery"] = new(512 * 1024, QueryEndpoint.Run),

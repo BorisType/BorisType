@@ -35,7 +35,7 @@ const paths = [];
 const proxy = createServer((req, res) => {
   const status = req.method === "GET" && req.url === "/api/boristype/v1/status";
   if (!status) paths.push([req.method, req.url]);
-  if (!status && (req.method !== "POST" || req.url !== "/api/boristype/v1/objects/apply")) {
+  if (!status && (req.method !== "POST" || !["apply", "mutate", "read"].some((op) => req.url === "/api/boristype/v1/objects/" + op))) {
     res.writeHead(404).end();
     return;
   }
@@ -67,10 +67,17 @@ async function apply(...opts) {
   const { stdout } = await run("objects", "apply", file, ...opts);
   return JSON.parse(stdout).status;
 }
+async function postObject(operation, body) {
+  return fetch("http://127.0.0.1:" + proxy.address().port + "/api/boristype/v1/objects/" + operation, {
+    method: "POST",
+    headers: { "content-type": "application/json", Authorization: "Basic " + Buffer.from(username + ":" + password).toString("base64") },
+    body: JSON.stringify(body),
+  });
+}
 async function audit() {
   return JSON.parse(
     await ev.eval(`var t=OpenDoc(UrlFromDocID(Int("${id}"))).TopElem;var c=t.doc_info.creation;var m=t.doc_info.modification;
-    return EncodeJson({name:t.name.Value,createdBy:StrInt(c.user_id.Value),createdLogin:c.user_login.Value,
+    return EncodeJson({name:t.name.Value,code:String(t.code.Value),createdBy:StrInt(c.user_id.Value),createdLogin:c.user_login.Value,
       editedBy:StrInt(m.user_id.Value),editedLogin:m.user_login.Value,xml:t.doc_info.Xml});`),
   );
 }
@@ -92,11 +99,7 @@ try {
   await config({ username, password: randomUUID() });
   await assert.rejects(() => apply(), /401/);
   await config(base);
-  const invalid = await fetch("http://127.0.0.1:" + proxy.address().port + "/api/boristype/v1/objects/apply", {
-    method: "POST",
-    headers: { "content-type": "application/json", Authorization: "Basic " + Buffer.from(username + ":" + password).toString("base64") },
-    body: JSON.stringify({ objectType: "cost_center", id, dryRun: true, xml: nameXml("A"), actor }),
-  });
+  const invalid = await postObject("apply", { objectType: "cost_center", id, dryRun: true, xml: nameXml("A"), actor });
   assert.equal(invalid.status, 400);
   assert.equal(await apply(), "created");
   created = true;
@@ -146,6 +149,27 @@ try {
   assert.deepEqual(await audit(), b);
   assert.ok(paths.length > 8);
   assert.ok(paths.every(([method, url]) => method === "POST" && url === "/api/boristype/v1/objects/apply"));
+  // A patch saved first must survive apply. A patch arriving second must report a stale snapshot.
+  const snapshot = await (await postObject("read", { operation: "get_object", id })).json();
+  assert.equal(snapshot.ok, true);
+  const { formUrl, xml, schemaXml } = snapshot;
+  const [patchResponse, applyResponse] = await Promise.all([
+    postObject("mutate", {
+      mode: "patch",
+      id,
+      formUrl,
+      dryRun: false,
+      xml: "<cost_center><code>" + tag + "</code></cost_center>",
+      expected: { formUrl, xml, schemaXml },
+    }),
+    postObject("apply", { objectType: "cost_center", id, dryRun: false, xml: nameXml("Concurrent apply") }),
+  ]);
+  assert.equal((await applyResponse.json()).status, "updated");
+  const patch = await patchResponse.json();
+  if (patch.ok) assert.equal(patch.writeStatus, "saved");
+  else assert.deepEqual([patch.error.code, patch.writeStatus], ["Conflict", "not_attempted"]);
+  const concurrent = await audit();
+  assert.deepEqual([concurrent.name, concurrent.code], ["Concurrent apply", patch.ok ? tag : b.code]);
   await writeFile(file, nameXml("SOAP control"));
   const controlApply = await run(
     "objects",
@@ -164,7 +188,7 @@ try {
   assert.deepEqual([stock.name, stock.createdBy, stock.editedBy, stock.editedLogin], ["SOAP control", actor, actor, username]);
   console.log(
     paths.length +
-      " direct object requests. Local XML created and updated a document. SOAP verified creator and editor, preview, unchanged, validation failures and role revocation.",
+      " direct object requests. Local XML created and updated a document. SOAP verified creator and editor, preview, unchanged, validation failures, role revocation and concurrent patch/apply.",
   );
 } finally {
   try {
