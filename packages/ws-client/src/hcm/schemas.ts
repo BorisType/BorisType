@@ -138,7 +138,7 @@ export const wshcmSchemas = {
           Buffer.byteLength(code, "utf8") <= 65536,
       )
       .describe(
-        "Server BorisScript; use return for the result and experimental print(value) for call-local diagnostics; its usefulness is under evaluation. May modify data; no cancellation or rollback guarantee.",
+        "Server BorisScript; use return for the result. XML documents and elements use the XQuery data projection. May modify data; no cancellation or rollback guarantee.",
       ),
   }),
   systemInfo: z.strictObject({

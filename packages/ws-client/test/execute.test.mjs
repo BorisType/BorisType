@@ -2,41 +2,30 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { WshcmApi } from "../build/index.js";
 
-const carrier = (value = -7n, output = []) => ({
-  ok: true,
-  value,
-  output: output.map(JSON.stringify),
-  outputTruncated: false,
-  error: null,
-});
+const carrier = (value = -7n) => ({ ok: true, value });
 
-test("SDK execute returns typed values and exact diagnostic text with one evaluation", async () => {
+test("SDK execute returns only the typed value with one evaluation", async () => {
   let calls = 0;
-  const code = 'print("Я中👋\\r\\n"); return -7; // ${codeLiteral} $&';
+  const code = 'var text = "Я中👋\\r\\n"; return -7; // ${codeLiteral} $&';
   const api = new WshcmApi({
     eval: async (source) => {
       calls++;
       const literal = source.match(/^var _execSource = (.+);$/m)?.[1];
       assert.equal(JSON.parse(literal), code);
-      return carrier(
-        {
-          entries: [
-            ['"id"', -9007199254740993n],
-            ['"score"', 1],
-            ['"text"', '"  Я中👋\\r\\n  "'],
-            ['"missing"', undefined],
-          ],
-        },
-        ["before\r\n\tЯ中👋"],
-      );
+      return carrier({
+        entries: [
+          ['"id"', -9007199254740993n],
+          ['"score"', 1],
+          ['"text"', '"  Я中👋\\r\\n  "'],
+          ['"missing"', undefined],
+        ],
+      });
     },
   });
   assert.equal(typeof api.execute, "function");
   assert.deepEqual(await api.execute({ code }), {
     ok: true,
     value: { id: -9007199254740993n, score: 1, text: "  Я中👋\r\n  ", missing: undefined },
-    output: ["before\r\n\tЯ中👋"],
-    outputTruncated: false,
   });
   assert.equal(calls, 1);
 });
@@ -50,20 +39,15 @@ test("SDK execute preserves undefined return independently of null", async () =>
 });
 
 for (const phase of ["execution", "result"]) {
-  test(`SDK execute preserves diagnostics and native errors in phase ${phase}`, async () => {
+  test(`SDK execute preserves the native error in phase ${phase}`, async () => {
     const api = new WshcmApi({
       eval: async () => ({
         ok: false,
-        value: null,
-        output: ['"before\\r\\n"'],
-        outputTruncated: true,
         error: { phase, message: '"Native failure\\r\\n(eval, line 2)"' },
       }),
     });
     assert.deepEqual(await api.execute({ code: "throw 'failure';" }), {
       ok: false,
-      output: ["before\r\n"],
-      outputTruncated: true,
       error: { phase, message: "Native failure\r\n(eval, line 2)" },
     });
   });
@@ -88,9 +72,9 @@ for (const response of [
   undefined,
   "not an envelope",
   { ...carrier(), ok: "yes" },
-  { ...carrier(), output: ["not JSON"] },
+  { ok: true },
   { ...carrier(), error: { phase: "execution", message: '"bad"' } },
-  { ...carrier(), outputTruncated: 1 },
+  { ok: false, error: { phase: "execution", message: 3 } },
   carrier({
     entries: [
       ['"duplicate"', 1n],

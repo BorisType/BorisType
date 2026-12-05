@@ -151,7 +151,7 @@ async function verifyDispatchRights() {
     await setAccess(true, false, "admin");
     await kestrel.initialize();
     assert.equal(await kestrel.callMethod(module, "mark", ["before revocation"]), true);
-    assert.deepEqual((await directApi.execute({ code: authorCode })).output, [tag]);
+    assert.deepEqual(await directApi.execute({ code: authorCode }), { ok: true, value: { login: tag, number: -7n } });
     await verifyObjectCommands(account, accountId, ev);
     const snapshot = await files.read({ path: marker });
     const { id } = await transfer("UploadBegin", marker, { kind: "file", name: "notes", files: [{ relative: "notes", size: 1 }] });
@@ -401,12 +401,14 @@ try {
     assert.ok(await reference.close(), "System info control evaluator cleanup failed");
   }
   const scriptResult = JSON.parse((await runDirect("exec", fixture("author"))).stdout);
-  assert.deepEqual(scriptResult, { ok: true, value: "-7", output: [username], outputTruncated: false });
-  await assert.rejects(
-    runDirect("exec", fixture("error")),
-    (e) =>
-      e.code === 1 && JSON.parse(e.stdout).error.message.includes("expected test error") && JSON.parse(e.stdout).output[0] === "before",
-  );
+  assert.deepEqual(scriptResult, { ok: true, value: { login: username, number: "-7" } });
+  await assert.rejects(runDirect("exec", fixture("error")), (e) => {
+    assert.equal(e.code, 1);
+    const result = JSON.parse(e.stdout);
+    assert.match(result.error.message, /expected test error/);
+    assert.deepEqual(result, { ok: false, error: { phase: "execution", message: result.error.message } });
+    return true;
+  });
   scriptEvaluator = new WshcmClient({
     ...base,
     transport: "kestrel",
@@ -427,8 +429,6 @@ try {
   const values = await api.execute({ code: await readFile(fixture("values"), "utf8") });
   assert.deepEqual(values, {
     ok: true,
-    output: [],
-    outputTruncated: false,
     value: {
       limits: [-(1n << 63n), (1n << 63n) - 1n],
       missing: undefined,
@@ -438,12 +438,12 @@ try {
       xml: { name: "hello" },
     },
   });
-  assert.deepEqual((await api.execute({ code: authorCode + "// " + randomUUID() })).output, [username]);
+  assert.deepEqual(await api.execute({ code: authorCode + "// " + randomUUID() }), { ok: true, value: { login: username, number: -7n } });
   for (const transport of ["soap", "kestrel"]) {
     const client = new WshcmClient({ ...base, password: randomUUID(), transport });
     await assert.rejects(client.initialize(), (e) => e.statusCode === 401);
   }
-  console.log("Basic identity, script return, diagnostic output, script error, invalid Basic: OK");
+  console.log("Basic identity, script return, script error, invalid Basic: OK");
 
   child = spawn(process.execPath, [cli, "files"], { cwd: direct, env: directEnv, stdio: ["pipe", "pipe", "inherit"] });
   const exited = once(child, "exit");

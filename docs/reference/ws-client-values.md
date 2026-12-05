@@ -19,6 +19,8 @@ integer. Любой `number`, включая `1`, передаётся как re
 | native date           | Явная ошибка            | ISO string через серверный `EncodeJson`      | JSON string                                                      |
 | native XML            | Явная ошибка            | Проекция значений полей, без XML API         | Записи и массивы                                                 |
 
+`api.execute({code})` использует ту же проекцию значений, что и XQuery. Можно вернуть целый XML-документ или его `TopElem`, в том числе внутри массива. Например, `return OpenDocFromStr("<root><name>hello</name></root>");` даёт `{ok:true,value:{name:"hello"}}`. Для XML-текста используйте `return doc.TopElem.GetXml();`. Низкоуровневые `callMethod` и `eval` сохраняют контракт из таблицы.
+
 Диапазон integer: `[-2^63, 2^63-1]`. Выход за него отвергается до запроса.
 Hex-ответы разбираются как 64-битный two's complement. Для отрицательного integer
 запрос содержит unsigned decimal тех же битов: `-7n` → `18446744073709551609`.
@@ -77,6 +79,8 @@ integer-поля строк — bigint. `maxRows` по умолчанию 100, �
 именам и дочерним узлам. Каталожный XMD остаётся на сервере: Node не угадывает тип
 по тексту. Дубликаты имён группируются в массив; schema multi сохраняет singleton.
 XML attributes, mixed text родителей и XML identity в data-проекцию не входят.
+
+Если нужен результат запроса, используйте `api.xquery({query,maxRows})`. Внутри `api.execute` выражение `return XQuery(query);` может вернуть ленивую выборку (`XmHookSeq` на проверенной Linux-ноде). Её проекция завершается ошибкой фазы `result`. Чтобы вернуть из скрипта до 10 строк, используйте `return ArraySelectAll(ArrayRange(XQuery(query), 0, 10));`. Полученный массив XML-элементов проецируется по обычным правилам.
 
 Приватный carrier хранит имена записей парами и JSON-экранирует строки. Integer/real
 остаются native typed leaves в SOAP. Это сохраняет ключи вроде SQL aliases с

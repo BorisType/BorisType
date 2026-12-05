@@ -4,7 +4,7 @@
 
 Для доступа нужны штатная Basic-аутентификация, флаг АРМ и роль `admin`. Именованные маршруты проверяют их перед каждым запросом. Адаптер `/api/spxml/CallMethod` также передаёт вызов штатному диспетчеру WebSoft. Проекты с собственными правилами входа проверяют этот режим на своей конфигурации.
 
-`btc exec diagnostic.bs` читает локальный файл и передаёт код штатному административному диспетчеру через JSON-адаптер Kestrel. Так действуют штатная проверка прав на вызов метода и авторство WebSoft. Команда возвращает значение, вывод `print` и ошибку исполнения. При потере ответа проверьте результат на стенде перед повтором.
+`btc exec diagnostic.bs` читает локальный файл и передаёт код штатному административному диспетчеру через JSON-адаптер Kestrel. Так действуют штатная проверка прав на вызов метода и авторство WebSoft. При успехе поле `value` в JSON содержит значение из `return`. При ошибке скрипта команда возвращает JSON с полем `error` и завершается с кодом 1. При потере ответа проверьте результат на стенде перед повтором.
 
 Физический корень файловых операций определяет WebSoft через `AppDirectoryPath()`. Пути проекта отсчитываются от `x-local://`. Общие файловые операции защищают каталог компонента, состояние установщика и квитанции пакетов. В кластере работа с файлами и установка компонента относятся к ответившей ноде. `push` и auto-push в `dev` загружают всё дерево `dist/` через `WshcmUploader` в `x-local://`. Затем выполняются загрузчик служебных объектов и инициализация модулей. При ошибке активации CLI сообщает об уже состоявшейся загрузке. Ранее выполненные изменения могут сохраниться.
 
@@ -31,6 +31,7 @@ node packages/dotnet/probes/HttpMapping/Cli/verify-objects.mjs
 node packages/dotnet/probes/HttpMapping/Cli/verify-query-commands.mjs
 node packages/dotnet/probes/HttpMapping/Cli/verify-package-commands.mjs
 node packages/dotnet/probes/HttpMapping/Cli/verify-package-schemas.mjs
+node packages/dotnet/probes/HttpMapping/Cli/verify-execute-documents.mjs
 WSHCM_TRANSPORT=kestrel pnpm --filter @boristype/ws-client test:e2e:values
 ```
 

@@ -1,1 +1,1 @@
-print(CurRequest.AuthLogin); return -7;
+return {login: CurRequest.AuthLogin, number: -7};

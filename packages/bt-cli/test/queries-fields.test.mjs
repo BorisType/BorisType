@@ -54,6 +54,28 @@ function requestFrom(script) {
   return JSON.parse(JSON.parse('"' + literal.replace(/\\'/g, "'") + '"'));
 }
 
+test("exec writes a value or a script error to stdout and sets the exit code", async (t) => {
+  const { run } = await fixture(t, (call) => {
+    const result =
+      call === 1
+        ? '<ok VALUE-TYPE="bool">1</ok><value VALUE-TYPE="integer">-9007199254740993</value>'
+        : '<ok VALUE-TYPE="bool">0</ok><error VALUE-TYPE="Object"><phase VALUE-TYPE="string">execution</phase>' +
+          '<message VALUE-TYPE="string">"Native failure"</message></error>';
+    return '<Result VALUE-TYPE="Object">' + result + "</Result>";
+  });
+  const dir = await mkdtemp(join(tmpdir(), "btc-exec-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const script = join(dir, "script.bs");
+  await writeFile(script, 'return Int("-9007199254740993");');
+  assert.deepEqual(JSON.parse((await run(["exec", script])).stdout), { ok: true, value: "-9007199254740993" });
+  await writeFile(script, 'throw "Native failure";');
+  await assert.rejects(run(["exec", script]), (err) => {
+    assert.equal(err.code, 1);
+    assert.deepEqual(JSON.parse(err.stdout), { ok: false, error: { phase: "execution", message: "Native failure" } });
+    return true;
+  });
+});
+
 test("xquery reads UTF-8 files or stdin and preserves exact rows and truncation metadata", async (t) => {
   const { run, calls } = await fixture(
     t,

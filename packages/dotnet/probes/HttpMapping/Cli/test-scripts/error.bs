@@ -1,1 +1,1 @@
-print("before"); throw "expected test error";
+throw "expected test error";

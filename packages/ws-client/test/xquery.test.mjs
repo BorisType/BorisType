@@ -26,6 +26,7 @@ function evaluatorFor(items, observe = () => {}) {
           return typeof value;
         },
         ObjectType(value) {
+          if (value instanceof XmlDocument) return "XmDoc";
           return value?.__xml ? "XmElem" : Array.isArray(value) ? "JsArray" : "JsObject";
         },
         GetObjectProperty: (value, name) => value[name],
@@ -37,6 +38,12 @@ function evaluatorFor(items, observe = () => {}) {
       return structuredClone({ ...value, returnedRows: BigInt(value.returnedRows) });
     },
   };
+}
+
+class XmlDocument {
+  constructor(root) {
+    this.TopElem = root;
+  }
 }
 
 function xml(name, type, value, children = [], multi = false) {
@@ -88,6 +95,14 @@ test("public helper projects native typed XML fields and escaped strings", async
     truncated: false,
     limitReason: null,
   });
+});
+
+test("a document projects like its root at any depth; ordinary TopElem fields are preserved", async () => {
+  const root = xml("row", "", undefined, [xml("id", "integer", 9007199254740993n)]);
+  const doc = new XmlDocument(root);
+  const { rows } = await adapter.executeXQuery(evaluatorFor([doc, root, { nested: [doc], TopElem: "user field" }]), "documents");
+  const expected = { id: 9007199254740993n };
+  assert.deepEqual(rows, [expected, expected, { nested: [expected], TopElem: "user field" }]);
 });
 
 test("query reaches XQuery unchanged as data and metadata bounds whole rows", async () => {
