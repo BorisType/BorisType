@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { XMLParser } from "fast-xml-parser";
 import { parseResponse, renderRequest } from "../build/soap-utils.js";
@@ -114,13 +115,11 @@ test("SOAP arrays decode repeated e, single e and empty arrays recursively", () 
   );
 });
 
-test("SOAP object keys preserve namespace prefixes and prototype names safely", () => {
-  const result = parseResponse(
-    response(
-      `<Result VALUE-TYPE="Object" xmlns:p="urn:test"><p:id VALUE-TYPE="integer">1</p:id><id VALUE-TYPE="integer">2</id><__proto__ VALUE-TYPE="Object"><polluted VALUE-TYPE="bool">1</polluted></__proto__><constructor VALUE-TYPE="string">own</constructor></Result>`,
-    ),
-  );
-  assert.deepEqual(Object.keys(result), ["p:id", "id", "__proto__", "constructor"]);
+test("SOAP object keys preserve namespace prefixes and prototype names safely", async () => {
+  const xml = await readFile(new URL("./fixtures/soap-object-qnames.xml", import.meta.url), "utf8");
+  const result = parseResponse(xml);
+  assert.deepEqual(Object.keys(result), ["p:id", "id", "q:id", "__proto__", "constructor"]);
+  assert.equal(result["q:id"], 3n);
   assert.equal(result["p:id"], 1n);
   assert.equal(result.id, 2n);
   assert.deepEqual(result.__proto__, { polluted: true });

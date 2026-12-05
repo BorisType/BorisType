@@ -8,7 +8,13 @@ function BtCatalogObjectName(form) {
 }
 
 // Enumerate metadata provided by HCM. Document names and catalog names are independent.
-function BtListObjectTypes(_btTypesReq) {
+function BtCanReflectType(checkedUrls, url) {
+    if (checkedUrls == undefined) return true;
+    try { return checkedUrls[url] == true; }
+    catch (missing) { return false; }
+}
+
+function BtListObjectTypes(_btTypesReq, checkedUrls, collectUrls) {
     var _btTypesMaxSource = 4096;
     var _btTypesItems = [];
     var _btTypesPage = [];
@@ -23,6 +29,7 @@ function BtListObjectTypes(_btTypesReq) {
     var _btTypesIndex;
     var _btTypesItem;
     var _btCatalogObjectType;
+    var urls = [];
     try {
         if (_btTypesReq.kind != 'catalog') {
             _btTypesCount = ArrayCount(common.exchange_object_types);
@@ -60,6 +67,11 @@ function BtListObjectTypes(_btTypesReq) {
                 for (_btTypesIndex = 0; _btTypesIndex < _btTypesCount; _btTypesIndex++) {
                     _btTypesUrl = _btTypesRecords[_btTypesIndex];
                     if (DataType(_btTypesUrl) != 'string' || _btTypesUrl == '') throw 'The registered catalog registry contains an invalid form URL';
+                    if (collectUrls) {
+                        if (StrLen(_btTypesUrl) <= 2048) urls.push(_btTypesUrl);
+                        continue;
+                    }
+                    if (!BtCanReflectType(checkedUrls, _btTypesUrl)) throw 'The registered catalog form cannot be inspected by the direct transport';
                     _btTypesForm = FetchForm(_btTypesUrl);
                     _btTypesName = String(_btTypesForm.TopElem.Name);
                     if (_btTypesName == '') throw 'The registered catalog has no form root name';
@@ -83,7 +95,10 @@ function BtListObjectTypes(_btTypesReq) {
                 if (_btTypesRecord.kind == 'catalog' || _btTypesRecord.isHier) _btTypesItem.isHier = _btTypesRecord.isHier;
                 if (_btTypesRecord.kind == 'catalog' && DataType(_btTypesRecord.objectType) == 'string')
                     _btTypesItem.objectType = _btTypesRecord.objectType == '' ? null : _btTypesRecord.objectType;
-                if (_btTypesRecord.kind == 'object' && _btTypesRecord.formUrl != '') {
+                if (collectUrls) {
+                    // Objects sort before catalogs, so their page positions are already final.
+                    if (_btTypesRecord.formUrl != '' && StrLen(_btTypesRecord.formUrl) <= 2048) urls.push(_btTypesRecord.formUrl);
+                } else if (_btTypesRecord.kind == 'object' && _btTypesRecord.formUrl != '' && BtCanReflectType(checkedUrls, _btTypesRecord.formUrl)) {
                     try {
                         _btTypesForm = FetchForm(_btTypesRecord.formUrl);
                         if (!_btTypesForm.IsCatalog && _btTypesForm.TopElem.Name == _btTypesRecord.name)
@@ -95,6 +110,7 @@ function BtListObjectTypes(_btTypesReq) {
                 _btTypesPage.push(_btTypesItem);
             }
         }
+        if (collectUrls) return EncodeJson(urls);
         var _btTypesJson = EncodeJson({ok:true,total:_btTypesCount,offset:_btTypesReq.offset,limit:_btTypesReq.limit,
             items:_btTypesPage,sources:_btTypesSources});
         if (StrLen(_btTypesJson) <= 262144) return _btTypesJson;
@@ -108,4 +124,14 @@ function BtListObjectTypes(_btTypesReq) {
     }
 }
 
-return EncodeJson(BtListObjectTypes(ParseJson('${request}')));
+function BtReadRegistryPage(json) {
+    return BtListObjectTypes(ParseJson(json), undefined, false);
+}
+
+function BtRegistryFormUrls(json) {
+    return BtListObjectTypes(ParseJson(json), undefined, true);
+}
+
+function BtReadCheckedRegistryPage(json, checkedJson) {
+    return BtListObjectTypes(ParseJson(json), ParseJson(checkedJson), false);
+}

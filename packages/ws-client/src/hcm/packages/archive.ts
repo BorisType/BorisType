@@ -1,6 +1,5 @@
-import { constants } from "node:fs";
-import { lstat, open } from "node:fs/promises";
-import { isAbsolute, posix } from "node:path";
+import { posix } from "node:path";
+import { openTransferSource } from "../local-file-access.js";
 import { crc32 } from "node:zlib";
 import { SaxesParser } from "saxes";
 import { fromBufferPromise, getFileNameLowLevel, parseExtraFields, type ZipFile } from "yauzl";
@@ -356,27 +355,33 @@ function inspectContents(archive: Archive): PackageArchivePart[] {
   return packages;
 }
 
-/** Inspect bounded ZIP bytes in memory. Entry paths are never used as filesystem destinations. */
-export async function inspectPackageArchive(localPath: string): Promise<PackageArchiveInspection> {
-  if (!isAbsolute(localPath)) throw new Error("Package path must be absolute");
-  if (!(await lstat(localPath)).isFile()) throw new Error("Package must be a regular file");
-  const file = await open(localPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  const chunks: Buffer[] = [];
-  let size = 0;
+/** Read one bounded snapshot from an admitted file handle, even if the original path is later replaced. */
+export async function readPackageBytes(localPath: string, sourceDirectory?: string): Promise<Buffer> {
+  const file = await openTransferSource(localPath, "packages", sourceDirectory);
   try {
-    const stat = await file.stat();
-    if (!stat.isFile()) throw new Error("Package must be a regular file");
-    if (stat.size > MAX_ARCHIVE_BYTES) throw new Error("Package ZIP size exceeds 128 MiB limit");
-    for await (const chunk of file.createReadStream({ autoClose: false })) {
-      const data = chunk as Buffer;
-      size += data.length;
-      if (size > MAX_ARCHIVE_BYTES) throw new Error("Package ZIP size exceeds 128 MiB limit");
-      chunks.push(data);
+    const before = await file.stat({ bigint: true });
+    if (!before.isFile()) throw new Error("Package must be a regular file");
+    if (before.size > MAX_ARCHIVE_BYTES) throw new Error("Package ZIP size exceeds 128 MiB limit");
+    const bytes = Buffer.allocUnsafe(Number(before.size));
+    let offset = 0;
+    while (offset < bytes.length) {
+      const { bytesRead } = await file.read(bytes, offset, bytes.length - offset, offset);
+      if (!bytesRead) throw new Error("Package source changed while reading");
+      offset += bytesRead;
     }
+    const after = await file.stat({ bigint: true });
+    if (after.size !== before.size || after.mtimeNs !== before.mtimeNs || after.ctimeNs !== before.ctimeNs)
+      throw new Error("Package source changed while reading");
+    return bytes;
   } finally {
     await file.close();
   }
+}
+
+/** Inspect bounded ZIP bytes in memory. Entry paths are never used as filesystem destinations. */
+export async function inspectPackageArchive(source: string | Buffer): Promise<PackageArchiveInspection> {
+  const bytes = typeof source === "string" ? await readPackageBytes(source) : source;
   const budget: Budget = { totalEntries: 0, expandedBytes: 0 };
-  const archive = await readArchive(Buffer.concat(chunks, size), 1, budget);
+  const archive = await readArchive(bytes, 1, budget);
   return { packages: inspectContents(archive), ...budget };
 }

@@ -15,6 +15,7 @@ export async function withStand(run) {
       .sort();
   const baseline = inventory();
   const client = new WshcmClient({
+    transport: process.env.WSHCM_TRANSPORT ?? "soap",
     host: process.env.WSHCM_HOST ?? "localhost",
     port: Number(process.env.WSHCM_PORT ?? 80),
     overHttps: false,

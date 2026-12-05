@@ -13,6 +13,8 @@ minimumReleaseAge: 20160
 minimumReleaseAgeStrict: true
 minimumReleaseAgeIgnoreMissingTime: false
 minimumReleaseAgeExclude:
+  # Critical Windows fixes; this release reaches 14 days on 2026-12-13.
+  - "cross-spawn@7.1.2"
   - "@boristype/bt-cli"
   - "@boristype/bt-ir"
   - "@boristype/runtime"

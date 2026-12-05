@@ -1,0 +1,24 @@
+// Disposable stand fixture. Only delete document IDs allocated by this invocation.
+var saved = [];
+var authors = [];
+var doc;
+var record;
+try {
+    for (var i = 0; i < 2; i++) {
+        doc = OpenNewDoc("x-local://wtv/wtv_cost_center.xmd");
+        doc.BindToDb(DefaultDb);
+        doc.TopElem.name = "BorisType direct transport acceptance";
+        saved.push(doc.DocID);
+        doc.Save();
+    }
+    for (i = 0; i < ArrayCount(saved); i++) {
+        record = OpenDoc(UrlFromDocID(saved[i])).TopElem;
+        authors.push({id:record.id.Value, createdBy:record.doc_info.creation.user_login.Value,
+                      editedBy:record.doc_info.modification.user_login.Value});
+    }
+} catch (err) {
+    throw err;
+} finally {
+    for (i = 0; i < ArrayCount(saved); i++) DeleteDoc(UrlFromDocID(saved[i]));
+}
+return authors;

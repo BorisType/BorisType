@@ -1,15 +1,12 @@
-import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { callManagedFile } from "./managed-files.js";
 import { deleteResponse, editResponse, listResponse, readResponse, writeResponse } from "./file-contract.js";
 import { searchResponse } from "./search-contract.js";
 import { ReadState } from "./read-state.js";
-import { buildScript } from "./load.js";
 import { wshcmSchemas } from "./schemas.js";
 import type { WshcmEvaluator } from "./types.js";
 
 type Input<K extends keyof typeof wshcmSchemas.files> = z.input<(typeof wshcmSchemas.files)[K]>;
-const searchTemplate = readFileSync(new URL("../../resources/search-files.bs", import.meta.url), "utf8");
 const mkdirResponse = z.strictObject({ apiVersion: z.literal(2), created: z.boolean() });
 const moveResponse = z.strictObject({ apiVersion: z.literal(2), moved: z.literal(true) });
 const infoResponse = z
@@ -106,11 +103,7 @@ export class WshcmFiles {
 
   async search(input: Input<"search">) {
     const { path, ...request } = wshcmSchemas.files.search.parse(input);
-    const wire = await this.evaluator.eval(buildScript(searchTemplate, { path, request: JSON.stringify(request) }));
-    if (typeof wire !== "string") throw new Error("Expected JSON string carrier from WSHCM search");
-    const json: unknown = JSON.parse(wire);
-    if (typeof json !== "string") throw new Error("Expected a string DLL response inside the search carrier");
-    const result = searchResponse.parse(JSON.parse(json));
+    const result = await callManagedFile(this.evaluator, "FindJson", path, request, searchResponse);
     if (Buffer.byteLength(JSON.stringify({ root: path, ...result }), "utf8") > 262144) {
       // Account for the URL envelope in the final UTF-8 output budget.
       const matches: typeof result.matches = [];

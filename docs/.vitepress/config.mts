@@ -69,6 +69,7 @@ export default defineConfig({
         items: [
           { text: "btconfig.json", link: "/reference/btconfig" },
           { text: "btconfig.properties", link: "/reference/btconfig-properties" },
+          { text: "Работа со стендом через btc", link: "/reference/hcm-cli" },
           { text: "Типы пакетов", link: "/reference/package-types" },
           { text: "Команда artifact", link: "/reference/artifact-command" },
         ],

@@ -313,6 +313,10 @@ function BtCfApply(owner, node, req, role) {
 }
 
 function BtCustomFields(req) {
+    return BtCustomFieldsCore(req, false);
+}
+
+function BtCustomFieldsCore(req, direct) {
     var phase = 'read';
     var status = 'not_attempted';
     try {
@@ -330,7 +334,14 @@ function BtCustomFields(req) {
         if (req.operation == 'get') return {ok:true,snapshot:before,definition:BtCfDescribe(node)};
 
         phase = 'validate';
-        var user = tools.get_cur_user();
+        var user;
+        if (direct) {
+            var actor = LdsCurUserID;
+            if (actor == undefined || actor == 0) throw 'AccessDenied: Missing authenticated employee';
+            var employee = OpenDoc(UrlFromDocID(actor));
+            if (employee.DocID != actor || employee.TopElem.Name != 'collaborator') throw 'AccessDenied: Invalid authenticated employee';
+            user = employee.TopElem;
+        } else user = tools.get_cur_user();
         if (user == undefined || user == null || !user.access.access_role.HasValue || user.access.access_role.Value == 'read_only')
             throw 'AccessDenied: A user with write access is required';
         if (before.url != req.expected.url || before.xml != req.expected.xml)
@@ -371,4 +382,6 @@ function BtCustomFields(req) {
     }
 }
 
-return EncodeJson(EncodeJson(BtCustomFields(ParseJson('${request}'))));
+function BtReadOrPatchCustomFields(json) {
+    return EncodeJson(BtCustomFieldsCore(ParseJson(json), true));
+}

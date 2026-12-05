@@ -1,6 +1,10 @@
 // XmlReader reads plain XML from memory. Its default DTD policy is Prohibit.
 // Passing the base URI selects the Stream overload in the HCM .NET bridge.
 function BtReadStartupXml(xmlText, objectType, idDecimalString) {
+    return BtReadDocumentXml(xmlText, objectType, idDecimalString, 'startup');
+}
+
+function BtReadDocumentXml(xmlText, objectType, idDecimalString, mode) {
     var size = StrLen(xmlText);
     if (size == 0 || size > 262144) throw 'Startup XML exceeds the 1-262144 byte range';
     // UTF-16/32 markup contains NUL bytes. XmlReader otherwise auto-detects those encodings even without a declaration.
@@ -14,7 +18,7 @@ function BtReadStartupXml(xmlText, objectType, idDecimalString) {
         stream.Position = 0;
         var settings = xml.CreateClassObject('System.Xml.XmlReaderSettings');
         reader = xml.CallClassStaticMethod('System.Xml.XmlReader', 'Create', [stream, settings, '']);
-        return BtStartupXmlPlan(reader, objectType, idDecimalString);
+        return BtStartupXmlPlan(reader, objectType, idDecimalString, mode);
     }
     catch (xmlError) { throw xmlError; }
     finally {
@@ -68,7 +72,7 @@ function BtStartupXmlDate(assembly, text, datePattern) {
     return year + '-' + month + '-' + day + 'T' + hour + ':' + minute + ':' + second;
 }
 
-function BtStartupXmlPlan(reader, objectType, idDecimalString) {
+function BtStartupXmlPlan(reader, objectType, idDecimalString, documentMode) {
     var plan = {root:'', formUrl:'', nodes:[]};
     var frames = []; var siblingGroups = [];
     var idSeen = false;
@@ -101,13 +105,13 @@ function BtStartupXmlPlan(reader, objectType, idDecimalString) {
             if (reader.MoveToFirstAttribute()) {
                 do {
                     attr = reader.Name; value = reader.Value;
-                    if (attr == 'bt-mode') {
+                    if (attr == 'bt-mode' && documentMode != 'create' && documentMode != 'replace') {
                         if (value != 'merge' && value != 'replace' && value != 'replace-array' && value != 'clear' && value != 'remove')
                             throw 'Unknown XML bt-mode';
                         if ((depth == 0 && value != 'merge') || (depth == 1 && name == 'id')) throw 'Invalid mode on root or identity';
                         mode = value;
                     }
-                    else if (attr == 'default') {
+                    else if (attr == 'default' && documentMode == 'startup') {
                         if (value != 'true' && value != 'false') throw 'Expected default="true" or default="false"';
                         initialOnly = value == 'true';
                     }
@@ -166,7 +170,7 @@ function BtStartupXmlPlan(reader, objectType, idDecimalString) {
         }
         if (node.mode == 'clear' && (node.hasElements || node.text != '')) throw 'XML clear requires an empty placeholder';
         if (depth == 1 && node.name == 'id') {
-            if (idSeen || node.hasElements || node.integer != idDecimalString) throw 'Startup XML id must match its filename';
+            if (documentMode == 'create' || idSeen || node.hasElements || node.integer != idDecimalString) throw 'Startup XML id must match its filename';
             idSeen = true;
         }
     }

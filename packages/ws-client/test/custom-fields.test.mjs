@@ -26,8 +26,7 @@ const wire = (data) => JSON.stringify(JSON.stringify(data));
 
 test("deleting an access-restricted page or template requires an administrator", () => {
   const native = readFileSync(new URL("../resources/custom-field-definitions.bs", import.meta.url), "utf8");
-  const functions = native.slice(0, native.lastIndexOf("\nreturn EncodeJson"));
-  const source = functions.replace(/for \((\w+) in (req\.operations|node\.sheets|node\.fields)\)/g, "for ($1 of $2)");
+  const source = native.replace(/for \((\w+) in (req\.operations|node\.sheets|node\.fields)\)/g, "for ($1 of $2)");
   for (const operation of [{ op: "removePage", id: "details" }, { op: "removeTemplate" }]) {
     const deleted = [];
     const page = { user_access_role: { HasValue: true }, user_group_id: { HasValue: false }, Delete: () => deleted.push("page") };
@@ -58,6 +57,28 @@ function api(handler) {
     },
   }).customFields;
 }
+
+test("direct custom field calls use the fixed route, reuse the scope snapshot and preserve save uncertainty", async () => {
+  const calls = [];
+  const sdk = new WshcmApi({
+    eval: () => assert.fail("unexpected evaluator"),
+    directPlatformCall: async (route, input) => {
+      assert.equal(route, "custom-fields");
+      calls.push(input);
+      if (input.operation === "get") return JSON.stringify({ ok: true, snapshot, definition: empty });
+      if (input.dryRun) return JSON.stringify({ ok: true, snapshot, definition: empty, changed: false, writeStatus: "not_attempted" });
+      throw new Error("connection lost");
+    },
+  }).customFields;
+  const { revision } = await sdk.get({ scope });
+  await sdk.patch({ scope, revision, operations, dryRun: true });
+  await assert.rejects(sdk.patch({ scope, revision, operations }), (e) => e.details.writeStatus === "unknown");
+  assert.deepEqual(
+    calls.map((call) => call.operation),
+    ["get", "patch", "patch"],
+  );
+  assert.deepEqual(calls[1].expected, snapshot);
+});
 
 test("SDK template discovery sends page bounds and returns a compact list", async () => {
   const listing = {

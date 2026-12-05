@@ -1,0 +1,11 @@
+{
+  "name": "bt_cli_transport_v1",
+  "code": "bt_cli_transport_v1",
+  "version": "1.0.0",
+  "description": "Experimental CLI transport",
+  "author": "BorisType",
+  "type": "standard",
+  "onFailure": "warn",
+  "enableByDefault": true,
+  "dependencies": {}
+}

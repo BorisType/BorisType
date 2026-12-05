@@ -1,11 +1,11 @@
 // имя целевого файла для загрузки (обычный файл или директория)
-var sFileName = '{{file_name}}' // string
+var sFileName = '${file_name}' // string
 // путь назначения для загрузки
-var sDestPath = '{{dest_path}}' // string
+var sDestPath = '${dest_path}' // string
 // временная директория на всю сессию процесса загрузки файлов
-var sTempPath = '{{temp_path}}' // string
+var sTempPath = '${temp_path}' // string
 // перечень относительных путей всех загружаемых файлов
-var sarrFileList = ParseJson('{{file_paths}}'); // string[]
+var sarrFileList = ParseJson('${file_paths}'); // string[]
 
 function main() {
     joinAllFiles();

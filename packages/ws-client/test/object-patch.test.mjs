@@ -593,3 +593,39 @@ test("startup defaults distinguish existing and newly inserted keyed rows and re
   ])
     assert.throws(() => apply(body), /default.*replac/i);
 });
+
+test("direct mutations pass XML and an exact snapshot without trusting client-computed nodes or dispatching SOAP", async () => {
+  const xml = "<sample><name>before</name></sample>";
+  const updated = "<sample><name>after</name></sample>";
+  const expected = { formUrl, xml, schemaXml: "<sample/>" };
+  const calls = [];
+  const api = new WshcmApi({
+    eval: () => assert.fail("SOAP evaluator must not be used"),
+    async directObjectRead(operation, input) {
+      assert.equal(operation, "get_object");
+      assert.equal(input.id, id);
+      return JSON.stringify({ ok: true, id, root: "sample", ...expected });
+    },
+    async directPlatformCall(route, request) {
+      assert.equal(route, "objects/mutate");
+      calls.push(JSON.parse(JSON.stringify(request)));
+      const { mode } = request;
+      if (mode === "trash") return JSON.stringify({ ok: true, id, mode, deleteStatus: "deleted" });
+      const result = { ok: true, id, formUrl, root: "sample", xml: updated, writeStatus: "saved" };
+      if (mode === "patch") Object.assign(result, { changed: true, dryRun: true, writeStatus: "not_attempted" });
+      return JSON.stringify(result);
+    },
+  });
+  const token = async () => (await api.objects.get({ id })).readToken;
+  const patch = await api.objects.patch({ id, xml: updated, readToken: await token(), dryRun: true });
+  assert.equal(patch.writeStatus, "not_attempted");
+  assert.equal((await api.objects.save({ mode: "create", formUrl, xml: updated })).id, id);
+  await api.objects.save({ mode: "replace", id, readToken: await token(), xml: updated });
+  await api.objects.delete({ id, readToken: await token() });
+  assert.deepEqual(calls, [
+    { mode: "patch", formUrl, id, xml: updated, dryRun: true, expected },
+    { mode: "create", formUrl, id: "", xml: updated },
+    { mode: "replace", formUrl, id, xml: updated, expected },
+    { mode: "trash", formUrl, id, expected },
+  ]);
+});

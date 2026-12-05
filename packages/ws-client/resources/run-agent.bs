@@ -59,4 +59,6 @@ function BtRunAgent(request) {
     }
 }
 
-return EncodeJson(BtRunAgent(ParseJson('${request}')));
+function BtRunAgentJson(json) {
+    return EncodeJson(BtRunAgent(ParseJson(json)));
+}

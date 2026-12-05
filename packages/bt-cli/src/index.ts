@@ -1,14 +1,20 @@
 #!/usr/bin/env node
 
 import { COMPILE_MODES, DEFAULT_COMPILE_MODE } from "@boristype/bt-ir";
-import { Option, program } from "commander";
+import { Command, Option, program } from "commander";
 import packageInfo from "../package.json";
 
 import { initCommand, buildCommand, linkCommand, artifactCommand, devCommand, pushCommand } from "./cli/commands";
 import type { BtcCompileOptions } from "./core/building/types";
+import { uploadCommand, execCommand, filesCommand } from "./cli/commands/remote";
 import { downloadCommand } from "./cli/commands/download";
 import { objectsApplyCommand } from "./cli/commands/objects";
-import type { PushCommandOptions } from "./core/pushing/types";
+import { systemInfoCommand } from "./cli/commands/system";
+import { registerObjectManagement } from "./cli/commands/object-management";
+import { registerPackageManagement } from "./cli/commands/package-management";
+import { registerQueriesFields } from "./cli/commands/queries-fields";
+import { jsonOutput } from "./cli/commands/platform";
+import { registerFileManagement } from "./cli/commands/files-management";
 
 // Реэкспорт типов для обратной совместимости
 export type { BtcCompileOptions, BtcConfiguration } from "./core/building/types";
@@ -64,53 +70,67 @@ program
     await artifactCommand(options);
   });
 
-// Команда dev
+function transportOption() {
+  return new Option("--transport <name>", "HCM transport (Kestrel stages its component on first use and requires a node restart)").choices([
+    "soap",
+    "kestrel",
+  ]);
+}
+
+function remoteOptions(command: Command) {
+  return command
+    .addOption(transportOption())
+    .option("--host <host>", "WSHCM server host")
+    .option("--port <port>", "WSHCM server port", Number)
+    .option("--username <username>", "Username for authentication")
+    .option("--password <password>", "Password for authentication")
+    .option("--https", "Use HTTPS", command.name() === "push" ? false : undefined);
+}
+
 program
   .command("dev")
   .description("Start development mode with watch")
+  .addOption(transportOption())
   .option("--no-push", "Disable auto-push to WSHCM server after linking")
-  .action(async (options: { push?: boolean }) => {
-    await devCommand({ push: options.push });
-  });
+  .action(devCommand);
 
-// Команда push (загрузка dist на WSHCM сервер)
-program
-  .command("push")
-  .description("Upload dist folder to WSHCM server")
-  .option("--host <host>", "WSHCM server host (default: localhost)")
-  .option("--port <port>", "WSHCM server port (default: 80)", parseInt)
-  .option("--username <username>", "Username for authentication (default: user1)")
-  .option("--password <password>", "Password for authentication (default: user1)")
-  .option("--https", "Use HTTPS instead of HTTP", false)
-  .action(async (options: PushCommandOptions) => {
-    await pushCommand(options);
-  });
+remoteOptions(program.command("push").description("Upload the full dist tree to HCM and run its module initializers.")).action(pushCommand);
 
-program
-  .command("download <source> <destination>")
-  .description("Download a physical HCM file or directory tree to a new local path")
+remoteOptions(
+  program.command("download <source> <destination>").description("Download a physical HCM file or directory tree to a new local path"),
+)
   .option("--chunk-size <bytes>", "Raw bytes per request (default 262144, maximum 4194304)", Number)
-  .option("--host <host>", "WSHCM server host")
-  .option("--port <port>", "WSHCM server port", Number)
-  .option("--username <username>", "Username for authentication")
-  .option("--password <password>", "Password for authentication")
-  .option("--https", "Use HTTPS")
   .action(downloadCommand);
 
-program
-  .command("objects")
-  .description("Manage individual platform objects")
-  .command("apply <file>")
-  .description("Create or patch one HCM object from <objectType>/<decimal ID>.xml")
-  .option("--dry-run", "Preview the changes on the server")
-  .option("--host <host>", "WSHCM server host")
-  .option("--port <port>", "WSHCM server port")
-  .option("--username <username>", "Username for authentication")
-  .option("--password <password>", "Password for authentication")
-  .option("--https", "Use HTTPS")
-  .action(objectsApplyCommand);
+remoteOptions(program.command("upload <source> <destination>").description("Upload a file or directory to an HCM directory in chunks"))
+  .option("--chunk-size <bytes>", "Raw bytes per batch (default and maximum 4194304)", Number)
+  .action(uploadCommand);
 
-program.parseAsync(process.argv).catch((error: Error) => {
-  console.error(error.message);
+remoteOptions(
+  program.command("exec <file>").description("Run a local UTF-8 BorisScript file once as the authenticated administrator and print JSON."),
+).action(execCommand);
+
+const files = remoteOptions(
+  program.command("files").description("Manage HCM files. Without a subcommand, read one {method,input} JSON per line from stdin."),
+).action(filesCommand);
+registerFileManagement(files, remoteOptions);
+
+const objects = program.command("objects").description("Manage individual platform objects");
+remoteOptions(objects.command("apply <file>").description("Create or patch one HCM object from <objectType>/<decimal ID>.xml"))
+  .option("--dry-run", "Preview the changes on the server")
+  .action(objectsApplyCommand);
+registerObjectManagement(objects, remoteOptions);
+registerPackageManagement(program, remoteOptions);
+registerQueriesFields(program, remoteOptions);
+
+const system = program.command("system").description("Inspect the answering HCM node");
+remoteOptions(system.command("info").description("Show HCM, database and OS versions and active settings"))
+  .option("--report", "Return the full native About report, including configuration")
+  .option("--json", "Print the SDK result as JSON")
+  .action(systemInfoCommand);
+
+program.parseAsync(process.argv).catch((error: unknown) => {
+  if (error instanceof Error && "details" in error) console.error(jsonOutput(error.details));
+  else console.error(error instanceof Error ? error.message : String(error));
   process.exitCode = 1;
 });

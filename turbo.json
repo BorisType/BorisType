@@ -30,6 +30,8 @@
         "$TURBO_ROOT$/global.json",
         "$TURBO_ROOT$/packages/dotnet/Directory.*.props",
         "$TURBO_ROOT$/packages/dotnet/src/**",
+        "$TURBO_ROOT$/packages/dotnet/probes/HttpMapping/Cli/**",
+        "$TURBO_ROOT$/packages/bt-cli/resources/startup-*.bs",
         "$TURBO_ROOT$/packages/dotnet/tools/AssemblyIdentity/**",
         "!$TURBO_ROOT$/packages/dotnet/**/bin/**",
         "!$TURBO_ROOT$/packages/dotnet/**/obj/**"

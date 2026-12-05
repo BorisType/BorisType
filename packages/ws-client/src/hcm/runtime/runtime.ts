@@ -12,6 +12,7 @@ import {
   WshcmRuntimeError,
   type RuntimeStatus,
   type RuntimeBuildIdentity,
+  type RuntimeComponentDescriptor,
 } from "./contracts.js";
 
 const bootstrapTemplate = readFileSync(new URL("../../../resources/runtime-bootstrap.bs", import.meta.url), "utf8");
@@ -33,11 +34,46 @@ function localFailure(reason: string, expected: RuntimeBuildIdentity | null, err
   );
 }
 
-function parseCarrier(wire: unknown, maxBytes: number): unknown {
+export function parseCarrier(wire: unknown, maxBytes: number): unknown {
   if (typeof wire !== "string" || Buffer.byteLength(wire, "utf8") > maxBytes * 6 + 2) throw new Error("Invalid runtime response carrier");
   const text: unknown = JSON.parse(wire);
   if (typeof text !== "string" || Buffer.byteLength(text, "utf8") > maxBytes) throw new Error("Invalid runtime response size");
   return JSON.parse(text);
+}
+
+/** Verify the exact helper bytes on the server before resolving the managed assembly. */
+export async function verifyBootstrap(
+  evaluator: WshcmEvaluator,
+  installationName: string,
+  bootstrap: RuntimeComponentDescriptor,
+  bootstrapPayload: Record<string, string>,
+  expected: RuntimeBuildIdentity | null,
+) {
+  const request = {
+    installationName,
+    id: bootstrap.id,
+    uploadId: randomUUID(),
+    files: bootstrap.files.map((file) => ({ path: file.path, base64: bootstrapPayload[file.path] })),
+  };
+  let response;
+  try {
+    response = bootstrapResponse.parse(
+      parseCarrier(await evaluator.eval(buildScript(bootstrapTemplate, { request: JSON.stringify(request) })), 12582912),
+    );
+  } catch (error) {
+    throw localFailure("BootstrapTransportError", expected, error);
+  }
+  if (Object.keys(response.files).length !== bootstrap.files.length)
+    throw localFailure("BootstrapArtifactMismatch", expected, "Unexpected helper files");
+  for (const file of bootstrap.files) {
+    const encoded = response.files[file.path];
+    if (
+      encoded === undefined ||
+      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded) ||
+      !matchesArtifact(Buffer.from(encoded, "base64"), file)
+    )
+      throw localFailure("BootstrapArtifactMismatch", expected, "Helper readback does not match packaged bytes");
+  }
 }
 
 /** Automatically installs packaged dependencies and reports actual loaded code in the answering process. */
@@ -88,31 +124,7 @@ export class WshcmRuntime {
       const fingerprint = JSON.stringify(manifest.bootstrap);
       if (this.verifiedBootstrap !== fingerprint) {
         this.inspectNext = false;
-        const request = {
-          installationName: this.installationName,
-          id: manifest.bootstrap.id,
-          uploadId: randomUUID(),
-          files: manifest.bootstrap.files.map((file) => ({ path: file.path, base64: bootstrapPayload[file.path] })),
-        };
-        let response;
-        try {
-          response = bootstrapResponse.parse(
-            parseCarrier(await this.evaluator.eval(buildScript(bootstrapTemplate, { request: JSON.stringify(request) })), 12582912),
-          );
-        } catch (error) {
-          throw localFailure("BootstrapTransportError", expected, error);
-        }
-        if (Object.keys(response.files).length !== manifest.bootstrap.files.length)
-          throw localFailure("BootstrapArtifactMismatch", expected, "Unexpected helper files");
-        for (const file of manifest.bootstrap.files) {
-          const encoded = response.files[file.path];
-          if (
-            encoded === undefined ||
-            !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded) ||
-            !matchesArtifact(Buffer.from(encoded, "base64"), file)
-          )
-            throw localFailure("BootstrapArtifactMismatch", expected, "Helper readback does not match packaged bytes");
-        }
+        await verifyBootstrap(this.evaluator, this.installationName, manifest.bootstrap, bootstrapPayload, expected);
         this.verifiedBootstrap = fingerprint;
       }
       const execute = async (method: "InspectJson" | "EnsureJson") => {

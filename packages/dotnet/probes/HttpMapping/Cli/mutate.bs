@@ -1,0 +1,31 @@
+// The component admits the form and supplies its native root. The request has
+// only XML, an operation and the snapshot. Rebuild all node metadata here.
+function BtPrepareHttpMutation(json, root) {
+    var req = ParseJson(json);
+    try {
+        var plan = BtReadDocumentXml(req.xml, root, req.id, req.mode);
+        if (plan.formUrl != '' && plan.formUrl != req.formUrl) throw 'XML form does not match admitted form';
+        req.nodes = plan.nodes;
+        req.root = root;
+        req.operation = req.mode == 'patch' ? 'patch_object' : 'save_object';
+        req.hasAudit = false;
+        var node;
+        for (node in req.nodes) {
+            if (node.parentIndex == 0 && node.name == 'doc_info') {
+                if (req.mode != 'replace') throw 'doc_info is maintained by WebSoft';
+                req.hasAudit = true;
+            }
+        }
+        var prepared = BtPrepareOrSaveObject(req, true);
+        if (prepared.HasProperty('candidate')) return {needsSave:true,candidate:prepared.candidate,id:prepared.id};
+        return {needsSave:false,receipt:EncodeJson(prepared)};
+    } catch (err) {
+        return {needsSave:false,receipt:EncodeJson({ok:false,id:req.id,phase:'validate',writeStatus:'not_attempted',
+            error:{code:'InvalidXml',message:StrLeftCharRange(String(err),2000)}})};
+    }
+}
+
+function BtTrashHttpObject(json, root) {
+    var req = ParseJson(json);
+    return EncodeJson(BtDeleteObjectOfType({id:req.id, formUrl:req.formUrl, xml:req.expected.xml, schemaXml:req.expected.schemaXml}, root));
+}

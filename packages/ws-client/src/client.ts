@@ -1,15 +1,24 @@
+import { getBundledKestrelIdentity, provisionKestrelComponent } from "./hcm/runtime/kestrel.js";
+import { compareVersions } from "./hcm/runtime/contracts.js";
 import * as https from "https";
 import * as http from "http";
 import type { WshcmClientOptions, WshcmRequestOptions } from "./types.js";
-import { UnauthorizedError, WshcmRequestError, WshcmSoapFault } from "./exceptions.js";
-import { renderRequest, parseResponse } from "./soap-utils.js";
+import { UnauthorizedError, WshcmDispatchError, WshcmRequestError, WshcmSoapFault } from "./exceptions.js";
+import { renderRequest, parseResponse, encodeCall, parseResultValue } from "./soap-utils.js";
 import { Evaluator } from "./evaluator.js";
+import type { DirectFileCall, DirectObjectRead, DirectPlatformCall } from "./hcm/types.js";
 
 // ============================================================================
 // Main WSHCM Client
 // ============================================================================
 
 /** Таймаут HTTP-запросов по умолчанию (30 секунд) */
+const kestrelMedia = "application/vnd.boristype.call.v1+json";
+interface TransportStatus {
+  filesRoot: string;
+  version?: string;
+  buildId?: string;
+}
 const DEFAULT_REQUEST_TIMEOUT = 30_000;
 
 /**
@@ -35,6 +44,10 @@ const DEFAULT_REQUEST_TIMEOUT = 30_000;
  * ```
  */
 export class WshcmClient {
+  private readonly transport: "soap" | "kestrel";
+  private ready = false;
+  private preparing?: Promise<void>;
+  private readonly options: WshcmClientOptions;
   private baseUrl: string;
   private username: string;
   private password: string;
@@ -47,6 +60,9 @@ export class WshcmClient {
    * @param options - опции подключения
    */
   constructor(options: WshcmClientOptions) {
+    this.options = { ...options };
+    this.transport = options.transport ?? "soap";
+    if (this.transport !== "soap" && this.transport !== "kestrel") throw new RangeError("Unknown HCM transport");
     this.isHttps = options.overHttps;
     this.baseUrl = `${options.overHttps ? "https" : "http"}://${options.host}:${options.port}`;
     this.username = options.username;
@@ -61,8 +77,66 @@ export class WshcmClient {
   async initialize(options: WshcmRequestOptions = {}): Promise<void> {
     // Start a fresh authenticated session even if the previous cookie is now refused.
     this.cookies = new Map();
+    if (this.transport === "kestrel") {
+      await this.ensureKestrel(options, true);
+      return;
+    }
     const { status } = await this.makeRequest("/spxml_web/main.htm", "GET", options);
     if (status !== 200) throw new WshcmRequestError("http", `HCM returned HTTP ${status}`, status);
+  }
+
+  /** Read the answering node's configuration without installing anything. */
+  async getTransportStatus(options: WshcmRequestOptions = {}): Promise<TransportStatus> {
+    const current = await this.readTransportStatus(options);
+    if (!current) throw new WshcmRequestError("http", "Kestrel component missing. Initialize the client to install it.", 404);
+    return current;
+  }
+
+  private async readTransportStatus(options: WshcmRequestOptions): Promise<TransportStatus | undefined> {
+    if (this.transport !== "kestrel") throw new Error("Direct transport status requires Kestrel");
+    const { status, data, headers } = await this.makeRequest("/api/boristype/v1/status", "GET", options);
+    const marker = headers["x-boristype-transport"];
+    if (marker === undefined && status === 404) return;
+    if (marker !== "1" || status !== 200)
+      throw new WshcmRequestError("http", `Unexpected Kestrel status response (HTTP ${status})`, status);
+    const current = JSON.parse(data);
+    if (typeof current?.filesRoot !== "string") throw new Error("Invalid Kestrel status");
+    if (current.version === undefined && current.buildId === undefined) return { filesRoot: current.filesRoot };
+    if (
+      typeof current.version !== "string" ||
+      !/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(current.version) ||
+      typeof current.buildId !== "string" ||
+      !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(current.buildId) ||
+      current.filesRoot !== "x-local://"
+    )
+      throw new Error("Invalid Kestrel release identity");
+    return { filesRoot: current.filesRoot, version: current.version, buildId: current.buildId };
+  }
+
+  private async prepareKestrel(options: WshcmRequestOptions) {
+    const current = await this.readTransportStatus(options);
+    const expected = await getBundledKestrelIdentity();
+    if (current?.version) {
+      const order = compareVersions(current.version, expected.version);
+      if (order === 0 && current.buildId !== expected.buildId) throw new Error("Conflicting Kestrel builds for version " + current.version);
+      if (order >= 0) {
+        this.ready = true;
+        return;
+      }
+    }
+    const staged = await provisionKestrelComponent(new WshcmClient({ ...this.options, transport: "soap" }), options);
+    throw new WshcmDispatchError(
+      `restart_required: Kestrel ${staged.installedVersion} is installed. Restart this HCM web node to activate it, then repeat the command.`,
+      false,
+    );
+  }
+
+  private async ensureKestrel(options: WshcmRequestOptions, refresh = false) {
+    if (refresh) this.ready = false;
+    if (this.ready) return;
+    await (this.preparing ??= this.prepareKestrel(options).finally(() => {
+      this.preparing = undefined;
+    }));
   }
 
   /**
@@ -76,6 +150,31 @@ export class WshcmClient {
    * @returns результат выполнения метода
    */
   async callMethod<T = any>(lib: string, method: string, methodArgs: any[] = [], options: WshcmRequestOptions = {}): Promise<T> {
+    if (this.transport === "kestrel") {
+      const body = JSON.stringify(encodeCall(lib, method, methodArgs));
+      const { status, data, headers } = await this.makeRequest(
+        "/api/spxml/CallMethod",
+        "POST",
+        options,
+        { accept: kestrelMedia, "content-type": kestrelMedia, "x-spxml-client": "SP-XML Web client 1.0" },
+        body,
+      );
+      if (headers["x-boristype-transport"] !== "1")
+        throw new WshcmRequestError("http", "Missing Kestrel transport v1 response. Verify the answering node before retrying.", status);
+      const success = status >= 200 && status < 300;
+      let reply;
+      try {
+        reply = JSON.parse(data);
+      } catch {
+        throw new WshcmRequestError("http", `Invalid Kestrel response (HTTP ${status})`, status);
+      }
+      if (typeof reply?.fault === "string") throw new WshcmSoapFault(reply.fault);
+      if (!success) {
+        const detail = reply?.error === "UnsupportedNativeResult" ? ": unsupported or malformed native result" : "";
+        throw new WshcmRequestError("http", `HCM returned HTTP ${status}${detail}`, status);
+      }
+      return parseResultValue(reply?.result) as T;
+    }
     const headers = {
       accept: "*/*",
       "accept-language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
@@ -89,7 +188,8 @@ export class WshcmClient {
     const response = await this.makeRequest("/api/spxml/CallMethod", "POST", options, headers, body);
     if (response.status < 200 || response.status >= 300) {
       try {
-        parseResponse(response.data);
+        const media = response.headers["content-type"]?.split(";", 1)[0].trim().toLowerCase();
+        parseResponse(response.data, response.status === 500 && media === "application/soap+xml");
       } catch (error) {
         if (error instanceof WshcmSoapFault) throw error;
       }
@@ -107,8 +207,100 @@ export class WshcmClient {
    * @returns новый экземпляр Evaluator
    */
   createEvaluator(): Evaluator {
-    return new Evaluator(this);
+    return this.transport === "kestrel"
+      ? new Evaluator(this, this.callFile, this.getSystemReport, this.readPlatformObject, this.callPlatform)
+      : new Evaluator(this);
   }
+
+  private readonly callPlatform: DirectPlatformCall = async (route, input) => {
+    if (!["objects/mutate", "xquery", "agents/run", "custom-fields", "packages"].includes(route))
+      throw new WshcmDispatchError("Unknown direct platform operation", false);
+    const payload = JSON.stringify(input);
+    let response;
+    try {
+      response = await this.makeRequest("/api/boristype/v1/" + route, "POST", {}, { "content-type": "application/json" }, payload);
+    } catch (cause) {
+      if (cause instanceof UnauthorizedError) throw new WshcmDispatchError(cause.message, false, { cause });
+      throw cause;
+    }
+    const { status, data, headers } = response;
+    if (headers["x-boristype-platform"] !== "1")
+      throw new WshcmRequestError(
+        "http",
+        "Missing direct API response. Check the installed Kestrel component and restart the HCM node.",
+        status,
+      );
+    if (status !== 200) {
+      if (headers["x-boristype-dispatch"] === "not-attempted")
+        throw new WshcmDispatchError(`Direct ${route} request rejected (HTTP ${status})`, false);
+      throw new WshcmRequestError("http", `Direct ${route} request failed (HTTP ${status})`, status);
+    }
+    return data;
+  };
+
+  private readonly readPlatformObject: DirectObjectRead = async (operation, input) => {
+    const { status, headers, data } = await this.makeRequest(
+      "/api/boristype/v1/objects/read",
+      "POST",
+      {},
+      { "content-type": "application/json" },
+      JSON.stringify({ ...input, operation }),
+    );
+    if (headers["x-boristype-object-read"] !== "1")
+      throw new WshcmRequestError(
+        "http",
+        "Direct object reads unavailable. Update the Kestrel component and restart this HCM node.",
+        status,
+      );
+    if (status !== 200) throw new WshcmRequestError("http", `Direct object read returned HTTP ${status}`, status);
+    return data;
+  };
+
+  private readonly getSystemReport = async (): Promise<string> => {
+    const { status, headers, data } = await this.makeRequest("/api/boristype/v1/system/info", "GET", {});
+    if (headers["x-boristype-system-info"] !== "1")
+      throw new WshcmRequestError(
+        "http",
+        "Direct system information unavailable. Update the Kestrel component and restart this HCM node.",
+        status,
+      );
+    if (status === 422) throw new WshcmRequestError("http", "System information report exceeds 256 KiB UTF-8", status);
+    if (status !== 200) throw new WshcmRequestError("http", `Direct system information returned HTTP ${status}`, status);
+    return data;
+  };
+
+  /** Preview or apply a local project XML declaration. */
+  async applyProjectObject(objectType: string, id: string, bytes: Uint8Array, dryRun: boolean): Promise<string> {
+    if (this.transport !== "kestrel") throw new Error("Applying a project declaration directly requires Kestrel");
+    if (bytes.length < 1 || bytes.length > 262144) throw new RangeError("Expected a project object of 1 byte to 256 KiB");
+    const xml = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    const { status, headers, data } = await this.makeRequest(
+      "/api/boristype/v1/objects/apply",
+      "POST",
+      {},
+      { "content-type": "application/json" },
+      JSON.stringify({ objectType, id, dryRun, xml }),
+    );
+    if (headers["x-boristype-objects"] !== "1") throw new WshcmRequestError("http", "Direct .NET object API unavailable", status);
+    if (status !== 200 && headers["x-boristype-dispatch"] === "not-attempted")
+      throw new WshcmDispatchError(`Direct object apply request rejected (HTTP ${status})`, false);
+    if (status !== 200) throw new WshcmRequestError("http", "Direct .NET object API returned HTTP " + status, status);
+    return data;
+  }
+
+  private readonly callFile: DirectFileCall = async (method, path, options) => {
+    const { status, headers, data } = await this.makeRequest(
+      "/api/boristype/v1/files",
+      "POST",
+      {},
+      { "content-type": "application/json" },
+      JSON.stringify({ method, path, options }),
+    );
+    if (headers["x-boristype-files"] !== "1")
+      throw new WshcmRequestError("http", "Direct .NET file API unavailable on this HCM node", status);
+    if (status !== 200) throw new WshcmRequestError("http", `Direct .NET file API returned HTTP ${status}`, status);
+    return JSON.parse(data);
+  };
 
   /**
    * Выполняет HTTP-запрос
@@ -118,13 +310,23 @@ export class WshcmClient {
    * @param body - тело запроса
    * @returns статус-код или тело ответа
    */
-  private makeRequest(
+  private async makeRequest(
     path: string,
     method: string,
     request: WshcmRequestOptions,
     headers: Record<string, string> = {},
     body?: string,
-  ): Promise<{ status: number; data: string }> {
+  ): Promise<{ status: number; data: string; headers: http.IncomingHttpHeaders }> {
+    if (this.transport === "kestrel" && path !== "/api/boristype/v1/status") {
+      try {
+        await this.ensureKestrel(request);
+      } catch (cause) {
+        if (cause instanceof UnauthorizedError || cause instanceof WshcmDispatchError) throw cause;
+        throw new WshcmDispatchError("Kestrel preparation failed: " + (cause instanceof Error ? cause.message : String(cause)), false, {
+          cause,
+        });
+      }
+    }
     return new Promise((resolve, reject) => {
       const deadline = request.timeoutMs;
       if (deadline !== undefined && (!Number.isSafeInteger(deadline) || deadline <= 0))
@@ -139,7 +341,7 @@ export class WshcmClient {
 
       // Responses already in flight belong to their original session.
       const cookies = this.cookies;
-      if (cookies.size > 0) {
+      if (this.transport === "soap" && cookies.size > 0) {
         allHeaders["Cookie"] = [...cookies.values()].join("; ");
       }
 
@@ -160,12 +362,16 @@ export class WshcmClient {
       const req = lib.request(options, (res) => {
         const status = res.statusCode ?? 500;
         if (status === 401 || status === 403) {
-          reject(new UnauthorizedError(`HCM authentication failed (HTTP ${status})`, status));
+          const message =
+            status === 403 && path === "/api/boristype/v1/files"
+              ? "Direct file access denied (HTTP 403). Check the full administrator role, server file root, and symbolic links."
+              : `HCM authentication failed (HTTP ${status})`;
+          reject(new UnauthorizedError(message, status));
           res.destroy();
           return;
         }
         // Сохраняем cookies
-        for (const header of res.headers["set-cookie"] ?? []) {
+        for (const header of this.transport === "soap" ? (res.headers["set-cookie"] ?? []) : []) {
           const cookie = header.split(";", 1)[0];
           const separator = cookie.indexOf("=");
           if (separator > 0) cookies.set(cookie.slice(0, separator), cookie);
@@ -179,7 +385,7 @@ export class WshcmClient {
         });
 
         res.on("error", networkFailure);
-        res.on("end", () => resolve({ status, data }));
+        res.on("end", () => resolve({ status, data, headers: res.headers }));
       });
       function networkFailure(cause: Error) {
         reject(new WshcmRequestError("network", "Request failed: HCM connection lost or unavailable", undefined, { cause }));

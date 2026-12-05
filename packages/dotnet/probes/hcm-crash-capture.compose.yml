@@ -1,0 +1,9 @@
+# Optional overlay for the single-node Linux research stand (kernel core_pattern=core).
+services:
+  wt:
+    init: true
+    restart: "no"
+    ulimits:
+      core:
+        soft: ${BTHCM_CORE_LIMIT_BYTES:-1073741824}
+        hard: ${BTHCM_CORE_LIMIT_BYTES:-1073741824}

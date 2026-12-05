@@ -28,7 +28,8 @@ function _btValueProject(value, depth) {
     var index;
     var slot;
     var search;
-    if (kind == 'XmElem') {
+    if (kind == 'XmDoc' || kind == 'XmElem') {
+        if (kind == 'XmDoc') value = value.TopElem;
         // Complex schema nodes have Type == '', including empty structures.
         // Dynamic parents can have Type == 'string' with real children.
         if ((value.ChildNum == 0) && (value.Type != '')) return _btValueScalar(value.Value);

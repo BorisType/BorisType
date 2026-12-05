@@ -1,0 +1,11 @@
+{
+  "sourceSha256": "fbecddb70e4914b79bbc8d05a8772951875503b7334d4514e9d4bfddedb10cac",
+  "manifestSha256": "298f36ff584347a6030eab5adec6858902f5260e37c5fdc19ad6a2b046ac78f6",
+  "referencesSha256": {
+    "Websoft.Commons.dll": "26dea1597fd15888762f85bbcd1aeabb206853576faae03a7b75a2eede218f3b",
+    "Datex.Core.dll": "1a24258584d3f75fd30753c3999ecae98e23318ec5baa893adf0408c5fc53c38",
+    "Datex.Global.dll": "fc4cb9134b3a8504575448660509e385c985cf566668b12556a26535646d06a4",
+    "Datex.XHTTP.dll": "a2b8ae22f0c323a7421569846b7fa5c8399e6871fffa2c819f50d49e9c2be47e",
+    "Datex.log.dll": "8246dd5911212531a74e9a96521532f47e7e3471bd852ca445a3f919f4e31a2d"
+  }
+}

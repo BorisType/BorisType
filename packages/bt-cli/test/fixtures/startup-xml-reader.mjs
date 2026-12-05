@@ -110,3 +110,4 @@ const platform = vm.createContext({
 });
 vm.runInContext(readFileSync(source, "utf8"), platform);
 export const readStartupXml = platform.BtReadStartupXml;
+export const readDocumentXml = platform.BtReadDocumentXml;

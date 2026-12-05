@@ -99,7 +99,7 @@ function inspect(xml: string, identity: Identity, patch: boolean): Inspection<Ob
     const parent = stack.at(-1);
     if (!parent) root = tag.name;
     const path = parent ? [...parent.node.path, tag.name] : [];
-    const pathBytes = patch && parent ? parent.pathBytes + Buffer.byteLength(tag.name, "utf8") : 0;
+    const pathBytes = parent ? parent.pathBytes + Buffer.byteLength(tag.name, "utf8") : 0;
     // An arbitrarily long ancestor repeated in thousands of paths can otherwise
     // exhaust memory in JSON.stringify before the exact request budget check.
     repeatedPathBytes += pathBytes;

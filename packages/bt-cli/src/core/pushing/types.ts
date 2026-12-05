@@ -9,6 +9,7 @@
  * Все поля обязательны — мерж CLI/config/defaults выполняется до создания этого объекта.
  */
 export interface PushConnectionOptions {
+  transport?: "soap" | "kestrel";
   /** Использовать HTTPS вместо HTTP */
   https: boolean;
   /** Хост сервера (например, "localhost") */
@@ -47,6 +48,7 @@ export interface InitScript {
  * Приоритет: CLI параметры > btconfig.properties > дефолтные значения
  */
 export type PushCommandOptions = {
+  transport?: "soap" | "kestrel";
   /** Использовать HTTPS вместо HTTP */
   https?: boolean;
   /** Хост WSHCM сервера (default: localhost) */

@@ -7,20 +7,19 @@ export function registerExecuteTool(server: McpServer, api: WshcmApi): void {
     "wshcm_execute",
     {
       description:
-        "Run one server-side BorisScript fragment under the connected HCM account. Use return for value and experimental print(value) for call-local output. Platform alert and library logs stay in HCM. For an existing configured agent use wshcm_run_agent. " +
-        "Returns ok, value or error, output and outputTruncated. Script and result errors retain earlier output. Safe integers are JSON numbers, larger integers decimal strings, undefined becomes null. XML/date use the XQuery projection. Nonfinite real values fail presentation. " +
-        "Code up to 64 KiB UTF-8, result depth 32/10000 values/48000 carrier characters, diagnostics 256 messages/16000 encoded characters, final JSON 256 KiB. No file DLL needed. Code may modify data independently of readTokens. A timeout or failed result does not undo or stop it. Establish effects before retrying.",
+        "Run one server-side BorisScript fragment under the connected HCM account. Use return to supply the value. Platform alert and library logs stay in HCM. For an existing configured agent use wshcm_run_agent. " +
+        "Returns ok and either value or error. Safe integers are JSON numbers, larger integers decimal strings, undefined becomes null. XML/date use the XQuery projection. Nonfinite real values fail presentation. " +
+        "Code up to 64 KiB UTF-8, result depth 32/10000 values/48000 carrier characters, final JSON 256 KiB. No file DLL needed. Code may modify data independently of readTokens. A timeout or failed result does not undo or stop it. Establish effects before retrying.",
       inputSchema: wshcmSchemas.execute,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     },
     async (input) => {
       try {
         const result = await api.execute(input);
-        let body: unknown = result;
         let isError = !result.ok;
         let text: string;
         try {
-          text = JSON.stringify(body, (_, value: unknown) => {
+          text = JSON.stringify(result, (_, value: unknown) => {
             if (typeof value === "bigint")
               return value >= BigInt(Number.MIN_SAFE_INTEGER) && value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : String(value);
             if (typeof value === "number" && !Number.isFinite(value))
@@ -29,13 +28,10 @@ export function registerExecuteTool(server: McpServer, api: WshcmApi): void {
           });
           if (Buffer.byteLength(text, "utf8") > 262144) throw new Error("Execution response exceeds 256 KiB UTF-8");
         } catch (cause) {
-          body = {
+          text = JSON.stringify({
             ok: false,
-            output: result.output,
-            outputTruncated: result.outputTruncated,
             error: { phase: "presentation", message: cause instanceof Error ? cause.message : String(cause) },
-          };
-          text = JSON.stringify(body);
+          });
           isError = true;
         }
         return { content: [{ type: "text" as const, text }], ...(isError ? { isError: true } : {}) };
