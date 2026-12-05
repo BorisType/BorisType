@@ -48,7 +48,7 @@ test("Kestrel manages package schemas and receipts through the packages route", 
     eval: () => assert.fail("Unexpected evaluator fallback"),
     directPlatformCall: (route, input) => {
       assert.equal(route, "packages");
-      return p.evaluator.eval(library + "\nreturn BtDirectPackage(" + JSON.stringify(JSON.stringify(input)) + ", '', false);");
+      return p.evaluator.eval(library + "\nreturn BtDirectPackage(" + JSON.stringify(JSON.stringify(input)) + ", false);");
     },
   });
   const {
@@ -107,9 +107,7 @@ test("an unchecked named export records a failed receipt even if the schema snap
     },
   });
   async function call(request) {
-    const result = await p.evaluator.eval(
-      library + "\nreturn BtDirectPackage(" + JSON.stringify(JSON.stringify(request)) + ", '', false);",
-    );
+    const result = await p.evaluator.eval(library + "\nreturn BtDirectPackage(" + JSON.stringify(JSON.stringify(request)) + ", false);");
     return JSON.parse(result);
   }
   const schemaId = "baseline";
@@ -273,6 +271,7 @@ test("product transfer preserves binary across exclusive 256 KiB boundaries and 
     const id = randomUUID();
     const artifact = { localPath: path, sizeBytes: data.length, sha256: createHash("sha256").update(data).digest("hex") };
     await uploadPackage(p.evaluator, id, artifact);
+    assert.deepEqual(ranges, []);
     const downloaded = await downloadPackage(p.evaluator, id, data.length, dir);
     assert.deepEqual(await readFile(downloaded), data);
     assert.ok(ranges.every(([a, b]) => b - a <= 262144));
@@ -283,6 +282,97 @@ test("product transfer preserves binary across exclusive 256 KiB boundaries and 
   }
 });
 import { objectPackage, zip } from "./helpers/package-fixtures.mjs";
+test("Kestrel imports fresh or inspected project ZIPs without reading back archive bytes", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "bt-package-file-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const inputPath = "release.zip";
+  const bytes = objectPackage();
+  const requests = [];
+  const operationId = randomUUID();
+  const service = new sdk.WshcmPackages(
+    {
+      directPlatformCall: async (route, request) => {
+        assert.equal(route, "packages");
+        requests.push(request);
+        const receipt = {
+          operationId: request.operationId,
+          accountId: "1",
+          targetId: "target-test-fixture",
+          operation: request.operation === "seal_upload" ? "upload" : request.operation,
+          phase: request.operation === "seal_upload" ? "uploaded" : "finished",
+          status: "completed",
+          verification: "platform_report_only",
+          error: "",
+          reportIds: [],
+          downloadIds: [],
+        };
+        let body = receipt;
+        if (request.operation === "write_chunk") body = { sizeBytes: request.end };
+        if (request.operation === "read_chunk") body = { data: bytes.subarray(request.start, request.end).toString("base64") };
+        if (request.operation === "preview")
+          body = {
+            operation: receipt,
+            serverVersion: "fixture",
+            parts: [
+              {
+                id: "pkg-one",
+                type: "objects",
+                versionMismatch: false,
+                alreadyImported: false,
+                objects: [{ id: "9007199254740993", conflict: false }],
+              },
+            ],
+          };
+        return JSON.stringify({ ok: true, body });
+      },
+    },
+    { projectDirectory: dir, artifactDirectory: join(dir, "artifacts") },
+  );
+  await writeFile(join(dir, inputPath), "invalid");
+  await assert.rejects(
+    () => service.importPackageFile({ inputPath }),
+    (err) => err.details?.code === "InvalidPackage",
+  );
+  await writeFile(join(dir, inputPath), bytes);
+  await assert.rejects(
+    () => service.importPackageFile({ inputPath, objectIds: ["1"] }),
+    (err) => err.details?.code === "InvalidSelection",
+  );
+  assert.deepEqual(requests, []);
+  const result = await service.importPackageFile({
+    inputPath,
+    operationId: operationId.toUpperCase(),
+    packageIds: ["pkg-one"],
+    allowReimport: true,
+  });
+  assert.equal(result.operationId, operationId);
+  assert.equal(result.status, "completed");
+  assert.deepEqual(
+    requests.map((r) => r.operation),
+    ["upload", "write_chunk", "seal_upload", "import"],
+  );
+  assert.deepEqual(Buffer.from(requests[1].data, "base64"), bytes);
+  const imported = requests.at(-1);
+  assert.equal(imported.sourceId, requests[0].operationId);
+  assert.notEqual(imported.sourceId, imported.operationId);
+  assert.equal(imported.sha256, createHash("sha256").update(bytes).digest("hex"));
+  assert.deepEqual(imported.selectedObjects, { "9007199254740993": true });
+  assert.deepEqual(imported.selectedPackages, { "pkg-one": true });
+  assert.equal(imported.allowReimport, true);
+  assert.equal(imported.includeFiles, false);
+  assert.deepEqual(await readdir(dir), [inputPath]);
+
+  requests.length = 0;
+  const { inspectionId } = await service.inspectPackage({ inputPath });
+  await service.importPackage({ inspectionId });
+  assert.deepEqual(
+    requests.map((request) => request.operation),
+    ["upload", "write_chunk", "seal_upload", "preview", "import"],
+  );
+  assert.equal(requests.at(-1).sourceId, inspectionId);
+  assert.equal(requests.at(-1).sha256, imported.sha256);
+});
+
 test("immutable inspection rejects outside selection, repeat/version/type conflicts and returns reports", async () => {
   assert.equal(typeof sdk.WshcmPackages.prototype.inspectPackage, "function");
   const dir = await mkdtemp(join(tmpdir(), "bt-preview-"));
@@ -1039,7 +1129,7 @@ test("inspection failures retain the latest acknowledged native receipt", async 
   await writeFile(localPath, objectPackage());
   for (const failedStep of [
     "write_chunk",
-    "read_chunk",
+    "lost seal response",
     "seal_upload",
     "preview",
     "mismatched preview",
@@ -1049,7 +1139,7 @@ test("inspection failures retain the latest acknowledged native receipt", async 
   ]) {
     await t.test(failedStep, async () => {
       const operationId = randomUUID();
-      const unavailable = new sdk.WshcmDispatchError("Probe failed", false);
+      const failure = new sdk.WshcmDispatchError("Simulated transport failure", failedStep === "lost seal response");
       const p = platform({
         FileSize: (path) => Buffer.byteLength(p.files.get(path)),
         Base64Encode: (bytes) => Buffer.from(bytes).toString("base64"),
@@ -1063,7 +1153,7 @@ test("inspection failures retain the latest acknowledged native receipt", async 
           eval: async (code) => {
             const step = code.match(/\\"operation\\":\\"(\w+)\\"/)?.[1];
             assert.ok(step);
-            if (step === failedStep) throw unavailable;
+            if (step === failedStep) throw failure;
             if (step === "preview") {
               if (failedStep === "preview rejected") {
                 return JSON.stringify(
@@ -1081,6 +1171,7 @@ test("inspection failures retain the latest acknowledged native receipt", async 
               );
             }
             const wire = await p.evaluator.eval(code);
+            if (step === "seal_upload" && failedStep === "lost seal response") throw failure;
             if (step === "upload" || step === "seal_upload") acknowledged = JSON.parse(JSON.parse(wire)).body;
             return wire;
           },
@@ -1104,10 +1195,11 @@ test("inspection failures retain the latest acknowledged native receipt", async 
           assert.equal(error.cause.name, "ZodError");
         } else {
           assert.equal(error.details.code, "TransportError");
-          assert.equal(error.cause, unavailable);
+          assert.equal(error.cause, failure);
         }
         return true;
       });
+      if (failedStep === "lost seal response") assert.equal((await service.getOperation({ operationId })).phase, "uploaded");
     });
   }
 });

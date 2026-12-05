@@ -3,10 +3,10 @@ import { z } from "zod";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { inspectPackageArchive, type PackageArchiveInspection } from "./archive.js";
+import { inspectPackageArchive, readPackageBytes, type PackageArchiveInspection } from "./archive.js";
 import { uploadPackage, downloadPackage, hashRemotePackage } from "./transfer.js";
 import type { WshcmEvaluator } from "../types.js";
-import { packageSchemas } from "./schemas.js";
+import { importPackageFileSchema, packageSchemas, type ImportPackageFileInput } from "./schemas.js";
 import {
   operationResult,
   packageStepError,
@@ -74,10 +74,53 @@ export interface PackageInspectionItem {
   hasLists?: boolean;
   deletionCount?: number;
 }
-interface Inspection {
+async function inspectImportArchive(source: string | Buffer) {
+  let archive: PackageArchiveInspection;
+  try {
+    archive = await inspectPackageArchive(source);
+  } catch (cause) {
+    throw new WshcmPackageError(
+      {
+        code: "InvalidPackage",
+        phase: "input",
+        status: "not_attempted",
+        message: cause instanceof Error ? cause.message : "Invalid HCM package archive",
+      },
+      { cause },
+    );
+  }
+  if (archive.packages.length > 10000 || archive.packages.reduce((n, p) => n + p.objects.length, 0) > 10000)
+    throw new WshcmPackageError({
+      code: "InputLimit",
+      message: "Preview exceeds 10000 objects/packages",
+      phase: "input",
+      status: "not_attempted",
+    });
+  for (const p of archive.packages)
+    if (
+      p.url.length > 2048 ||
+      (p.baseUrl?.length ?? 0) > 2048 ||
+      (p.serverVersion?.length ?? 0) > 128 ||
+      p.objects.some((o) => o.type.length > 256)
+    )
+      throw new WshcmPackageError({
+        code: "InputLimit",
+        message: "Package metadata exceeds limits",
+        phase: "input",
+        status: "not_attempted",
+      });
+  const manifest = archive.packages.map((p) => ({
+    id: p.id,
+    type: p.type,
+    url: p.url,
+    objectCount: p.objects.length,
+    objectTypes: Object.fromEntries(p.objects.map((o) => [o.id, o.type])),
+  }));
+  return { archive, manifest };
+}
+type PackageSource = Awaited<ReturnType<typeof inspectImportArchive>> & { sourceId: string; sha256: string };
+interface Inspection extends PackageSource {
   artifact: PackageArtifact;
-  archive: PackageArchiveInspection;
-  sourceId: string;
   items: PackageInspectionItem[];
   operation: z.infer<typeof operationResult>;
   attempted: boolean;
@@ -303,41 +346,9 @@ export class WshcmPackages {
       }
     });
   }
-  private manifest(archive: PackageArchiveInspection) {
-    if (archive.packages.length > 10000 || archive.packages.reduce((n, p) => n + p.objects.length, 0) > 10000)
-      throw new WshcmPackageError({
-        code: "InputLimit",
-        message: "Preview exceeds 10000 objects/packages",
-        phase: "input",
-        status: "not_attempted",
-      });
-    for (const p of archive.packages)
-      if (
-        p.url.length > 2048 ||
-        (p.baseUrl?.length ?? 0) > 2048 ||
-        (p.serverVersion?.length ?? 0) > 128 ||
-        p.objects.some((o) => o.type.length > 256)
-      )
-        throw new WshcmPackageError({
-          code: "InputLimit",
-          message: "Package metadata exceeds limits",
-          phase: "input",
-          status: "not_attempted",
-        });
-    return archive.packages.map((p) => ({
-      id: p.id,
-      type: p.type,
-      url: p.url,
-      objectCount: p.objects.length,
-      objectTypes: Object.fromEntries(p.objects.map((o) => [o.id, o.type])),
-    }));
-  }
-  private selection(
-    inspection: Omit<Inspection, "operation" | "items" | "attempted">,
-    args?: z.output<typeof packageSchemas.importPackage>,
-  ) {
-    const packageIds = args?.packageIds ?? inspection.archive.packages.map((p) => p.id);
-    const parts = inspection.archive.packages.filter((p) => packageIds.includes(p.id));
+  private selection(source: PackageSource, args?: Omit<z.output<typeof packageSchemas.importPackage>, "inspectionId">) {
+    const packageIds = args?.packageIds ?? source.archive.packages.map((p) => p.id);
+    const parts = source.archive.packages.filter((p) => packageIds.includes(p.id));
     if (parts.length !== new Set(packageIds).size)
       throw new WshcmPackageError({
         code: "InvalidSelection",
@@ -383,15 +394,12 @@ export class WshcmPackages {
       selectedObjects: Object.fromEntries(objectIds.map((id) => [id, true])),
     };
   }
-  private previewRequest(
-    inspection: Omit<Inspection, "operation" | "items" | "attempted">,
-    args?: z.output<typeof packageSchemas.importPackage>,
-  ) {
+  private packageRequest(source: PackageSource, args?: Omit<z.output<typeof packageSchemas.importPackage>, "inspectionId">) {
     return {
-      sourceId: inspection.sourceId,
-      sha256: inspection.artifact.sha256,
-      manifest: this.manifest(inspection.archive),
-      ...this.selection(inspection, args),
+      sourceId: source.sourceId,
+      sha256: source.sha256,
+      manifest: source.manifest,
+      ...this.selection(source, args),
       includeFiles: args?.includeFiles ?? false,
       includeCustomTemplates: args?.includeCustomTemplates ?? false,
       includeAccessRoles: args?.includeAccessRoles ?? false,
@@ -424,41 +432,18 @@ export class WshcmPackages {
           throw new Error("Inspection context changed");
       } else {
         const inputPath = args.inputPath ?? args.localPath;
-        const external = inputPath === undefined ? undefined : await this.paths.locate("packages", inputPath, "Import");
-        const source = external?.path ?? (await this.artifacts.get(args.artifactId!)).localPath;
-        const { artifact, result: archive } = await this.artifacts.captureChecked(
-          source,
-          async (copy) => {
-            let archive;
-            try {
-              archive = await inspectPackageArchive(copy);
-            } catch (cause) {
-              throw new WshcmPackageError(
-                {
-                  code: "InvalidPackage",
-                  phase: "input",
-                  status: "not_attempted",
-                  message: cause instanceof Error ? cause.message : "Invalid HCM package archive",
-                },
-                { cause },
-              );
-            }
-            this.manifest(archive);
-            return archive;
-          },
-          external?.root,
-        );
+        const source =
+          inputPath === undefined
+            ? { path: (await this.artifacts.get(args.artifactId!)).localPath, root: undefined }
+            : await this.paths.locate("packages", inputPath, "Import");
+        const { artifact, result } = await this.artifacts.captureChecked(source.path, inspectImportArchive, source.root);
         inspectionId = args.operationId ?? randomUUID();
         const sourceId = inspectionId;
-        const draft = {
-          artifact,
-          archive,
-          sourceId,
-        };
+        const draft = { ...result, artifact, sourceId, sha256: artifact.sha256 };
         lastKnownOperation = await uploadPackage(this.evaluator, sourceId, artifact);
         const body = await packageNative(
           this.evaluator,
-          { operation: "preview", operationId: inspectionId, ...this.previewRequest(draft) },
+          { operation: "preview", operationId: inspectionId, ...this.packageRequest(draft) },
           z.looseObject({
             operation: operationResult.extend({
               operationId: z.literal(inspectionId),
@@ -480,7 +465,7 @@ export class WshcmPackages {
           });
         const preview = parsed.data;
         state = { ...draft, operation: preview.operation, items: [], attempted: false };
-        for (const part of archive.packages) {
+        for (const part of draft.archive.packages) {
           const native = preview.parts.find((p) => p.id === part.id);
           if (!native) throw new Error("Native inspection identity mismatch");
           state.items.push({
@@ -532,6 +517,27 @@ export class WshcmPackages {
       });
     });
   }
+  private dispatchImport(request: ReturnType<WshcmPackages["packageRequest"]>, operationId: string) {
+    return packageNative(
+      this.evaluator,
+      { ...request, operation: "import", operationId },
+      operationResult.extend({ operationId: z.literal(operationId), operation: z.literal("import") }),
+    );
+  }
+  /** Import a local ZIP in one operation without retaining a native preview. */
+  async importPackageFile(input: ImportPackageFileInput): Promise<PackageOperation> {
+    const args = canonicalHandles(importPackageFileSchema.parse(input));
+    return this.run(async () => {
+      const source = await this.paths.locate("packages", args.inputPath, "Import");
+      const bytes = await readPackageBytes(source.path, source.root);
+      const contents = await inspectImportArchive(bytes);
+      const sourceId = randomUUID();
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      const request = this.packageRequest({ ...contents, sourceId, sha256 }, args);
+      await uploadPackage(this.evaluator, sourceId, { bytes, sha256 });
+      return this.dispatchImport(request, args.operationId ?? randomUUID());
+    });
+  }
   async importPackage(input: Input<"importPackage">) {
     const args = canonicalHandles(packageSchemas.importPackage.parse(input));
     return this.run(async () => {
@@ -550,9 +556,13 @@ export class WshcmPackages {
           phase: "input",
           status: "not_attempted",
         });
-      const request = this.previewRequest(state, args);
+      const request = this.packageRequest(state, args);
       await this.artifacts.get(state.artifact.artifactId);
-      if ((await hashRemotePackage(this.evaluator, state.sourceId, state.artifact.sizeBytes)) !== state.artifact.sha256)
+      // The direct import handler verifies the stored bytes against the snapshot digest before native dispatch.
+      if (
+        !this.evaluator.directPlatformCall &&
+        (await hashRemotePackage(this.evaluator, state.sourceId, state.artifact.sizeBytes)) !== state.sha256
+      )
         throw new WshcmPackageError({
           code: "IntegrityChanged",
           message: "Remote archive bytes changed",
@@ -561,11 +571,7 @@ export class WshcmPackages {
         });
       const operationId = args.operationId ?? randomUUID();
       try {
-        const result = await packageNative(
-          this.evaluator,
-          { ...request, operation: "import", operationId },
-          operationResult.extend({ operationId: z.literal(operationId), operation: z.literal("import") }),
-        );
+        const result = await this.dispatchImport(request, operationId);
         state.attempted = true;
         return result;
       } catch (error) {

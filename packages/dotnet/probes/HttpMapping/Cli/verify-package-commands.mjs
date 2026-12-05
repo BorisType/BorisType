@@ -117,6 +117,7 @@ try {
   }
   await writeFile(join(cwd, "selected.json"), JSON.stringify([ids[0]]));
   const operationId = randomUUID();
+  const beforeImport = proxy.verify();
   const { result: applied, stderr } = await run(
     "import",
     zip,
@@ -127,6 +128,15 @@ try {
     "--operation-id",
     operationId,
   );
+  const importRequests = proxy.verify() - beforeImport;
+  // Start, the original bytes in chunks, seal, then one import.
+  assert.equal(importRequests, 3 + Math.ceil(exported.artifact.sizeBytes / 262144));
+  const importDigest = await evaluator.eval(
+    `var root = 'x-local://trash/boristype_packages/';
+     var source = ParseJson(LoadFileData(UrlToFilePath(root + '${operationId}/source.json')));
+     return StrLowerCase(HexData(SHA256(LoadFileData(UrlToFilePath(root + source.sourceId + '/archive.zip')))));`,
+  );
+  assert.equal(importDigest, sha256);
   assert.match(stderr, new RegExp(operationId));
   assert.equal(applied.status, "completed");
   assert.equal(applied.operationId, operationId);
@@ -168,6 +178,7 @@ try {
   console.log(
     JSON.stringify({
       directRequests: proxy.verify(),
+      importRequests,
       namedSchemaFileExport: true,
       supplementaryReadmeIgnored: true,
       commands: ["export", "inspect", "import", "status"],

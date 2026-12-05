@@ -10,10 +10,10 @@ function BtPackageUuid(v) {
 
 // Native package operations: physical owned transfer/receipt files, logical schema document.
 function BtPackageOperation(r) {
-    return BtPackageOperationCore(r, undefined, false);
+    return BtPackageOperationCore(r, false, false);
 }
 
-function BtPackageOperationCore(r, directArchiveName, exportFilesChecked) {
+function BtPackageOperationCore(r, direct, exportFilesChecked) {
     var phase = 'validate';
     var status = 'not_attempted';
     var code = 'InvalidInput';
@@ -69,7 +69,7 @@ function BtPackageOperationCore(r, directArchiveName, exportFilesChecked) {
         if (!BtPackageUuid(r.operationId)) fail('InvalidInput','Invalid operation UUID');
         // Missing evidence cannot establish that a historical mutation was never attempted.
         if (r.operation == 'status') {phase = 'receipt';status = 'unknown';code = 'ReceiptUnavailable';}
-        accountId = directArchiveName == undefined ? StrInt(tools.get_cur_user_id()) : StrInt(LdsCurUserID);
+        accountId = direct ? StrInt(LdsCurUserID) : StrInt(tools.get_cur_user_id());
         if(accountId == '' || accountId == '0') fail('ContextUnavailable','Authenticated account identity required');
         if (!IsDirectory('x-local://trash/boristype_packages')) CreateDirectory('x-local://trash/boristype_packages');
         var identityPath = UrlToFilePath('x-local://trash/boristype_packages/identity.txt');
@@ -96,7 +96,9 @@ function BtPackageOperationCore(r, directArchiveName, exportFilesChecked) {
         if (r.operation == 'seal_upload') {
             receipt = owned(ParseJson(LoadFileData(receiptPath)));
             if (receipt.operation != 'upload' || receipt.status != 'running') fail('Conflict','Upload is not writable');
-            if (FileSize(UrlToFilePath(root + '/archive.zip')) != r.sizeBytes) fail('Conflict','Upload size changed');
+            var archivePath = UrlToFilePath(root + '/archive.zip');
+            if (FileSize(archivePath) != r.sizeBytes) fail('Conflict','Upload size changed');
+            if (!direct && StrLowerCase(HexData(SHA256(LoadFileData(archivePath)))) != r.sha256) fail('Conflict','Upload hash changed');
             PutFileData(UrlToFilePath(root + '/binding.json'),EncodeJson({sha256:r.sha256,sizeBytes:r.sizeBytes}));
             receipt.phase = 'uploaded';receipt.status = 'completed';persist();
             return {ok:true,body:receipt};
@@ -127,7 +129,6 @@ function BtPackageOperationCore(r, directArchiveName, exportFilesChecked) {
             continuingUpload = r.operation == 'preview' && opt(r,'sourceId') == r.operationId && previous.operation == 'upload' && previous.phase == 'uploaded';
             if(!continuingUpload) fail('Conflict','Operation already dispatched; query its receipt');
         }
-        if (!IsDirectory('x-local://trash/boristype_packages')) CreateDirectory('x-local://trash/boristype_packages');
         if(!continuingUpload) CreateDirectory(root);
         receipt = {accountId:accountId,targetId:targetId,operationId:r.operationId,operation:r.operation,phase:'prepared',status:'running',verification:'platform_report_only',error:'',reportIds:[],downloadIds:[]};
         persist();
@@ -136,7 +137,7 @@ function BtPackageOperationCore(r, directArchiveName, exportFilesChecked) {
             return {ok:true,body:receipt};
         }
         if (r.operation == 'preview' || r.operation == 'import') {
-            result = BtPackagePreview(r,root,receipt,receiptPath,directArchiveName);
+            result = BtReadOrImportPackage(r,root,receipt,receiptPath);
             if(opt(result,'nativeFailure') == true) return {ok:false,code:result.code,message:result.message,phase:result.phase,status:result.status};
             return {ok:true,body:result};
         }
@@ -175,7 +176,7 @@ function BtPackageOperationCore(r, directArchiveName, exportFilesChecked) {
         if(r.operation == 'delete') d.TopElem.DeleteChildByKey(r.schemaId);
         if(r.operation == 'export') {
             // A named schema can return to its earlier contents after an unsuccessful file lookup.
-            if(directArchiveName != undefined && opt(r,'schemaId') != undefined && exportFilesChecked != true)
+            if(direct && opt(r,'schemaId') != undefined && exportFilesChecked != true)
                 fail('Conflict','Could not verify the saved package file sources; read the schema again');
             advance('export'); status = 'unknown';
             var wanted = [];
@@ -216,9 +217,8 @@ function BtPackageOperationCore(r, directArchiveName, exportFilesChecked) {
 }
 
 
-// Rebuild the native preview immediately before apply. The saved form is evidence,
-// never permission to skip fresh conflict/version/reimport checks.
-function BtPackagePreview(r,root,receipt,receiptPath,directArchiveName) {
+// HCM takes the selected import options from the form returned by get_package_log.
+function BtReadOrImportPackage(r,root,receipt,receiptPath) {
     var form = null; var paths = []; var i; var j; var k; var p; var o; var known; var current;
     var code = 'PlatformError'; var phase = 'preview'; var applied = false;
     var parts = []; var before = []; var selectedCount = 0; var reportUrls = [];
@@ -235,9 +235,13 @@ function BtPackagePreview(r,root,receipt,receiptPath,directArchiveName) {
         var source = 'x-local://trash/boristype_packages/' + r.sourceId;
         var owner = ParseJson(LoadFileData(UrlToFilePath(source + '/receipt.json')));
         if(owner.targetId != receipt.targetId || owner.accountId != receipt.accountId) fail('ContextMismatch','Archive belongs to another target/account');
+        var sealed = owner.operation == 'upload' && owner.phase == 'uploaded' && owner.status == 'completed';
+        var inspected = owner.operation == 'preview' && owner.phase == 'inspected' && owner.status == 'completed';
+        var previewing = r.operation == 'preview' && r.sourceId == r.operationId && owner.phase == 'prepared';
+        if(!(sealed || inspected || previewing)) fail('Conflict','Upload is not ready');
+        var url = source + '/archive.zip';
         var binding = ParseJson(LoadFileData(UrlToFilePath(source + '/binding.json')));
-        if(binding.sha256 != r.sha256 || (owner.phase != 'inspected' && !(r.operation == 'preview' && r.sourceId == r.operationId && owner.phase == 'prepared')) || FileSize(UrlToFilePath(source + '/archive.zip')) != binding.sizeBytes) fail('Conflict','Uploaded archive binding changed');
-        var url = source + '/' + (directArchiveName == undefined ? 'archive.zip' : directArchiveName);
+        if(binding.sha256 != r.sha256 || FileSize(UrlToFilePath(url)) != binding.sizeBytes) fail('Conflict','Uploaded archive binding changed');
         form = tools.get_package_log(url,{bDeleteTempDir:false,bCheckVersion:false});
         paths.push(String(form.temp_package_url));
         for(i = 0; i < ArrayCount(form.download_packages); i++) paths.push(String(form.download_packages[i].temp_package_url));
@@ -305,9 +309,6 @@ function BtPackagePreview(r,root,receipt,receiptPath,directArchiveName) {
             }
             parts.push(info);
         }
-        var formXml = form.GetXml();
-        if(StrCharCount(formXml) > 33554432) fail('OutputLimit','Native preview exceeds XML limit');
-        PutFileData(UrlToFilePath(root + '/view.xml'),formXml);
         PutFileData(UrlToFilePath(root + '/source.json'),EncodeJson({sourceId:r.sourceId,sha256:r.sha256,targetId:receipt.targetId,accountId:receipt.accountId}));
         if(r.operation == 'preview') {
             cleanup();receipt.phase = 'inspected';receipt.status = 'completed';persist();
@@ -347,6 +348,6 @@ function BtPackagePreview(r,root,receipt,receiptPath,directArchiveName) {
         return {nativeFailure:true,code:code,message:receipt.error,phase:phase,status:(applied ? 'unknown' : 'not_attempted')};
     }
 }
-function BtDirectPackage(json, archiveName, exportFilesChecked) {
-    return EncodeJson(BtPackageOperationCore(ParseJson(json), archiveName, exportFilesChecked));
+function BtDirectPackage(json, exportFilesChecked) {
+    return EncodeJson(BtPackageOperationCore(ParseJson(json), true, exportFilesChecked));
 }

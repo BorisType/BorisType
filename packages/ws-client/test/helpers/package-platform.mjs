@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import vm from "node:vm";
+import { createHash } from "node:crypto";
 export function packagePlatform(extra = {}) {
   const files = new Map();
   let saved = [
@@ -69,6 +70,8 @@ export function packagePlatform(extra = {}) {
     };
   }
   const ctx = {
+    SHA256: (bytes) => createHash("sha256").update(bytes).digest(),
+    HexData: (bytes) => Buffer.from(bytes).toString("hex").toUpperCase(),
     ParseJson: JSON.parse,
     EncodeJson: JSON.stringify,
     StrCharCount: (v) => String(v).length,

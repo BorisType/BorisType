@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+using static System.Buffers.Binary.BinaryPrimitives;
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
@@ -9,15 +9,14 @@ using System.Xml.Linq;
 
 namespace BorisType.CliTransport;
 
-// WebSoft extracts a ZIP before reading its descriptor. Only a newly constructed archive
-// with checked relative paths and validated descriptor XML is passed to that extractor.
+// Validate the uploaded ZIP before WebSoft extracts the same archive for preview or import.
 internal static class PackageArchive
 {
     internal const long MaxBytes = 128L * 1024 * 1024;
     private const long MaxExpanded = 512L * 1024 * 1024;
     private const int XmlBytes = 32 * 1024 * 1024;
     private const int MaxEntries = 10000;
-    private static readonly UTF8Encoding Utf8 = new(false, true);
+    private static readonly UTF8Encoding Utf8 = new(true, true);
     // ZIP uses CP437 for names without the UTF-8 flag. ZipArchive gives the flag precedence.
     private static readonly Encoding LegacyZipNames = CodePagesEncodingProvider.Instance.GetEncoding(437)!;
     private const string DescriptorForm = "x-local://wtv/wtv_form_download_packages.xmd";
@@ -43,16 +42,15 @@ internal static class PackageArchive
         }
     }
 
-    private sealed record Part(string Id, string Type, string Url, string? Date = null, string? BaseUrl = null);
-    private sealed record Payload(string Name, string? ObjectPackageId, JsonObject ObjectTypes);
+    private sealed record Part(string Id, string Type, string Url);
+    private sealed record ObjectManifest(string Id, JsonObject Types);
 
-    internal static void Prepare(Stream input, Stream output, JsonObject request)
+    internal static void Validate(Stream input, JsonObject request)
     {
         var budget = new Budget();
         using var original = OpenZip(input, budget);
         var entries = Index(original, budget);
-        using var normalized = new ZipArchive(output, ZipArchiveMode.Create, true, Utf8);
-        var payloads = new Dictionary<string, Payload>(StringComparer.Ordinal);
+        var objectParts = new Dictionary<string, ObjectManifest>(StringComparer.Ordinal);
         List<Part> parts;
         if (entries.Remove("desc.xml", out var description))
         {
@@ -63,13 +61,10 @@ internal static class PackageArchive
                     throw new InvalidDataException("Package descriptor target is missing");
                 var objects = group.Any(p => p.Type == "objects");
                 var files = group.Any(p => p.Type != "objects");
-                var index = payloads.Count.ToString(CultureInfo.InvariantCulture);
-                var name = (objects ? "objects-" : "files-") + index;
-                Payload payload;
                 if (entry.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
                 {
                     if (files) throw new InvalidDataException("File package target must be a ZIP");
-                    payload = WritePayload(normalized, name, ReadXml(entry, false), null, budget);
+                    objectParts[group.Key] = ReadObjectManifest(entry, budget);
                 }
                 else
                 {
@@ -84,44 +79,38 @@ internal static class PackageArchive
                             (p.Type == "objects" || (bool?)request["includeFiles"] == true));
                         if (selected > 1) budget.CountExtractions(selected - 1, nested.Count, budget.Expanded - expanded);
                     }
-                    XElement? update = null;
                     if (objects)
                     {
                         if (!nested.Remove("update.xml", out var xml)) throw new InvalidDataException("Missing update.xml");
-                        update = ReadXml(xml, false);
+                        objectParts[group.Key] = ReadObjectManifest(xml, budget);
                     }
-                    payload = WritePayload(normalized, name, update, nested, budget, requireZip: files);
+                    ValidateEntries(nested, budget, allowNested: false, descriptorAllowed: false);
                 }
-                payloads.Add(group.Key, payload);
             }
-            // inspectPackageArchive validates all entries. Only descriptor targets belong in the reconstructed native ZIP.
-            CopyEntries(entries, null, budget, allowNested: true);
+            ValidateEntries(entries, budget, allowNested: true, descriptorAllowed: true);
         }
         else if (entries.Remove("update.xml", out var standalone))
         {
-            var update = ReadXml(standalone, false);
-            var payload = WritePayload(normalized, "objects-0", update, entries, budget, allowNested: true);
-            parts = [new Part(payload.ObjectPackageId!, "objects", "update.xml")];
-            payloads.Add("update.xml", payload);
+            var objects = ReadObjectManifest(standalone, budget);
+            parts = [new Part(objects.Id, "objects", "update.xml")];
+            objectParts.Add("update.xml", objects);
+            ValidateEntries(entries, budget, allowNested: true, descriptorAllowed: false);
         }
         else throw new InvalidDataException("Package descriptor or update.xml missing");
 
-        var descriptor = new XElement("download_packages");
         var manifest = new JsonArray();
         foreach (var p in parts)
         {
-            var payload = payloads[p.Url];
-            if (p.Type == "objects" && p.Id != payload.ObjectPackageId)
-                throw new InvalidDataException("Object package ID differs from its descriptor");
-            var types = p.Type == "objects" ? payload.ObjectTypes : new JsonObject();
-            var element = new XElement("download_package", new XElement("id", p.Id), new XElement("type", p.Type), new XElement("url", payload.Name));
-            if (p.Date != null) element.Add(new XElement("package_date", p.Date));
-            if (p.BaseUrl != null) element.Add(new XElement("base_url", p.BaseUrl));
-            descriptor.Add(element);
+            var types = new JsonObject();
+            if (p.Type == "objects")
+            {
+                var objects = objectParts[p.Url];
+                if (p.Id != objects.Id) throw new InvalidDataException("Object package ID differs from its descriptor");
+                types = objects.Types;
+            }
             manifest.Add(new JsonObject { ["id"] = p.Id, ["type"] = p.Type, ["url"] = p.Url, ["objectCount"] = types.Count, ["objectTypes"] = types });
         }
         CheckSelection(request, manifest);
-        WriteXml(normalized, "desc.xml", descriptor);
     }
 
     private static List<Part> DescriptorParts(XElement desc)
@@ -137,45 +126,25 @@ internal static class PackageArchive
             if (type is not ("objects" or "web" or "courses" or "custom_file")) throw new InvalidDataException("Unknown package type");
             var id = Scalar(p, "id");
             if (id.Length > 256 || !ids.Add(id) || ids.Count > MaxEntries) throw new InvalidDataException("Invalid or repeated package ID");
-            string? baseUrl = null;
             if (type == "custom_file")
             {
-                baseUrl = Scalar(p, "base_url");
+                var baseUrl = Scalar(p, "base_url");
                 const string prefix = "x-local://custom/";
                 if (!baseUrl.StartsWith(prefix, StringComparison.Ordinal)) throw new InvalidDataException("Invalid custom file destination");
                 if (baseUrl.Length > prefix.Length) CheckPath(baseUrl[prefix.Length..].TrimEnd('/'));
             }
-            parts.Add(new Part(id, type, Scalar(p, "url"), p.Element("package_date")?.Value, baseUrl));
+            parts.Add(new Part(id, type, Scalar(p, "url")));
         }
         return parts;
     }
 
-    private static Payload WritePayload(ZipArchive target, string name, XElement? update, Dictionary<string,ZipArchiveEntry>? entries,
-        Budget budget, bool requireZip = false, bool allowNested = false)
+    private static ObjectManifest ReadObjectManifest(ZipArchiveEntry entry, Budget budget)
     {
-        string? id = null;
-        var types = new JsonObject();
-        if (update != null)
-        {
-            if (update.Name != "data") throw new InvalidDataException("Invalid object package root");
-            id = Scalar(update.Elements("basic").Single(), "id");
-            if (id.Length > 256) throw new InvalidDataException("Invalid object package ID");
-            types = ReadObjectTypes(update, budget);
-        }
-        if (requireZip || entries is { Count: > 0 })
-        {
-            name += ".zip";
-            using var part = target.CreateEntry(name, CompressionLevel.NoCompression).Open();
-            using var bundle = new ZipArchive(part, ZipArchiveMode.Create, true, Utf8);
-            if (update != null) WriteXml(bundle, "update.xml", update);
-            CopyEntries(entries!, bundle, budget, allowNested);
-        }
-        else
-        {
-            name += ".xml";
-            WriteXml(target, name, update!);
-        }
-        return new Payload(name, id, types);
+        var update = ReadXml(entry, false);
+        if (update.Name != "data") throw new InvalidDataException("Invalid object package root");
+        var id = Scalar(update.Elements("basic").Single(), "id");
+        if (id.Length > 256) throw new InvalidDataException("Invalid object package ID");
+        return new ObjectManifest(id, ReadObjectTypes(update, budget));
     }
 
     private static JsonObject ReadObjectTypes(XElement update, Budget budget)
@@ -245,29 +214,128 @@ internal static class PackageArchive
         int end = tail.AsSpan().LastIndexOf(new byte[] { 0x50, 0x4b, 0x05, 0x06 });
         if (end < 0 || end + 22 > tail.Length) throw new InvalidDataException("ZIP directory missing");
         var eocd = tail.AsSpan(end);
-        if (22 + BinaryPrimitives.ReadUInt16LittleEndian(eocd[20..]) != eocd.Length ||
-            BinaryPrimitives.ReadUInt32LittleEndian(eocd[4..]) != 0)
+        if (22 + ReadUInt16LittleEndian(eocd[20..]) != eocd.Length ||
+            ReadUInt32LittleEndian(eocd[4..]) != 0)
             throw new InvalidDataException("Multi-disk or ambiguous ZIP directory");
-        int count = BinaryPrimitives.ReadUInt16LittleEndian(eocd[10..]);
-        if (count > MaxEntries - budget.Entries || BinaryPrimitives.ReadUInt16LittleEndian(eocd[8..]) != count)
+        int count = ReadUInt16LittleEndian(eocd[10..]);
+        if (count > MaxEntries - budget.Entries || ReadUInt16LittleEndian(eocd[8..]) != count)
             throw new InvalidDataException("ZIP entry count exceeds limit");
-        long directory = BinaryPrimitives.ReadUInt32LittleEndian(eocd[16..]);
+        long directory = ReadUInt32LittleEndian(eocd[16..]);
         long directoryEnd = bytes.Length - eocd.Length;
-        if (directory + BinaryPrimitives.ReadUInt32LittleEndian(eocd[12..]) != directoryEnd)
+        if (directory + ReadUInt32LittleEndian(eocd[12..]) != directoryEnd)
             throw new InvalidDataException("Unsupported ZIP directory extent");
         Span<byte> header = stackalloc byte[46];
+        var ranges = new List<(long Start, long End)>(count);
         bytes.Position = directory;
         for (int i = 0; i < count; i++)
         {
             if (bytes.Position + header.Length > directoryEnd) throw new InvalidDataException("Truncated ZIP directory");
             bytes.ReadExactly(header);
-            if (BinaryPrimitives.ReadUInt32LittleEndian(header) != 0x02014b50) throw new InvalidDataException("Invalid ZIP central record");
-            bytes.Position += BinaryPrimitives.ReadUInt16LittleEndian(header[28..]) + BinaryPrimitives.ReadUInt16LittleEndian(header[30..]) +
-                              BinaryPrimitives.ReadUInt16LittleEndian(header[32..]);
+            if (ReadUInt32LittleEndian(header) != 0x02014b50 || ReadUInt16LittleEndian(header[34..]) != 0)
+                throw new InvalidDataException("Invalid ZIP central record");
+            var name = ReadBytes(bytes, ReadUInt16LittleEndian(header[28..]));
+            ushort flags = ReadUInt16LittleEndian(header[8..]), method = ReadUInt16LittleEndian(header[10..]);
+            if ((flags & ~0x080e) != 0 || method is not (0 or 8)) throw new InvalidDataException("Unsupported ZIP entry flags or compression");
+            string decodedName = ((flags & 0x0800) == 0 ? LegacyZipNames : Utf8).GetString(name);
+            var wide = ExtraFields(bytes, ReadUInt16LittleEndian(header[30..]), name, decodedName);
+            long size = EntryNumber(header[24..], ref wide), compressed = EntryNumber(header[20..], ref wide);
+            long start = EntryNumber(header[42..], ref wide);
+            if (!wide.IsEmpty || size > MaxExpanded || compressed > MaxBytes || start > directory)
+                throw new InvalidDataException("Invalid ZIP entry size or offset");
+            long next = bytes.Position + ReadUInt16LittleEndian(header[32..]);
+            bytes.Position = start;
+            var endOfEntry = CheckLocalHeader(bytes, flags, method, name, decodedName, size, compressed, ReadUInt32LittleEndian(header[16..]));
+            ranges.Add((start, endOfEntry));
+            bytes.Position = next;
         }
         if (bytes.Position != directoryEnd) throw new InvalidDataException("ZIP record count mismatch");
+        // A sequential extractor must see exactly the entries validated through the central directory.
+        long position = 0;
+        foreach (var range in ranges.OrderBy(r => r.Start))
+        {
+            if (range.Start != position) throw new InvalidDataException("Unlisted or overlapping ZIP data");
+            position = range.End;
+        }
+        if (position != directory) throw new InvalidDataException("Unlisted ZIP data before the central directory");
         bytes.Position = 0;
         return new ZipArchive(bytes, ZipArchiveMode.Read, true, LegacyZipNames);
+    }
+
+    private static byte[] ReadBytes(Stream input, int size)
+    {
+        var bytes = new byte[size];
+        input.ReadExactly(bytes);
+        return bytes;
+    }
+
+    private static ReadOnlySpan<byte> ExtraFields(Stream stream, int length, byte[] name, string decodedName)
+    {
+        ReadOnlySpan<byte> remaining = ReadBytes(stream, length), wide = default;
+        while (!remaining.IsEmpty)
+        {
+            if (remaining.Length < 4 || 4 + ReadUInt16LittleEndian(remaining[2..]) > remaining.Length)
+                throw new InvalidDataException("Truncated ZIP extra field");
+            int type = ReadUInt16LittleEndian(remaining), size = ReadUInt16LittleEndian(remaining[2..]);
+            var value = remaining.Slice(4, size);
+            switch (type)
+            {
+                case 0x0001: // ZIP64 sizes and local header offset
+                    if (!wide.IsEmpty || value.IsEmpty) throw new InvalidDataException("Ambiguous ZIP64 field");
+                    wide = value;
+                    break;
+                case 0x7075: // Info-ZIP Unicode Path may be used in place of the ordinary name.
+                    if (size < 6 || value[0] != 1 || ReadUInt32LittleEndian(value[1..]) != ~UpdateCrc(uint.MaxValue, name) ||
+                        Utf8.GetString(value[5..]) != decodedName) throw new InvalidDataException("Ambiguous ZIP Unicode name");
+                    break;
+                case 0x000d: // PKWARE Unix may append a link target or device information after its metadata.
+                    if (size != 12) throw new InvalidDataException("Unsupported Unix ZIP entry");
+                    break;
+                case 0x756e: // ASi Unix stores its own file type and can append a link target.
+                    if (size != 14 || (ReadUInt16LittleEndian(value[4..]) & 0xf000) is not (0 or 0x4000 or 0x8000))
+                        throw new InvalidDataException("Unsupported Unix ZIP entry");
+                    break;
+            }
+            remaining = remaining[(4 + size)..];
+        }
+        return wide;
+    }
+
+    private static long EntryNumber(scoped ReadOnlySpan<byte> field, ref ReadOnlySpan<byte> wide)
+    {
+        uint number = ReadUInt32LittleEndian(field);
+        if (number != uint.MaxValue) return number;
+        if (wide.Length < 8) throw new InvalidDataException("Missing ZIP64 field");
+        long value = ReadInt64LittleEndian(wide);
+        if (value < 0) throw new InvalidDataException("Invalid ZIP64 field");
+        wide = wide[8..];
+        return value;
+    }
+
+    private static long CheckLocalHeader(Stream bytes, ushort flags, ushort method, byte[] name, string decodedName,
+        long size, long compressed, uint crc)
+    {
+        Span<byte> local = stackalloc byte[30];
+        bytes.ReadExactly(local);
+        if (ReadUInt32LittleEndian(local) != 0x04034b50 || ReadUInt16LittleEndian(local[6..]) != flags ||
+            ReadUInt16LittleEndian(local[8..]) != method || !ReadBytes(bytes, ReadUInt16LittleEndian(local[26..])).AsSpan().SequenceEqual(name))
+            throw new InvalidDataException("ZIP local header differs from directory");
+        var wide = ExtraFields(bytes, ReadUInt16LittleEndian(local[28..]), name, decodedName);
+        bool zip64 = !wide.IsEmpty, deferred = (flags & 8) != 0;
+        long localSize = EntryNumber(local[22..], ref wide), localCompressed = EntryNumber(local[18..], ref wide);
+        uint localCrc = ReadUInt32LittleEndian(local[14..]);
+        if (!wide.IsEmpty || localSize != size && !(deferred && localSize == 0) ||
+            localCompressed != compressed && !(deferred && localCompressed == 0) || localCrc != crc && !(deferred && localCrc == 0))
+            throw new InvalidDataException("ZIP entry size or CRC differs between headers");
+        bytes.Position += compressed;
+        if (deferred)
+        {
+            using var data = new BinaryReader(bytes, Encoding.UTF8, leaveOpen: true);
+            uint recordedCrc = data.ReadUInt32();
+            if (recordedCrc == 0x08074b50) recordedCrc = data.ReadUInt32();
+            if (recordedCrc != crc || (zip64 ? data.ReadInt64() : data.ReadUInt32()) != compressed ||
+                (zip64 ? data.ReadInt64() : data.ReadUInt32()) != size) throw new InvalidDataException("Invalid ZIP data descriptor");
+        }
+        return bytes.Position;
     }
 
     private static Dictionary<string,ZipArchiveEntry> Index(ZipArchive zip, Budget budget)
@@ -308,29 +376,23 @@ internal static class PackageArchive
                 throw new InvalidDataException("Invalid package path segment");
     }
 
-    private static void CopyEntries(Dictionary<string,ZipArchiveEntry> entries, ZipArchive? target, Budget budget, bool allowNested)
+    private static void ValidateEntries(Dictionary<string,ZipArchiveEntry> entries, Budget budget, bool allowNested, bool descriptorAllowed)
     {
         foreach (var (name, entry) in entries)
         {
-            // Re-create entries with checked names. Supplemental entries have no output destination.
-            var copy = target?.CreateEntry(name, CompressionLevel.Fastest);
-            using var output = copy?.Open();
             if (name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
             {
                 using var bytes = Read(entry, XmlBytes);
-                ValidateXml(bytes, descriptor: target == null);
-                bytes.Position = 0;
-                if (output != null) bytes.CopyTo(output);
+                ValidateXml(bytes, descriptorAllowed);
             }
             else if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || HasZipSignature(entry))
             {
                 if (!allowNested) throw new InvalidDataException("Package ZIP depth exceeds limit");
                 using var bytes = Read(entry, MaxBytes);
-                using (var nested = OpenZip(bytes, budget)) CopyEntries(Index(nested, budget), null, budget, allowNested: false);
-                bytes.Position = 0;
-                if (output != null) bytes.CopyTo(output);
+                using var nested = OpenZip(bytes, budget);
+                ValidateEntries(Index(nested, budget), budget, allowNested: false, descriptorAllowed: true);
             }
-            else CopyChecked(entry, MaxExpanded, output ?? Stream.Null);
+            else CopyChecked(entry, MaxExpanded, Stream.Null);
         }
     }
 
@@ -340,7 +402,13 @@ internal static class PackageArchive
         using var input = entry.Open();
         Span<byte> prefix = stackalloc byte[4];
         return input.ReadAtLeast(prefix, prefix.Length, throwOnEndOfStream: false) == prefix.Length &&
-               BinaryPrimitives.ReadUInt32LittleEndian(prefix) is 0x04034b50 or 0x06054b50;
+               ReadUInt32LittleEndian(prefix) is 0x04034b50 or 0x06054b50;
+    }
+
+    private static uint UpdateCrc(uint crc, ReadOnlySpan<byte> bytes)
+    {
+        foreach (byte value in bytes) crc = CrcTable[(crc ^ value) & 255] ^ (crc >> 8);
+        return crc;
     }
 
     private static void CopyChecked(ZipArchiveEntry entry, long max, Stream destination)
@@ -355,7 +423,7 @@ internal static class PackageArchive
         {
             size += n;
             if (size > entry.Length) throw new InvalidDataException("Package entry expanded beyond its declared size");
-            for (int i = 0; i < n; i++) crc = CrcTable[(crc ^ buffer[i]) & 255] ^ (crc >> 8);
+            crc = UpdateCrc(crc, buffer.AsSpan(0, n));
             destination.Write(buffer, 0, n);
         }
         if (size != entry.Length || ~crc != entry.Crc32) throw new InvalidDataException("Package entry length or CRC differs from ZIP metadata");
@@ -382,10 +450,14 @@ internal static class PackageArchive
 
     private static void ValidateXml(Stream data, bool descriptor)
     {
-        using var reader = XmlReader.Create(data, XmlSettings());
+        using var text = new StreamReader(data, Utf8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+        using var reader = XmlReader.Create(text, XmlSettings());
         int nodes = 0;
         while (reader.Read())
         {
+            if (reader.NodeType == XmlNodeType.XmlDeclaration && reader.GetAttribute("encoding") is { } encoding &&
+                !encoding.Equals("utf-8", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Expected UTF-8 package XML");
             if (reader.NodeType == XmlNodeType.ProcessingInstruction) throw new InvalidDataException("Package XML instructions are not accepted");
             if (reader.NodeType != XmlNodeType.Element) continue;
             if (++nodes > 250000 || reader.Depth >= 64) throw new InvalidDataException("Unsupported package XML structure");
@@ -414,10 +486,4 @@ internal static class PackageArchive
         return field.Value.Trim();
     }
 
-    private static void WriteXml(ZipArchive zip, string name, XElement element)
-    {
-        using var stream = zip.CreateEntry(name, CompressionLevel.Fastest).Open();
-        using var writer = XmlWriter.Create(stream, new XmlWriterSettings { Encoding = Utf8, CheckCharacters = true });
-        element.Save(writer);
-    }
 }

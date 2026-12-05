@@ -139,7 +139,7 @@ SDK сохраняет бинарные данные и пустые катал�
 - `execute({code})` выполняет серверный BorisScript один раз. Возвращает
   `ExecutionResult` со значением или ошибкой выполнения скрипта либо преобразования результата.
   Выполнение имеет права подключённого аккаунта.
-- `packages.listSchemas/getSchema/saveSchema/deleteSchema/addObjects/removeObjects/exportPackage/inspectPackage/importPackage/getOperation(input)` — штатные схемы, ZIP-артефакты, preview/import и серверные квитанции. Контракт и примеры — ниже.
+- `packages.listSchemas/getSchema/saveSchema/deleteSchema/addObjects/removeObjects/exportPackage/inspectPackage/importPackage/importPackageFile/getOperation(input)` — штатные схемы, ZIP-артефакты, preview/import и серверные квитанции. Контракт и примеры — ниже.
 - `runtime.ensure()` автоматически подготавливает зависимости и возвращает
   статус; локальная ошибка или потеря transport-ответа выбрасывает
   `WshcmRuntimeError` с `.status`. `runtime.requireReady()` дополнительно
@@ -296,12 +296,14 @@ const options = { projectDirectory: "/work/app", sharedDirectory: "/srv/shared" 
 const source = new WshcmApi(sourceEvaluator, {}, options);
 const target = new WshcmApi(targetEvaluator, {}, options);
 const exported = await source.packages.exportPackage({ objectIds: ["9007199254740993"], outputPath: "agents.zip" });
-const inspected = await target.packages.inspectPackage({ inputPath: exported.file.path });
+const applied = await target.packages.importPackageFile({ inputPath: exported.file.path });
 ```
 
 Те же настройки действуют для XML. В `objects.get` и `objects.getForm` укажите `outputMode: "file"` для временного XML или `outputPath` для конкретного нового файла. `objects.patch` и `objects.save` принимают ровно один из `xml` и `inputPath`. Файловый вход по умолчанию возвращает файловый результат. После редактирования используйте исходный `readToken` в том же экземпляре SDK.
 
 Относительные пути разрешаются при одном корне проекта. `projectDirectory` служит запасным корнем, если `projectRoots` не вернул локальных корней. Подпапки проекта должны существовать. SDK публикует файл только под свободным именем. Для `storage: "shared"` ответ содержит `expiresAt` через 24 часа и предупреждение. Stdio MCP периодически вызывает `cleanExpiredSharedFiles(sharedDirectory)`. При прямом встраивании SDK эту функцию планирует вызывающее приложение. Проектные файлы остаются под управлением проекта.
+
+Для разового импорта `importPackageFile({inputPath})` загружает исходный ZIP и вызывает штатный импорт. Для предварительного просмотра доступен `inspectPackage`.
 
 Inspect создаёт неизменяемую копию ZIP и native preview. `inspectionId` связывает
 весь состав; default import выбирает все его объекты, независимо от страниц.

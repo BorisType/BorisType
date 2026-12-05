@@ -102,13 +102,14 @@ async function stand(t) {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => new Promise((done) => server.close(done)));
+  const env = { ...process.env, HOME: cwd, USERPROFILE: cwd };
   const run = (...args) =>
     promisify(execFile)(
       process.execPath,
       [cli, "packages", ...args, "--host", "127.0.0.1", "--port", String(server.address().port), "--transport", "soap"],
-      { cwd, env: { ...process.env, HOME: cwd, USERPROFILE: cwd } },
+      { cwd, env },
     );
-  return { cwd, run, requests };
+  return { cwd, run, requests, env };
 }
 
 test("package export publishes the ZIP, preserves full ID precision and checks named schema revisions", async (t) => {
@@ -132,7 +133,7 @@ test("package export publishes the ZIP, preserves full ID precision and checks n
 });
 
 test("package inspection reports page conflicts and a lost import can be found by its operation ID", async (t) => {
-  const { cwd, requests, run } = await stand(t);
+  const { cwd, requests, run, env } = await stand(t);
   await writeFile(join(cwd, "release.zip"), archive);
   await writeFile(join(cwd, "ids.json"), JSON.stringify([exactId]));
   const inspected = JSON.parse((await run("inspect", "release.zip", "--offset", "1", "--limit", "1", "--json")).stdout);
@@ -142,6 +143,9 @@ test("package inspection reports page conflicts and a lost import can be found b
     inspected.items.map((item) => [item.id, item.conflict]),
     [[exactId, true]],
   );
+  // Import only needs read access to the ZIP, even when no temporary directory is available.
+  env.TMPDIR = env.TEMP = env.TMP = join(cwd, "release.zip");
+  const startImport = requests.length;
   await assert.rejects(
     run(
       "import",
@@ -158,15 +162,18 @@ test("package inspection reports page conflicts and a lost import can be found b
     ),
     (err) => err.code === 1 && err.stdout === "" && err.stderr.includes(operationId),
   );
-  const previews = requests.filter((r) => r.operation === "preview");
-  const imports = requests.filter((r) => r.operation === "import");
-  assert.equal(previews.length, 2);
-  assert.equal(imports.length, 1);
-  assert.equal(imports[0].sourceId, previews[1].operationId);
-  assert.deepEqual(imports[0].selectedObjects, { [exactId]: true });
-  assert.equal(imports[0].allowVersionMismatch, true);
-  assert.equal(imports[0].skipConflictingIds, true);
-  assert.equal(imports[0].includeDeletions, false);
+  const transfer = requests.slice(startImport);
+  assert.deepEqual(
+    transfer.map((r) => r.operation),
+    ["upload", "write_chunk", "seal_upload", "import"],
+  );
+  const imported = transfer.at(-1);
+  assert.equal(imported.sourceId, transfer[0].operationId);
+  assert.notEqual(imported.operationId, imported.sourceId);
+  assert.deepEqual(imported.selectedObjects, { [exactId]: true });
+  assert.equal(imported.allowVersionMismatch, true);
+  assert.equal(imported.skipConflictingIds, true);
+  assert.equal(imported.includeDeletions, false);
   const status = JSON.parse((await run("status", operationId, "--json")).stdout);
   assert.equal(status.status, "completed");
   assert.equal(status.operationId, operationId);

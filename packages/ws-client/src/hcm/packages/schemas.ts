@@ -111,6 +111,9 @@ export const packageSchemas = {
   }),
   getOperation: z.strictObject({ operationId: z.uuid() }),
 } as const;
+/** One-shot SDK/CLI import. The MCP import schema continues to require an inspection handle. */
+export const importPackageFileSchema = packageSchemas.importPackage.omit({ inspectionId: true }).extend({ inputPath: packagePath });
+export type ImportPackageFileInput = z.input<typeof importPackageFileSchema>;
 export type ListPackageSchemasInput = z.input<typeof packageSchemas.listSchemas>;
 export type GetPackageSchemaInput = z.input<typeof packageSchemas.getSchema>;
 export type SavePackageSchemaInput = z.input<typeof packageSchemas.saveSchema>;

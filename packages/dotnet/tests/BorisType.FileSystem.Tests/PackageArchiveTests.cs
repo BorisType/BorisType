@@ -2,7 +2,6 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json.Nodes;
-using System.Xml.Linq;
 using BorisType.CliTransport;
 using Xunit;
 
@@ -40,7 +39,7 @@ public class PackageArchiveTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Rebuilds_checked_data_and_supplies_only_generated_paths_to_the_platform(bool nested)
+    public void Validates_standalone_and_nested_object_manifests(bool nested)
     {
         using var inner = Zip(z => Xml(z, "update.xml", Update));
         using var outer = Zip(z => {
@@ -49,15 +48,36 @@ public class PackageArchiveTests
             inner.CopyTo(entry);
         });
         inner.Position = 0;
-        using var result = new MemoryStream();
-        PackageArchive.Prepare(nested ? outer : inner, result, Request(nested ? "from-other-node.zip" : "update.xml"));
-        result.Position = 0;
-        using var output = new ZipArchive(result);
-        Assert.Equal(["objects-0.xml", "desc.xml"], output.Entries.Select(e => e.FullName).ToArray());
-        using var doc = output.GetEntry("objects-0.xml")!.Open();
-        Assert.True(XNode.DeepEquals(XElement.Parse(Update), XElement.Load(doc)));
-        using var description = output.GetEntry("desc.xml")!.Open();
-        Assert.Equal("objects-0.xml", XElement.Load(description).Descendants("url").Single().Value);
+        string url = nested ? "from-other-node.zip" : "update.xml";
+        var request = Request(url);
+        PackageArchive.Validate(nested ? outer : inner, request);
+        Assert.Equal(url, (string?)request["manifest"]![0]!["url"]);
+    }
+
+    [Fact]
+    public void Accepts_a_zip_written_with_streaming_data_descriptors()
+    {
+        using var source = Zip(z => {
+            Xml(z, "desc.xml", Description.Replace("part.xml", "nested.zip"));
+            using var stream = z.CreateEntry("nested.zip").Open();
+            using var nested = new ZipArchive(stream, ZipArchiveMode.Create);
+            Xml(nested, "update.xml", Update);
+        });
+        var request = Request("nested.zip");
+        PackageArchive.Validate(source, request);
+        Assert.Equal("nested.zip", (string?)request["manifest"]![0]!["url"]);
+    }
+
+    [Fact]
+    public void Accepts_a_read_only_upload_without_a_second_archive()
+    {
+        using var original = Described(z => Xml(z, "README.txt", "Package note"));
+        var bytes = original.ToArray();
+        using var upload = new MemoryStream(bytes, writable: false);
+        var request = Request("part.xml");
+        PackageArchive.Validate(upload, request);
+        Assert.Equal("part.xml", (string?)request["manifest"]![0]!["url"]);
+        Assert.Equal(original.ToArray(), bytes);
     }
 
     private const string Description = "<download_packages><download_package><id>part</id><type>objects</type><url>part.xml</url></download_package></download_packages>";
@@ -73,11 +93,9 @@ public class PackageArchiveTests
             Xml(z, "desc.xml", Description.Replace("part.xml", target));
             Xml(z, target, Update);
         }, encoding);
-        using var normalized = new MemoryStream();
-        PackageArchive.Prepare(source, normalized, Request(target));
-        using var output = new ZipArchive(normalized);
-        using var update = output.GetEntry("objects-0.xml")!.Open();
-        Assert.True(XNode.DeepEquals(XElement.Parse(Update), XElement.Load(update)));
+        var request = Request(target);
+        PackageArchive.Validate(source, request);
+        Assert.Equal(target, (string?)request["manifest"]![0]!["url"]);
     }
 
     private static MemoryStream Described(Action<ZipArchive> supplement) => Zip(z => {
@@ -89,7 +107,7 @@ public class PackageArchiveTests
     [Theory]
     [InlineData("preview")]
     [InlineData("import")]
-    public void Descriptor_controls_which_verified_entries_reach_native(string operation)
+    public void Descriptor_controls_selection_when_supplemental_entries_are_present(string operation)
     {
         using var source = Described(z => {
             Xml(z, "README.txt", "Notes from the package author");
@@ -101,10 +119,9 @@ public class PackageArchiveTests
         });
         var request = Request("part.xml");
         request["operation"] = operation;
-        using var normalized = new MemoryStream();
-        PackageArchive.Prepare(source, normalized, request);
-        using var output = new ZipArchive(normalized);
-        Assert.Equal(["objects-0.xml", "desc.xml"], output.Entries.Select(e => e.FullName).ToArray());
+        PackageArchive.Validate(source, request);
+        Assert.Single(request["manifest"]!.AsArray());
+        Assert.Equal("part.xml", (string?)request["manifest"]![0]!["url"]);
     }
 
     [Theory]
@@ -131,26 +148,22 @@ public class PackageArchiveTests
             using var entry = z.CreateEntry(name).Open();
             extra.CopyTo(entry);
         });
-        using var normalized = new MemoryStream();
-        var failure = Assert.Throws<InvalidDataException>(() => PackageArchive.Prepare(source, normalized, Request("part.xml")));
+        var failure = Assert.Throws<InvalidDataException>(() => PackageArchive.Validate(source, Request("part.xml")));
         Assert.Contains(error, failure.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public void Package_identifiers_are_metadata_and_generated_urls_address_the_content()
+    public void Package_identifiers_are_metadata_and_the_original_url_addresses_the_content()
     {
         const string id = "Regional/2026: Отчёт";
         using var source = Zip(z => Xml(z, "update.xml", Update.Replace("<id>part</id>", $"<id>{id}</id>")));
         var request = Request();
         request["selectedPackages"] = new JsonObject { [id] = true };
         request["manifest"]![0]!["id"] = id;
-        using var normalized = new MemoryStream();
-        PackageArchive.Prepare(source, normalized, request);
-        using var output = new ZipArchive(normalized);
-        using var desc = output.GetEntry("desc.xml")!.Open();
-        var part = XElement.Load(desc).Element("download_package")!;
-        Assert.Equal(id, part.Element("id")!.Value);
-        Assert.Equal("objects-0.xml", part.Element("url")!.Value);
+        PackageArchive.Validate(source, request);
+        var part = request["manifest"]![0]!;
+        Assert.Equal(id, (string?)part["id"]);
+        Assert.Equal("update.xml", (string?)part["url"]);
     }
 
     [Fact]
@@ -171,8 +184,7 @@ public class PackageArchiveTests
                 BinaryPrimitives.ReadUInt16LittleEndian(record[30..]) + BinaryPrimitives.ReadUInt16LittleEndian(record[32..]);
         }
         using var oversized = new MemoryStream(bytes);
-        using var normalized = new MemoryStream();
-        var failure = Assert.Throws<InvalidDataException>(() => PackageArchive.Prepare(oversized, normalized, Request("part.xml")));
+        var failure = Assert.Throws<InvalidDataException>(() => PackageArchive.Validate(oversized, Request("part.xml")));
         Assert.Contains("size", failure.Message, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -184,8 +196,7 @@ public class PackageArchiveTests
         int lastRecord = bytes.AsSpan().LastIndexOf(new byte[] { 0x50, 0x4b, 0x01, 0x02 });
         bytes[lastRecord + 16] ^= 1;
         using var corrupt = new MemoryStream(bytes);
-        using var normalized = new MemoryStream();
-        var failure = Assert.Throws<InvalidDataException>(() => PackageArchive.Prepare(corrupt, normalized, Request("part.xml")));
+        var failure = Assert.Throws<InvalidDataException>(() => PackageArchive.Validate(corrupt, Request("part.xml")));
         Assert.Contains("CRC", failure.Message, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -210,19 +221,13 @@ public class PackageArchiveTests
                 ["id"] = id, ["type"] = "web", ["url"] = "assets.zip", ["objectCount"] = 0, ["objectTypes"] = new JsonObject()
             }).ToArray())
         };
-        using var normalized = new MemoryStream();
         if (!fits)
         {
-            Assert.Throws<InvalidDataException>(() => PackageArchive.Prepare(source, normalized, request));
+            Assert.Throws<InvalidDataException>(() => PackageArchive.Validate(source, request));
             return;
         }
-        PackageArchive.Prepare(source, normalized, request);
-        using var output = new ZipArchive(normalized);
-        using var desc = output.GetEntry("desc.xml")!.Open();
-        var urls = XElement.Load(desc).Descendants("url").Select(x => x.Value).ToArray();
-        Assert.Equal(2, urls.Length);
-        Assert.Equal(urls[0], urls[1]);
-        Assert.NotNull(output.GetEntry(urls[0]));
+        PackageArchive.Validate(source, request);
+        Assert.Equal(["assets.zip", "assets.zip"], request["manifest"]!.AsArray().Select(p => (string?)p!["url"]).ToArray());
     }
 
     [Fact]
@@ -233,18 +238,15 @@ public class PackageArchiveTests
         var request = Request();
         request["manifest"]![0]!["objectTypes"]!["9007199254740993"] = "subdivision";
         request["includeLists"] = true;
-        using var result = new MemoryStream();
-        PackageArchive.Prepare(archive, result, request);
-        using var output = new ZipArchive(result);
-        using var doc = output.GetEntry("objects-0.xml")!.Open();
-        Assert.True(XNode.DeepEquals(XElement.Parse(update), XElement.Load(doc)));
+        PackageArchive.Validate(archive, request);
+        Assert.Equal("subdivision", (string?)request["manifest"]![0]!["objectTypes"]!["9007199254740993"]);
     }
 
     [Theory]
     [InlineData("courses")]
     [InlineData("web")]
     [InlineData("custom_file")]
-    public void Transfers_selected_file_packages_with_their_relative_asset_paths(string type)
+    public void Validates_selected_file_packages_with_relative_asset_paths(string type)
     {
         using var assets = Zip(z => Xml(z, "media/карта.txt", "Схема"));
         using var archive = Zip(z => {
@@ -259,13 +261,8 @@ public class PackageArchiveTests
         part["type"] = type;
         part["objectCount"] = 0;
         part["objectTypes"] = new JsonObject();
-        using var result = new MemoryStream();
-        PackageArchive.Prepare(archive, result, request);
-        using var output = new ZipArchive(result);
-        using var stream = output.GetEntry("files-0.zip")!.Open();
-        using var files = new ZipArchive(stream);
-        using var text = new StreamReader(files.GetEntry("media/карта.txt")!.Open());
-        Assert.Equal("Схема", text.ReadToEnd());
+        PackageArchive.Validate(archive, request);
+        Assert.Equal(type, (string?)request["manifest"]![0]!["type"]);
     }
 
     [Theory]
@@ -278,32 +275,24 @@ public class PackageArchiveTests
             Xml(z, "update.xml", Update);
             Xml(z, name, "fixture");
         });
-        using var result = new MemoryStream();
-        Assert.Throws<InvalidDataException>(() => PackageArchive.Prepare(archive, result, Request()));
+        Assert.Throws<InvalidDataException>(() => PackageArchive.Validate(archive, Request()));
     }
 
     [Fact]
-    public void Preserves_object_attachments_and_checks_their_xml()
+    public void Checks_xml_in_object_attachments()
     {
         const string metadata = "<meta xmlns='urn:metadata' value='info'/>";
         using var archive = Zip(z => {
             Xml(z, "update.xml", Update);
             Xml(z, "media/label.xml", metadata);
         });
-        using var result = new MemoryStream();
-        PackageArchive.Prepare(archive, result, Request());
-        using var output = new ZipArchive(result);
-        using var part = output.GetEntry("objects-0.zip")!.Open();
-        using var bundle = new ZipArchive(part);
-        using var attachment = new StreamReader(bundle.GetEntry("media/label.xml")!.Open());
-        Assert.Equal(metadata, attachment.ReadToEnd());
+        PackageArchive.Validate(archive, Request());
 
         using var invalid = Zip(z => {
             Xml(z, "update.xml", Update);
             Xml(z, "media/label.xml", "<meta FORM='unregistered'/>");
         });
-        using var rejected = new MemoryStream();
-        Assert.Throws<InvalidDataException>(() => PackageArchive.Prepare(invalid, rejected, Request()));
+        Assert.Throws<InvalidDataException>(() => PackageArchive.Validate(invalid, Request()));
     }
 
     [Fact]
@@ -314,8 +303,7 @@ public class PackageArchiveTests
         BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(bytes.Length - 14), 0);
         BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(bytes.Length - 12), 0);
         using var altered = new MemoryStream(bytes);
-        using var result = new MemoryStream();
-        Assert.Throws<InvalidDataException>(() => PackageArchive.Prepare(altered, result, Request()));
+        Assert.Throws<InvalidDataException>(() => PackageArchive.Validate(altered, Request()));
     }
 
     [Theory]
@@ -338,7 +326,6 @@ public class PackageArchiveTests
         var request = Request();
         if (change == "different manifest") request["manifest"]![0]!["objectCount"] = 0;
         if (change == "different selection") request["selectedObjects"]!["1"] = true;
-        using var result = new MemoryStream();
-        Assert.Throws<InvalidDataException>(() => PackageArchive.Prepare(archive, result, request));
+        Assert.Throws<InvalidDataException>(() => PackageArchive.Validate(archive, request));
     }
 }

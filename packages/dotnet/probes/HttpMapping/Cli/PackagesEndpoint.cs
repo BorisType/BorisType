@@ -20,7 +20,7 @@ internal static class PackagesEndpoint
     internal static string Run(DatexGlobal scope, JsonElement input)
     {
         var operation = "";
-        string? temporary = null;
+        FileStream? archive = null;
         var dispatched = false;
         try
         {
@@ -32,7 +32,6 @@ internal static class PackagesEndpoint
             if (!FileEndpoint.Contains(application, root) || Path.GetRelativePath(application, root) == ".")
                 throw new UnauthorizedAccessException();
             CheckFiles(root, id);
-            string? archiveName = null;
             var exportFilesChecked = false;
             switch (operation)
             {
@@ -81,7 +80,7 @@ internal static class PackagesEndpoint
                     Integer(data, "sizeBytes", 1, (int)PackageArchive.MaxBytes);
                     var sealedHash = Hash(data, "sha256");
                     RequireOwner(scope, id);
-                    using (var file = ArchiveStream(root, id, sealedHash)) { }
+                    archive = OpenBoundArchive(root, id, sealedHash);
                     break;
                 case "preview":
                 case "import":
@@ -93,20 +92,13 @@ internal static class PackagesEndpoint
                     if ((operation == "preview") != (id == source)) throw new InvalidDataException("Invalid package/source identity");
                     CheckFiles(root, source);
                     RequireOwner(scope, source);
-                    var hash = Hash(data, "sha256");
-                    archiveName = "checked-" + Guid.NewGuid().ToString("N") + ".zip";
-                    var destination = Path.Combine(root, source, archiveName);
-                    using (var original = ArchiveStream(root, source, hash))
-                    using (var normalized = new FileStream(destination, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
-                    {
-                        temporary = destination;
-                        PackageArchive.Prepare(original, normalized, data);
-                    }
+                    archive = OpenBoundArchive(root, source, Hash(data, "sha256"));
+                    PackageArchive.Validate(archive, data);
                     break;
                 default: throw new InvalidDataException("Unknown package operation");
             }
             dispatched = true;
-            return Invoke(scope, data.ToJsonString(), archiveName ?? "", exportFilesChecked);
+            return Invoke(scope, data.ToJsonString(), exportFilesChecked);
         }
         catch (Exception e) when (e is InvalidDataException or FormatException or JsonException or InvalidOperationException or ArgumentException or System.Xml.XmlException or UnauthorizedAccessException or IOException)
         {
@@ -116,14 +108,14 @@ internal static class PackagesEndpoint
                 phase = dispatched ? "platform" : "validate", status = dispatched || operation == "status" ? "unknown" : "not_attempted"
             });
         }
-        finally { if (temporary is not null) File.Delete(temporary); }
+        finally { archive?.Dispose(); }
     }
 
     private static bool CheckExportFiles(DatexGlobal scope, JsonObject data, string application)
     {
         // Native create_list_package copies these saved source URLs and embeds the file codes into temporary names.
         var query = JsonSerializer.Serialize(new { operation = "get", operationId = Get(data, "operationId"), schemaId = Get(data, "schemaId"), offset = 0, limit = 1 });
-        using var lookup = JsonDocument.Parse(Invoke(scope, query, ""));
+        using var lookup = JsonDocument.Parse(Invoke(scope, query));
         if (!lookup.RootElement.GetProperty("ok").GetBoolean()) return false;
         var body = lookup.RootElement.GetProperty("body");
         if (body.GetProperty("snapshot").GetString() != Get(data, "expected")) return false;
@@ -148,30 +140,39 @@ internal static class PackagesEndpoint
         return true;
     }
 
-    private static string Invoke(DatexGlobal scope, string request, string archiveName, bool exportFilesChecked = false)
+    private static string Invoke(DatexGlobal scope, string request, bool exportFilesChecked = false)
     {
-        var result = scope.Invoke(BmCallType.Method, "CallCodeUrlFunction", [Library, "BtDirectPackage", request, archiveName, exportFilesChecked], typeof(string)) as string;
+        var result = scope.Invoke(BmCallType.Method, "CallCodeUrlFunction", [Library, "BtDirectPackage", request, exportFilesChecked], typeof(string)) as string;
         return result != null && Encoding.UTF8.GetByteCount(result) <= 40 * 1024 * 1024 ? result : throw new InvalidDataException("Invalid native package response");
     }
 
     private static void RequireOwner(DatexGlobal scope, string id)
     {
-        using var status = JsonDocument.Parse(Invoke(scope, JsonSerializer.Serialize(new { operation = "status", operationId = id }), ""));
+        using var status = JsonDocument.Parse(Invoke(scope, JsonSerializer.Serialize(new { operation = "status", operationId = id })));
         if (!status.RootElement.GetProperty("ok").GetBoolean() || status.RootElement.GetProperty("body").GetProperty("operationId").GetString() != id)
             throw new InvalidDataException("Owned package receipt is unavailable");
     }
 
-    private static MemoryStream ArchiveStream(string root, string id, string expectedHash)
+    private static FileStream OpenBoundArchive(string root, string id, string expectedHash)
     {
-        var bytes = TransferFiles.ReadBounded(Path.Combine(root, id, "archive.zip"), (int)PackageArchive.MaxBytes);
-        if (Convert.ToHexStringLower(SHA256.HashData(bytes)) != expectedHash) throw new InvalidDataException("Uploaded package hash differs from its binding");
-        return new MemoryStream(bytes, writable: false);
+        var path = Path.Combine(root, id, "archive.zip");
+        TransferFiles.CheckAncestors(path);
+        var stream = File.OpenRead(path);
+        try
+        {
+            if (stream.Length is < 1 or > PackageArchive.MaxBytes) throw new InvalidDataException("Invalid package ZIP size");
+            if (Convert.ToHexStringLower(SHA256.HashData(stream)) != expectedHash)
+                throw new InvalidDataException("Uploaded package hash differs from its binding");
+            stream.Position = 0;
+            return stream;
+        }
+        catch { stream.Dispose(); throw; }
     }
 
     private static void CheckFiles(string root, string id)
     {
         TransferFiles.CheckAncestors(Path.Combine(root, "identity.txt"));
-        foreach (var file in new[] { "archive.zip", "receipt.json", "binding.json", "owned-paths.json", "view.xml", "source.json", "download-urls.json" })
+        foreach (var file in new[] { "archive.zip", "receipt.json", "binding.json", "owned-paths.json", "source.json", "download-urls.json" })
             TransferFiles.CheckAncestors(Path.Combine(root, id, file));
     }
 }

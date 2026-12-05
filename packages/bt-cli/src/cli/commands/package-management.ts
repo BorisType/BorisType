@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { Command } from "commander";
 import {
+  importPackageFileSchema,
   packageSchemas,
   type ExportPackageInput,
-  type ImportPackageInput,
+  type ImportPackageFileInput,
   type InspectPackageResult,
   type PackageOperation,
 } from "@boristype/ws-client";
@@ -17,7 +18,7 @@ type ExportOptions = RemoteOptions & {
   ids?: string;
   ifMatch?: string;
 } & Pick<ExportPackageInput, "customTemplates" | "includeCategories" | "includeRelatedObjects" | "includeFiles" | "includeAssessmentItems">;
-type ImportOptions = RemoteOptions & Omit<ImportPackageInput, "inspectionId" | "objectIds"> & { ids?: string };
+type ImportOptions = RemoteOptions & Omit<ImportPackageFileInput, "inputPath" | "objectIds"> & { ids?: string };
 
 async function readIds(path: string | undefined): Promise<string[] | undefined> {
   if (path === undefined) return;
@@ -126,7 +127,8 @@ async function inspectPackage(path: string, options: RemoteOptions & { offset?: 
 
 async function importPackage(path: string, options: ImportOptions) {
   const operationId = options.operationId?.toLowerCase() ?? randomUUID();
-  const selection = packageSchemas.importPackage.omit({ inspectionId: true }).parse({
+  const input = importPackageFileSchema.parse({
+    inputPath: path,
     operationId,
     objectIds: await readIds(options.ids),
     packageIds: options.packageIds,
@@ -139,12 +141,8 @@ async function importPackage(path: string, options: ImportOptions) {
     includeDeletions: options.includeDeletions,
     includeLists: options.includeLists,
   });
-  const result = await withPlatformApi(options, async ({ packages }) => {
-    // The SDK binds the whole archive and the target to inspectionId. Its response page is display-only.
-    const { inspectionId } = await packages.inspectPackage({ inputPath: path, limit: 1 });
-    console.error(`Import operation ID  ${operationId}`);
-    return packages.importPackage({ ...selection, inspectionId });
-  });
+  console.error(`Import operation ID  ${operationId}`);
+  const result = await withPlatformApi(options, ({ packages }) => packages.importPackageFile(input));
   if (options.json) console.log(jsonOutput(result));
   else showReceipt(result);
   checkStatus(result.status);
@@ -178,7 +176,7 @@ export function registerPackageManagement(program: Command, remoteOptions: (comm
     .option("--offset <number>", "Number of preview items to skip (default 0)", Number)
     .option("--limit <number>", "Maximum number of preview items to display (1–1000, default 100)", Number)
     .action(inspectPackage);
-  command("import <zip>", "Inspect the ZIP on the target, then import all its objects or an explicit subset")
+  command("import <zip>", "Import all objects from the ZIP or an explicit subset")
     .option("--operation-id <uuid>", "Identify this import for later receipt lookup")
     .option("--package-ids <id...>", "Restrict import to these nested package IDs")
     .option("--ids <file>", idsHelp)
