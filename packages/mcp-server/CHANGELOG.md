@@ -1,5 +1,21 @@
 # @boristype/mcp-server
 
+## 0.1.0-alpha.11
+
+### Minor Changes
+
+- eb9adaf: `api.execute`, `btc exec` и `wshcm_execute` теперь проецируют целый XML-документ так же, как его `TopElem`, включая документы внутри массивов и объектов. Чтобы получить XML-текст, верните `doc.TopElem.GetXml()`.
+
+  Удалены экспериментальная функция `print(value)` и поля ответа `output` и `outputTruncated`. Перенесите нужные вызывающей стороне значения в `return`. Скрипт возвращает `{ok:true,value}` при успехе и `{ok:false,error:{phase,message}}` при ошибке выполнения или проекции результата.
+
+### Patch Changes
+
+- Updated dependencies [eb9adaf]
+- Updated dependencies [eb9adaf]
+- Updated dependencies [3f24fe6]
+- Updated dependencies [b5465fe]
+  - @boristype/ws-client@0.1.0-alpha.12
+
 ## 0.1.0-alpha.10
 
 ### Patch Changes
