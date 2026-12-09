@@ -38,77 +38,78 @@ async function fixture(t, handle) {
   return { run, calls, connection };
 }
 
-test("file edit joins consecutive read grants and rejects a changed version before mutation", async (t) => {
-  let secondHash = sha256;
-  const { calls, run, connection } = await fixture(t, ({ method, options }) => {
-    if (method === "EditJson")
-      return {
-        status: "dry_run",
-        editsCount: 1,
-        previousSha256: sha256,
-        sha256: "4".repeat(64),
-        content: "a\nbb",
-      };
-    const next = options.startLine === 2;
+test("files edit sends one mutation with the requested hash and no read token", async (t) => {
+  const edits = [{ oldText: "b", newText: "bb" }];
+  const { calls, run, connection } = await fixture(t, ({ options }) => {
+    if (options.expectedSha256 && options.expectedSha256 !== sha256)
+      return { error: { code: "Conflict", message: "File does not match expectedSha256." } };
     return {
-      content: next ? "b" : "a\n",
-      sha256: next ? secondHash : sha256,
-      bom: true,
-      startLine: next ? 2 : 1,
-      endLine: next ? 2 : 1,
-      totalLines: 2,
-      startOffset: next ? 2 : 0,
-      endOffset: next ? 3 : 2,
-      totalLength: 3,
+      status: options.dryRun ? "dry_run" : "applied",
+      editsCount: 1,
+      previousSha256: sha256,
+      sha256: "4".repeat(64),
+      ...(options.dryRun ? { content: "a\nbb" } : {}),
     };
   });
-  const edits = [{ oldText: "b", newText: "bb" }];
-  const args = [...connection, "edit", path, "--edits", "-", "--dry-run", "--if-match", sha256, "--json"];
-  assert.equal(JSON.parse((await run(args, JSON.stringify(edits))).stdout).content, "a\nbb");
+  const args = [...connection, "edit", path, "--edits", "-", "--json"];
+  assert.equal(JSON.parse((await run(args, JSON.stringify(edits))).stdout).status, "applied");
+  assert.equal(JSON.parse((await run([...args, "--dry-run", "--if-match", sha256], JSON.stringify(edits))).stdout).content, "a\nbb");
+  await assert.rejects(
+    run([...args, "--if-match", "7".repeat(64)], JSON.stringify(edits)),
+    (e) => e.code === 1 && /conflict/i.test(e.stderr) && !e.stdout,
+  );
   assert.deepEqual(
     calls.map((c) => c.method),
-    ["ReadJson", "ReadJson", "EditJson"],
+    ["EditTextJson", "EditTextJson", "EditTextJson"],
   );
-  assert.deepEqual(calls[2].options, { edits, dryRun: true, expectedSha256: sha256, allowedRanges: [{ start: 0, end: 3 }] });
-  secondHash = "7".repeat(64);
-  await assert.rejects(run(args, JSON.stringify(edits)), (e) => e.code === 1 && /changed|conflict/i.test(e.stderr) && !e.stdout);
   assert.deepEqual(
-    calls.slice(3).map((c) => c.method),
-    ["ReadJson", "ReadJson"],
+    calls.map((c) => c.options),
+    [
+      { edits, dryRun: false },
+      { edits, dryRun: true, expectedSha256: sha256 },
+      { edits, dryRun: false, expectedSha256: "7".repeat(64) },
+    ],
   );
 });
 
-test("files write uses create by default and checks the original byte hash on explicit overwrite", async (t) => {
-  const { calls, run, connection } = await fixture(t, ({ method }) =>
-    method === "WriteJson"
-      ? { bytesWritten: 8, sha256: "4".repeat(64) }
-      : {
-          content: "",
-          sha256,
-          bom: true,
-          startLine: 1,
-          endLine: 1,
-          totalLines: 1,
-          startOffset: 0,
-          endOffset: 0,
-          totalLength: 0,
-        },
+test("files write creates or overwrites in one call and forwards an explicit hash", async (t) => {
+  const { calls, run, connection } = await fixture(t, ({ options }) =>
+    options.expectedSha256 && options.expectedSha256 !== sha256
+      ? { error: { code: "Conflict", message: "File does not match expectedSha256." } }
+      : { bytesWritten: 8, sha256: "4".repeat(64) },
   );
   const args = ["write", path, "--from", "-", ...connection, "--json"];
   await run(args, "hello");
   await run([...args, "--overwrite"], "world");
+  await run([...args, "--overwrite", "--if-match", sha256], "world");
+  await assert.rejects(run([...args, "--overwrite", "--if-match", "6".repeat(64)], ""), (e) => e.code === 1 && /conflict/i.test(e.stderr));
   assert.deepEqual(
     calls.map((c) => c.options),
-    [{ content: "hello", mode: "create" }, {}, { content: "world", mode: "overwrite", expectedSha256: sha256 }],
+    [
+      { content: "hello", mode: "create" },
+      { content: "world", mode: "overwrite" },
+      { content: "world", mode: "overwrite", expectedSha256: sha256 },
+      { content: "", mode: "overwrite", expectedSha256: "6".repeat(64) },
+    ],
   );
-  await assert.rejects(
-    run([...args, "--overwrite", "--if-match", "6".repeat(64)], ""),
-    (e) => e.code === 1 && /hash|sha256|conflict/i.test(e.stderr),
+  assert.deepEqual(
+    calls.map((c) => c.method),
+    ["WriteTextJson", "WriteTextJson", "WriteTextJson", "WriteTextJson"],
   );
-  assert.equal(calls.at(-1).method, "ReadJson");
+  await assert.rejects(run([...args, "--if-match", sha256], ""), (e) => e.code === 1 && /overwrite/.test(e.stderr));
+  assert.equal(calls.length, 4);
 });
 
-test("files read returns exact text, JSONL keeps its tokens, and search retains its constraints", async (t) => {
+test("files requires a subcommand even with a JSON request on stdin", async (t) => {
+  const { calls, run, connection } = await fixture(t, () => ({ entries: [] }));
+  await assert.rejects(
+    run(connection, JSON.stringify({ method: "list", input: { path } }) + "\n"),
+    (e) => e.code === 1 && /Usage: btc files/.test(e.stderr),
+  );
+  assert.equal(calls.length, 0);
+});
+
+test("files read returns exact text and JSON metadata, and search retains its constraints", async (t) => {
   const read = {
     content: "Я\r\n",
     sha256,
@@ -129,8 +130,8 @@ test("files read returns exact text, JSONL keeps its tokens, and search retains 
   const { run, calls, connection } = await fixture(t, ({ method }) => (method === "ReadJson" ? read : search));
   assert.equal((await run(["read", path, "--start-line", "2", "--end-line", "2", ...connection])).stdout, "Я\r\n");
   assert.deepEqual(calls[0].options, { startLine: 2, endLine: 2 });
-  const jsonl = await run(connection, JSON.stringify({ method: "read", input: { path, startLine: 2, endLine: 2 } }) + "\n");
-  assert.ok(JSON.parse(jsonl.stdout).readToken);
+  const json = await run(["read", path, "--start-line", "2", "--end-line", "2", ...connection, "--json"]);
+  assert.deepEqual(JSON.parse(json.stdout), { apiVersion: 2, ...read });
   const root = "x-local://data_local/";
   const found = await run([
     "search",

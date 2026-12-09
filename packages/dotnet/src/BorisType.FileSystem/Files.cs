@@ -18,12 +18,17 @@ public static partial class Files
 
     /// <summary>Creates or replaces a file using UTF-8 with BOM and same-directory temporary replacement.</summary>
     /// <param name="physicalPath">Absolute physical path; parent must exist.</param>
-    /// <param name="requestJson">JSON options containing string content.</param>
+    /// <param name="requestJson">JSON content and mode. Overwrite requires the original byte hash.</param>
     /// <returns>JSON byte count and hash, or an error.</returns>
-    public static string WriteJson(string physicalPath, string requestJson) => FileJson.Execute(() =>
+    public static string WriteJson(string physicalPath, string requestJson) => Write(physicalPath, requestJson, requireOverwriteHash: true);
+
+    /// <summary>Creates or overwrites UTF-8 text with BOM. Overwrite accepts an optional original byte hash.</summary>
+    public static string WriteTextJson(string physicalPath, string requestJson) => Write(physicalPath, requestJson, requireOverwriteHash: false);
+
+    private static string Write(string physicalPath, string requestJson, bool requireOverwriteHash) => FileJson.Execute(() =>
     {
         var request = FileJson.Parse<WriteFileRequest>(requestJson);
-        request.Validate();
+        request.Validate(requireOverwriteHash);
         byte[] bytes = FileIo.Encode(request.Content, bom: true);
         lock (FileIo.MutationLock)
         {
@@ -31,13 +36,9 @@ public static partial class Files
             FileIo.Writable(path);
             if (request.Mode == "create" && File.Exists(path)) throw new FileProblem("AlreadyExists", "Create does not overwrite an existing file.");
             var original = request.Mode == "overwrite" ? FileIo.Read(path) : null;
-            if (original is not null && !string.Equals(original.Sha256, request.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
-                throw new FileProblem("Conflict", "File does not match expectedSha256.");
+            original?.CheckExpectedHash(request.ExpectedSha256);
             string result = FileJson.Serialize(new { apiVersion = 2, bytesWritten = bytes.Length, sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes)) });
-            FileIo.Replace(path, bytes, original is null ? null : () =>
-            {
-                if (!original.Bytes.AsSpan().SequenceEqual(FileIo.Read(path).Bytes)) throw new FileProblem("Conflict", "File changed before commit.");
-            }, overwrite: request.Mode == "overwrite");
+            FileIo.Replace(path, bytes, original);
             return result;
         }
     });
@@ -87,14 +88,26 @@ public static partial class Files
     public static string EditJson(string physicalPath, string requestJson) => FileJson.Execute(() =>
     {
         var request = FileJson.Parse<EditFileRequest>(requestJson);
-        request.Validate();
+        request.ValidateReadPreconditions();
+        return Edit(physicalPath, request, request.AllowedRanges);
+    });
+
+    /// <summary>Applies unique exact replacements to text with optional dryRun and expectedSha256.</summary>
+    public static string EditTextJson(string physicalPath, string requestJson) => FileJson.Execute(() =>
+    {
+        var request = FileJson.Parse<EditTextRequest>(requestJson);
+        request.Validate(requireHash: false);
+        return Edit(physicalPath, request, allowedRanges: null);
+    });
+
+    private static string Edit(string physicalPath, EditTextRequest request, TextRange[]? allowedRanges)
+    {
         lock (FileIo.MutationLock)
         {
             string path = FileIo.PathFor(physicalPath);
             var original = FileIo.Read(path);
-            if (!string.Equals(original.Sha256, request.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
-                throw new FileProblem("Conflict", "File does not match expectedSha256.");
-            var ranges = TextCoverage.Validate(request.AllowedRanges!, original.Content.Length);
+            original.CheckExpectedHash(request.ExpectedSha256);
+            var ranges = allowedRanges is null ? null : TextCoverage.Validate(allowedRanges, original.Content.Length);
             string content = original.Content;
             int index = 0;
             foreach (var edit in request.Edits!)
@@ -104,7 +117,7 @@ public static partial class Files
                 if (first < 0) throw new FileProblem("EditNotFound", "oldText was not found.", index);
                 if (content.IndexOf(edit.OldText!, first + 1, StringComparison.Ordinal) >= 0)
                     throw new FileProblem("EditAmbiguous", "oldText occurs more than once.", index);
-                TextCoverage.Apply(ranges, first, first + edit.OldText!.Length, edit.NewText!.Length, index);
+                if (ranges is not null) TextCoverage.Apply(ranges, first, first + edit.OldText!.Length, edit.NewText!.Length, index);
                 content = string.Concat(content.AsSpan(0, first), edit.NewText, content.AsSpan(first + edit.OldText!.Length));
                 // Bound intermediate results too; later edits must not inflate memory without limit.
                 FileIo.Encode(content, original.Bom);
@@ -115,14 +128,10 @@ public static partial class Files
                 editsCount = request.Edits!.Length, previousSha256 = original.Sha256, sha256 = Convert.ToHexStringLower(SHA256.HashData(updated)),
                 content = request.DryRun ? content : null });
             if (!request.DryRun && !unchanged)
-                FileIo.Replace(path, updated, () =>
-                {
-                    if (!original.Bytes.AsSpan().SequenceEqual(FileIo.Read(path).Bytes))
-                        throw new FileProblem("Conflict", "File changed before commit.");
-                });
+                FileIo.Replace(path, updated, original);
             return result;
         }
-    });
+    }
 }
 
 internal sealed record FileEntry(string Name, bool IsDirectory, bool? IsSymbolicLink);

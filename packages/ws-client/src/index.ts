@@ -34,7 +34,7 @@ export type {
   ListCustomFieldTemplatesInput,
   PatchCustomFieldDefinitionsInput,
 } from "./hcm/custom-fields.js";
-export { wshcmSchemas } from "./hcm/schemas.js";
+export { fileTextSchemas, wshcmSchemas } from "./hcm/schemas.js";
 export { WshcmObjectDeleteError, WshcmObjectError } from "./hcm/object-error.js";
 export type { WshcmObjectDeleteErrorDetails, WshcmObjectErrorDetails } from "./hcm/object-error.js";
 export type { WshcmEvaluator } from "./hcm/types.js";

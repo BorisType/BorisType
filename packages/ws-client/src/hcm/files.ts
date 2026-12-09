@@ -3,10 +3,11 @@ import { callManagedFile } from "./managed-files.js";
 import { deleteResponse, editResponse, listResponse, readResponse, writeResponse } from "./file-contract.js";
 import { searchResponse } from "./search-contract.js";
 import { ReadState } from "./read-state.js";
-import { wshcmSchemas } from "./schemas.js";
-import type { WshcmEvaluator } from "./types.js";
+import { fileTextSchemas, wshcmSchemas } from "./schemas.js";
+import type { FileMethod, WshcmEvaluator } from "./types.js";
 
 type Input<K extends keyof typeof wshcmSchemas.files> = z.input<(typeof wshcmSchemas.files)[K]>;
+type TextInput<K extends keyof typeof fileTextSchemas> = z.input<(typeof fileTextSchemas)[K]>;
 const mkdirResponse = z.strictObject({ apiVersion: z.literal(2), created: z.boolean() });
 const moveResponse = z.strictObject({ apiVersion: z.literal(2), moved: z.literal(true) });
 const infoResponse = z
@@ -24,6 +25,24 @@ export class WshcmFiles {
   private readonly reads = new ReadState();
   constructor(private readonly evaluator: WshcmEvaluator) {}
 
+  /** Read the text and byte metadata without creating or updating a read grant. */
+  async readText(input: TextInput<"read">) {
+    const { path, ...options } = fileTextSchemas.read.parse(input);
+    return this.reads.run(() => callManagedFile(this.evaluator, "ReadJson", path, options, readResponse));
+  }
+
+  /** Create or overwrite UTF-8 text with an optional byte-hash check on overwrite. */
+  async writeText(input: TextInput<"write">) {
+    const { path, ...options } = fileTextSchemas.write.parse(input);
+    return this.reads.run(() => this.mutate("WriteTextJson", path, options, writeResponse));
+  }
+
+  /** Apply exact replacements to the file, optionally previewing or checking its hash. */
+  async editText(input: TextInput<"edit">) {
+    const { path, ...options } = fileTextSchemas.edit.parse(input);
+    return this.reads.run(() => this.mutate("EditTextJson", path, options, editResponse, options.dryRun));
+  }
+
   async read(input: Input<"read">) {
     const { path, startLine, endLine, readToken } = wshcmSchemas.files.read.parse(input);
     return this.reads.run(async () => {
@@ -37,11 +56,7 @@ export class WshcmFiles {
     const { path, content, mode, readToken } = wshcmSchemas.files.write.parse(input);
     return this.reads.run(async () => {
       const snapshot = mode === "overwrite" ? this.reads.require(path, readToken!, undefined, true) : undefined;
-      try {
-        return await callManagedFile(this.evaluator, "WriteJson", path, { content, mode, expectedSha256: snapshot?.sha256 }, writeResponse);
-      } finally {
-        this.reads.invalidate(path);
-      }
+      return this.mutate("WriteJson", path, { content, mode, expectedSha256: snapshot?.sha256 }, writeResponse);
     });
   }
 
@@ -49,18 +64,23 @@ export class WshcmFiles {
     const { path, readToken, edits, dryRun, expectedSha256 } = wshcmSchemas.files.edit.parse(input);
     return this.reads.run(async () => {
       const snapshot = this.reads.require(path, readToken, expectedSha256);
-      try {
-        return await callManagedFile(
-          this.evaluator,
-          "EditJson",
-          path,
-          { edits, dryRun, expectedSha256: snapshot.sha256, allowedRanges: snapshot.ranges },
-          editResponse,
-        );
-      } finally {
-        if (!dryRun) this.reads.invalidate(path);
-      }
+      return this.mutate(
+        "EditJson",
+        path,
+        { edits, dryRun, expectedSha256: snapshot.sha256, allowedRanges: snapshot.ranges },
+        editResponse,
+        dryRun,
+      );
     });
+  }
+
+  // Caller holds the read queue. Even a lost mutation response invalidates this URL's grant.
+  private async mutate<T>(method: FileMethod, path: string, options: object, response: z.ZodType<T>, dryRun = false): Promise<T> {
+    try {
+      return await callManagedFile(this.evaluator, method, path, options, response);
+    } finally {
+      if (!dryRun) this.reads.invalidate(path);
+    }
   }
 
   async list(input: Input<"list">) {
@@ -70,13 +90,7 @@ export class WshcmFiles {
 
   async delete(input: Input<"delete">) {
     const { path } = wshcmSchemas.files.delete.parse(input);
-    return this.reads.run(async () => {
-      try {
-        return await callManagedFile(this.evaluator, "DeleteJson", path, {}, deleteResponse);
-      } finally {
-        this.reads.invalidate(path);
-      }
-    });
+    return this.reads.run(() => this.mutate("DeleteJson", path, {}, deleteResponse));
   }
 
   async mkdir(input: Input<"mkdir">) {

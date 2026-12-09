@@ -1,5 +1,15 @@
 export type FileMethod =
-  "ReadJson" | "WriteJson" | "ListJson" | "DeleteJson" | "EditJson" | "CreateDirectoryJson" | "InfoJson" | "MoveJson" | "FindJson";
+  | "ReadJson"
+  | "WriteTextJson"
+  | "EditTextJson"
+  | "WriteJson"
+  | "ListJson"
+  | "DeleteJson"
+  | "EditJson"
+  | "CreateDirectoryJson"
+  | "InfoJson"
+  | "MoveJson"
+  | "FindJson";
 type TransferMethod = "DownloadInfo" | "DownloadChunk" | "UploadBegin" | "UploadChunk" | "UploadFinish" | "UploadCancel";
 export type DirectFileCall = (method: FileMethod | TransferMethod, path: string, options: object) => Promise<unknown>;
 

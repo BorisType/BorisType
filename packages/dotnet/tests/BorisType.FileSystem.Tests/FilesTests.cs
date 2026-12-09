@@ -86,6 +86,51 @@ public class FilesTests
         Assert.False(result.RootElement.TryGetProperty("content", out _));
     }
 
+    [Fact]
+    public void Stateless_writes_create_exclusively_and_overwrite_with_an_optional_hash()
+    {
+        using var tree = new TemporaryTree();
+        string path = Path.Combine(tree.Root, "text");
+        using var created = Run("WriteTextJson", path, new { content = "first", mode = "create" });
+        Assert.Equal(8, created.RootElement.GetProperty("bytesWritten").GetInt32());
+        using var exists = Run("WriteTextJson", path, new { content = "other", mode = "create" });
+        Error(exists, "AlreadyExists");
+        using var stale = Run("WriteTextJson", path, new { content = "other", mode = "overwrite", expectedSha256 = new string('0', 64) });
+        Error(stale, "Conflict");
+        Assert.Equal(Encoding.UTF8.GetBytes("\uFEFFfirst"), File.ReadAllBytes(path));
+        using var matched = Run("WriteTextJson", path, new { content = "second", mode = "overwrite",
+            expectedSha256 = created.RootElement.GetProperty("sha256").GetString() });
+        Assert.Equal(9, matched.RootElement.GetProperty("bytesWritten").GetInt32());
+        using var unconditional = Run("WriteTextJson", path, new { content = "third", mode = "overwrite" });
+        Assert.Equal(8, unconditional.RootElement.GetProperty("bytesWritten").GetInt32());
+        Assert.Equal(Encoding.UTF8.GetBytes("\uFEFFthird"), File.ReadAllBytes(path));
+        Assert.Single(Directory.GetFileSystemEntries(tree.Root));
+    }
+
+    [Theory]
+    [InlineData("create", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+    [InlineData("overwrite", "bad hash")]
+    [InlineData("overwrite", null)]
+    public void Invalid_stateless_write_preconditions_never_mutate_the_target(string mode, string? expectedSha256)
+    {
+        using var tree = new TemporaryTree();
+        string path = tree.Write("file", "keep");
+        using var result = Run("WriteTextJson", path, new { content = "lost", mode, expectedSha256 });
+        Error(result, "InvalidRequest");
+        Assert.Equal("keep", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void Stateless_edit_rejects_read_ranges_as_an_unknown_option()
+    {
+        using var tree = new TemporaryTree();
+        string path = tree.Write("file", "keep");
+        using var result = Run("EditTextJson", path, new { edits = new[] { new { oldText = "keep", newText = "lost" } },
+            allowedRanges = new[] { new { start = 0, end = 4 } } });
+        Error(result, "InvalidRequest");
+        Assert.Equal("keep", File.ReadAllText(path));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("  Привет 👋\r\n' \\ ${request}\r\n")]
@@ -219,13 +264,15 @@ public class FilesTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Sequential_edits_preserve_BOM_newlines_and_exact_other_bytes(bool bom)
+    [InlineData("EditJson", false)]
+    [InlineData("EditJson", true)]
+    [InlineData("EditTextJson", false)]
+    [InlineData("EditTextJson", true)]
+    public void Sequential_edits_preserve_BOM_newlines_and_exact_other_bytes(string method, bool bom)
     {
         using var tree = new TemporaryTree();
         string path = tree.Write("edit", (bom ? "\uFEFF" : "") + "Привет\r\nalpha\rtail\n");
-        using var result = Run("EditJson", path, new { edits = new[] { new { oldText = "alpha", newText = "beta" }, new { oldText = "beta\rtail", newText = "gamma\rtail" } } });
+        using var result = Run(method, path, new { edits = new[] { new { oldText = "alpha", newText = "beta" }, new { oldText = "beta\rtail", newText = "gamma\rtail" } } });
         Assert.Equal("applied", result.RootElement.GetProperty("status").GetString());
         Assert.Equal(2, result.RootElement.GetProperty("editsCount").GetInt32());
         Assert.Equal(Encoding.UTF8.GetBytes((bom ? "\uFEFF" : "") + "Привет\r\ngamma\rtail\n"), File.ReadAllBytes(path));
@@ -233,68 +280,80 @@ public class FilesTests
     }
 
     [Theory]
-    [InlineData("missing", "EditNotFound")]
-    [InlineData("aa", "EditAmbiguous")]
-    public void A_failed_later_edit_never_persists_earlier_edits_including_overlapping_matches(string oldText, string code)
+    [InlineData("EditJson", "missing", "EditNotFound")]
+    [InlineData("EditJson", "aa", "EditAmbiguous")]
+    [InlineData("EditTextJson", "missing", "EditNotFound")]
+    [InlineData("EditTextJson", "aa", "EditAmbiguous")]
+    public void A_failed_later_edit_never_persists_earlier_edits_including_overlapping_matches(string method, string oldText, string code)
     {
         using var tree = new TemporaryTree();
         string path = tree.Write("edit", "start aaa end");
-        using var result = Run("EditJson", path, new { edits = new[] { new { oldText = "start", newText = "changed" }, new { oldText, newText = "x" } } });
+        using var result = Run(method, path, new { edits = new[] { new { oldText = "start", newText = "changed" }, new { oldText, newText = "x" } } });
         Error(result, code);
         Assert.Equal(2, result.RootElement.GetProperty("error").GetProperty("editIndex").GetInt32());
         Assert.Equal("start aaa end", File.ReadAllText(path));
         Assert.Single(Directory.GetFileSystemEntries(tree.Root));
     }
 
-    [Fact]
-    public void Dry_run_returns_exact_preview_without_touching_bytes_or_creating_temp_files()
+    [Theory]
+    [InlineData("EditJson")]
+    [InlineData("EditTextJson")]
+    public void Dry_run_returns_exact_preview_without_touching_bytes_or_creating_temp_files(string method)
     {
         using var tree = new TemporaryTree();
         string path = tree.Write("edit", "a\r\nb");
-        using var result = Run("EditJson", path, new { dryRun = true, edits = new[] { new { oldText = "a", newText = "c" } } });
+        using var result = Run(method, path, new { dryRun = true, edits = new[] { new { oldText = "a", newText = "c" } } });
         Assert.Equal("dry_run", result.RootElement.GetProperty("status").GetString());
         Assert.Equal("c\r\nb", result.RootElement.GetProperty("content").GetString());
         Assert.Equal("a\r\nb", File.ReadAllText(path));
         Assert.Single(Directory.GetFileSystemEntries(tree.Root));
     }
 
-    [Fact]
-    public void Expected_hash_rejects_stale_edits_and_accepts_the_current_original_byte_hash()
+    [Theory]
+    [InlineData("EditJson")]
+    [InlineData("EditTextJson")]
+    public void Expected_hash_rejects_stale_edits_and_accepts_the_current_original_byte_hash(string method)
     {
         using var tree = new TemporaryTree();
         string path = tree.Write("edit", "abc");
-        using var stale = Run("EditJson", path, new { expectedSha256 = new string('0', 64), edits = new[] { new { oldText = "a", newText = "A" } } });
+        using var stale = Run(method, path, new { expectedSha256 = new string('0', 64), edits = new[] { new { oldText = "a", newText = "A" } } });
         Error(stale, "Conflict");
         Assert.Equal("abc", File.ReadAllText(path));
-        using var valid = Run("EditJson", path, new { expectedSha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", edits = new[] { new { oldText = "a", newText = "A" } } });
+        using var valid = Run(method, path, new { expectedSha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", edits = new[] { new { oldText = "a", newText = "A" } } });
         Assert.Equal("applied", valid.RootElement.GetProperty("status").GetString());
         Assert.Equal("Abc", File.ReadAllText(path));
     }
 
-    [Fact]
-    public void Explicit_null_expected_hash_is_invalid_instead_of_disabling_the_precondition()
+    [Theory]
+    [InlineData("EditJson")]
+    [InlineData("EditTextJson")]
+    public void Explicit_null_expected_hash_is_invalid_instead_of_disabling_the_precondition(string method)
     {
         using var tree = new TemporaryTree();
         string path = tree.Write("edit", "abc");
-        using var result = Run("EditJson", path, new { expectedSha256 = (string?)null, edits = new[] { new { oldText = "a", newText = "A" } } });
+        using var result = Run(method, path, new { expectedSha256 = (string?)null, edits = new[] { new { oldText = "a", newText = "A" } } });
         Error(result, "InvalidRequest");
         Assert.Equal("abc", File.ReadAllText(path));
     }
 
-    [Fact]
-    public void Empty_edits_are_a_noop_and_do_not_change_the_last_write_time()
+    [Theory]
+    [InlineData("EditJson")]
+    [InlineData("EditTextJson")]
+    public void Empty_edits_are_a_noop_and_do_not_change_the_last_write_time(string method)
     {
         using var tree = new TemporaryTree();
         string path = tree.Write("edit", "abc");
         var time = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(path, time);
-        using var result = Run("EditJson", path, new { edits = Array.Empty<object>() });
+        using var result = Run(method, path, new { edits = Array.Empty<object>() });
         Assert.Equal("unchanged", result.RootElement.GetProperty("status").GetString());
         Assert.Equal(time, File.GetLastWriteTimeUtc(path));
     }
 
-    [Fact]
-    public void Invalid_edits_and_oversized_results_fail_without_modifying_the_file()
+    [Theory]
+    [InlineData("EditJson")]
+    [InlineData("EditTextJson")]
+    public void Invalid_edits_and_oversized_results_fail_without_modifying_the_file(string method)
     {
         using var tree = new TemporaryTree();
         string path = tree.Write("edit", "a");
@@ -305,10 +364,10 @@ public class FilesTests
             new { edits = new[] { new { oldText = "a", newText = "x\0" } } },
         })
         {
-            using var invalid = Run("EditJson", path, options);
+            using var invalid = Run(method, path, options);
             Error(invalid, "InvalidRequest");
         }
-        using var oversized = Run("EditJson", path, new { edits = new[] { new { oldText = "a", newText = new string('中', 400000) } } });
+        using var oversized = Run(method, path, new { edits = new[] { new { oldText = "a", newText = new string('中', 400000) } } });
         Error(oversized, "LimitExceeded");
         Assert.Equal("a", File.ReadAllText(path));
         Assert.Single(Directory.GetFileSystemEntries(tree.Root));

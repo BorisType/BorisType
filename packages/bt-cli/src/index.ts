@@ -6,7 +6,7 @@ import packageInfo from "../package.json";
 
 import { initCommand, buildCommand, linkCommand, artifactCommand, devCommand, pushCommand } from "./cli/commands";
 import type { BtcCompileOptions } from "./core/building/types";
-import { uploadCommand, execCommand, filesCommand } from "./cli/commands/remote";
+import { uploadCommand, execCommand } from "./cli/commands/remote";
 import { downloadCommand } from "./cli/commands/download";
 import { objectsApplyCommand } from "./cli/commands/objects";
 import { systemInfoCommand } from "./cli/commands/system";
@@ -110,9 +110,7 @@ remoteOptions(
   program.command("exec <file>").description("Run a local UTF-8 BorisScript file once as the authenticated administrator and print JSON."),
 ).action(execCommand);
 
-const files = remoteOptions(
-  program.command("files").description("Manage HCM files. Without a subcommand, read one {method,input} JSON per line from stdin."),
-).action(filesCommand);
+const files = remoteOptions(program.command("files").description("Manage HCM files and directories."));
 registerFileManagement(files, remoteOptions);
 
 const objects = program.command("objects").description("Manage individual platform objects");

@@ -114,6 +114,7 @@ SDK сохраняет бинарные данные и пустые катал�
   серверные файлы. `read` возвращает content/hash/координаты и readToken;
   `edit` требует прочитанные диапазоны, overwrite — полное чтение. Token другого
   экземпляра API не принимается. Ограничения совпадают с файловыми MCP tools.
+- `files.readText/writeText/editText(input)` обслуживают разовые файловые команды CLI. Для `editText` и `writeText` в режиме `overwrite` можно передать `expectedSha256` исходных байтов.
 - `objects.getForm/get/save/patch(input)` — раскрытая XMD и XML объектов. ID
   передаётся строкой, replace и patch требуют token полного чтения. `.details` у `WshcmObjectError`
   сохраняет phase/writeStatus/id, включая неизвестный исход Save.

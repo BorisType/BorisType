@@ -18,7 +18,7 @@ TypeScript в BorisScript. Эти направления можно исполь
 
 [MCP сервер](./mcp-server) работает в Node.js и соединяется с WebSoft HCM.
 Девять файловых tools используют `BorisType.FileSystem.dll`
-**0.1.0-alpha.4 / API 2**, которую общий SDK ws-client автоматически доставляет
+**0.1.0-alpha.5 / API 2**, которую общий SDK ws-client автоматически доставляет
 и подготавливает на HCM. Для работы с документами, настраиваемыми полями, ZIP-пакетами,
 XQuery и серверным BorisScript достаточно соединения с HCM. [Справочник инструментов](./mcp-server#справочник-инструментов)
 Сборка MCP не требует компилятора TypeScript → BorisScript.

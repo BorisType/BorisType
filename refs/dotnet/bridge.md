@@ -26,7 +26,7 @@ non-string, malformed/version-mismatched и oversized ответы отверг�
 - BS traversal потребовал бы реализовать streaming/glob/limits в слабом runtime;
   внешний grep добавлял бы executable и различия quoting/опций Linux/Windows.
 - Универсальный dispatch с client-controlled именем операции усложнил бы review
-  контрактов. Восемь file methods и отдельный FindJson имеют явные входы.
+  контрактов. У файловых методов и FindJson явные контракты аргументов.
 - Mapping physical path не переносит provider semantics: `LoadUrlData(x-local)`
   может обращаться к SQL blob. [Выбор backend](../platform/paths-and-storage.md)
   требуется раньше выбора языка реализации.

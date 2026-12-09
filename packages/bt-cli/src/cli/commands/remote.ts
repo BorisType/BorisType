@@ -1,5 +1,4 @@
 import { readFile } from "node:fs/promises";
-import { createInterface } from "node:readline";
 import { wshcmSchemas, WshcmApi, WshcmClient, WshcmUploader, type Evaluator } from "@boristype/ws-client";
 import { resolvePushConnectionOptions } from "../../core/pushing/config";
 import type { PushCommandOptions } from "../../core/pushing/types";
@@ -53,28 +52,4 @@ export async function execCommand(file: string, options: PushCommandOptions) {
     ),
   );
   if (!result.ok) process.exitCode = 1;
-}
-
-/** One process owns the read tokens for all requests on its stdin. */
-export async function filesCommand(options: PushCommandOptions) {
-  return withEvaluator(options, processFiles, "directFileCall");
-}
-
-async function processFiles(evaluator: Evaluator) {
-  const files = new WshcmApi(evaluator).files;
-  const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
-  try {
-    for await (const line of input) {
-      if (!line.trim()) continue;
-      const request = JSON.parse(line);
-      const method = request?.method;
-      if (typeof method !== "string" || !Object.hasOwn(wshcmSchemas.files, method)) throw new Error("Unknown filesystem method");
-      const name = method as keyof typeof wshcmSchemas.files;
-      // Each SDK method parses its own input before accessing the server.
-      const result = await files[name](request.input);
-      console.log(JSON.stringify(result));
-    }
-  } finally {
-    input.close();
-  }
 }

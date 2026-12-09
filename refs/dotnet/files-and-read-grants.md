@@ -1,6 +1,6 @@
 # Файловые изменения, чтения и внешняя гонка
 
-Актуальное ядро — BorisType.FileSystem **alpha.4/API 2** и девять MCP tools.
+Актуальное ядро — BorisType.FileSystem **alpha.5/API 2** и девять MCP tools.
 [Публичный контракт](../../packages/mcp-server/README.md) задаёт параметры;
 здесь собраны основания и ограничения из промежуточных designs alpha.3/API 1
 и реализации учёта чтений. Optional `includeMetadata`, необязательный hash для

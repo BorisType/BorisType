@@ -1,5 +1,5 @@
 import { type Command } from "commander";
-import { wshcmSchemas, type WshcmApi } from "@boristype/ws-client";
+import { fileTextSchemas, wshcmSchemas, type WshcmApi } from "@boristype/ws-client";
 import type { PushCommandOptions } from "../../core/pushing/types";
 import { jsonOutput, readJsonOption, readUtf8, withPlatformApi } from "./platform";
 
@@ -8,55 +8,38 @@ type Options = PushCommandOptions & { json?: boolean };
 type TextOptions = Options & { ifMatch?: string };
 type SearchInput = Parameters<WshcmApi["files"]["search"]>[0];
 
-async function readForMutation(files: WshcmApi["files"], path: string, ifMatch?: string) {
-  let page = await files.read({ path });
-  const { sha256, totalLength } = page;
-  if (ifMatch !== undefined && ifMatch.toLowerCase() !== sha256) throw new Error(`SHA-256 conflict for ${path}. Current hash is ${sha256}`);
-  if (page.startOffset !== 0 || page.startLine !== 1) throw new Error("Incomplete initial file read");
-  while (page.endOffset < totalLength) {
-    const startLine = page.endLine + 1;
-    const startOffset = page.endOffset;
-    const next = await files.read({ path, startLine, readToken: page.readToken });
-    if (next.sha256 !== sha256 || next.totalLength !== totalLength) throw new Error(`File changed while reading ${path}`);
-    if (next.startLine !== startLine || next.startOffset !== startOffset || next.endOffset <= startOffset)
-      throw new Error("Incomplete file read");
-    page = next;
-  }
-  return page.readToken;
-}
-
 export function registerFileManagement(files: Command, remoteOptions: (command: Command) => Command) {
   const command = (name: string, description: string) =>
     remoteOptions(files.command(name).description(description)).option("--json", "Print structured JSON");
-  // Connection options may precede the verb, as in the existing JSON Lines interface.
   const run = <T>(options: Options, action: (files: WshcmApi["files"]) => Promise<T>) =>
     withPlatformApi({ ...files.opts(), ...options }, (api) => action(api.files), "files");
   const ifMatch = (cmd: Command) =>
     cmd.option("--if-match <sha256>", "Require the original byte hash reported by files read --json", (value) =>
-      schemas.edit.shape.expectedSha256.unwrap().parse(value),
+      fileTextSchemas.edit.shape.expectedSha256.unwrap().parse(value),
     );
 
   command("read <url>", "Read UTF-8 text, optionally selecting an inclusive range of lines")
     .option("--start-line <n>", "First line, starting at 1", Number)
     .option("--end-line <n>", "Last line to include", Number)
     .action(async (path: string, options: Options & { startLine?: number; endLine?: number }) => {
-      const input = schemas.read.parse({ path, startLine: options.startLine, endLine: options.endLine });
-      const { readToken: _, ...result } = await run(options, (fs) => fs.read(input));
+      const input = fileTextSchemas.read.parse({ path, startLine: options.startLine, endLine: options.endLine });
+      const result = await run(options, (fs) => fs.readText(input));
       if (options.json) console.log(jsonOutput(result));
       else process.stdout.write(result.content);
     });
 
   ifMatch(command("write <url>", "Create a text file from a local file or stdin"))
     .requiredOption("--from <file>", "Local UTF-8 file or - for stdin")
-    .option("--overwrite", "Replace an existing text file after reading its current version")
+    .option("--overwrite", "Replace an existing text file")
     .action(async (path: string, options: TextOptions & { from: string; overwrite?: boolean }) => {
       if (options.ifMatch && !options.overwrite) throw new Error("--if-match for files write requires --overwrite");
-      const args = schemas.write.parse({ path, content: await readUtf8(options.from), mode: "create" });
-      const result = await run(options, async (fs) => {
-        if (!options.overwrite) return fs.write(args);
-        const readToken = await readForMutation(fs, path, options.ifMatch);
-        return fs.write({ ...args, mode: "overwrite", readToken });
+      const input = fileTextSchemas.write.parse({
+        path,
+        content: await readUtf8(options.from),
+        mode: options.overwrite ? "overwrite" : "create",
+        expectedSha256: options.ifMatch,
       });
+      const result = await run(options, (fs) => fs.writeText(input));
       console.log(options.json ? jsonOutput(result) : `Wrote ${result.bytesWritten} bytes to ${path} (SHA-256 ${result.sha256})`);
     });
 
@@ -64,11 +47,13 @@ export function registerFileManagement(files: Command, remoteOptions: (command: 
     .requiredOption("--edits <json>", 'JSON array of {"oldText":"...","newText":"..."}, or - for stdin')
     .option("--dry-run", "Preview the edited text")
     .action(async (path: string, options: TextOptions & { edits: string; dryRun?: boolean }) => {
-      const edits = schemas.edit.shape.edits.parse(await readJsonOption(options.edits, "--edits"));
-      const result = await run(options, async (fs) => {
-        const readToken = await readForMutation(fs, path, options.ifMatch);
-        return fs.edit({ path, edits, readToken, expectedSha256: options.ifMatch, dryRun: options.dryRun });
+      const input = fileTextSchemas.edit.parse({
+        path,
+        edits: await readJsonOption(options.edits, "--edits"),
+        expectedSha256: options.ifMatch,
+        dryRun: options.dryRun,
       });
+      const result = await run(options, (fs) => fs.editText(input));
       if (options.json) return console.log(jsonOutput(result));
       console.log(`${path} — ${result.status}, ${result.editsCount} edit(s), SHA-256 ${result.sha256}`);
       if (result.content !== undefined) process.stdout.write(result.content);

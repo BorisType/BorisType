@@ -1,14 +1,13 @@
 // Opt-in against a disposable HCM node with the component already installed.
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer, request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { mkdtemp, mkdir, writeFile, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
@@ -368,7 +367,68 @@ async function verifyObjectCommands(editor, editorId, control) {
   console.log("Object CLI: registry, form and full snapshot match SOAP; preview, patch, revision guard, replace and trash: OK");
 }
 
-let child, scriptEvaluator;
+async function verifyFileCommands(transport, control) {
+  const target = transport === "soap" ? ["--host", host, "--port", String(port), ...(https ? ["--https"] : [])] : [];
+  const file = async (...args) => {
+    const before = requests;
+    try {
+      return JSON.parse((await runDirect("files", ...args, "--json", "--transport", transport, ...target)).stdout);
+    } finally {
+      if (transport === "kestrel") assert.equal(requests - before, 2, "Expected one status check and one file operation for " + args[0]);
+    }
+  };
+  const path = root + "/notes.txt";
+  const moved = root + "/moved.txt";
+  const localSource = join(local, "notes.txt");
+  const contents = "первая\r\nвторая";
+  const edited = "первая\r\nтретья";
+  const edits = JSON.stringify([{ oldText: "вторая", newText: "третья" }]);
+  const conflict = (error) => error.code === 1 && /Conflict/.test(error.stderr);
+  const checkBytes = async (text, sha256) => {
+    const encoded = await control.eval(`return Base64Encode(LoadFileData(UrlToFilePath(${JSON.stringify(path)})));`);
+    const bytes = Buffer.from(encoded, "base64");
+    assert.deepEqual(bytes, Buffer.from("\uFEFF" + text, "utf8"));
+    assert.equal(createHash("sha256").update(bytes).digest("hex"), sha256);
+  };
+  await file("mkdir", root);
+  await writeFile(localSource, "исходный");
+  const created = await file("write", path, "--from", localSource);
+  await checkBytes("исходный", created.sha256);
+  await writeFile(localSource, contents);
+  const written = await file("write", path, "--from", localSource, "--overwrite");
+  await checkBytes(contents, written.sha256);
+  const read = await file("read", path);
+  assert.equal(read.content, contents);
+  assert.equal(read.sha256, written.sha256);
+  assert.ok(!Object.hasOwn(read, "readToken"));
+
+  const edit = (...flags) => file("edit", path, "--edits", edits, ...flags);
+  const preview = await edit("--dry-run", "--if-match", written.sha256);
+  assert.deepEqual([preview.status, preview.content, preview.previousSha256], ["dry_run", edited, written.sha256]);
+  await checkBytes(contents, written.sha256);
+  await assert.rejects(edit("--if-match", created.sha256), conflict);
+  await checkBytes(contents, written.sha256);
+  const applied = await edit("--if-match", written.sha256);
+  assert.deepEqual([applied.status, applied.sha256], ["applied", preview.sha256]);
+  await checkBytes(edited, applied.sha256);
+  const overwrite = (hash) => file("write", path, "--from", localSource, "--overwrite", "--if-match", hash);
+  await assert.rejects(overwrite(written.sha256), conflict);
+  await checkBytes(edited, applied.sha256);
+  const replaced = await overwrite(applied.sha256);
+  await checkBytes(contents, replaced.sha256);
+  const unconditional = await edit();
+  await checkBytes(edited, unconditional.sha256);
+  assert.equal((await file("search", root, "--query", "третья")).matches.length, 1);
+  assert.equal((await file("move", path, moved)).moved, true);
+  assert.equal((await file("info", moved)).isDirectory, false);
+  assert.equal((await file("list", root)).entries[0].name, "moved.txt");
+  assert.equal((await file("delete", moved)).deleted, true);
+  console.log(
+    `${transport} files: all nine subcommands, unconditional and conditional edits and overwrites, dry run and original bytes verified.`,
+  );
+}
+
+let scriptEvaluator;
 try {
   proxy.listen(0, "127.0.0.1");
   await once(proxy, "listening");
@@ -445,44 +505,13 @@ try {
   }
   console.log("Basic identity, script return, script error, invalid Basic: OK");
 
-  child = spawn(process.execPath, [cli, "files"], { cwd: direct, env: directEnv, stdio: ["pipe", "pipe", "inherit"] });
-  const exited = once(child, "exit");
-  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-  async function file(method, input) {
-    child.stdin.write(JSON.stringify({ method, input }) + "\n");
-    const line = await lines.next();
-    assert.equal(line.done, false, "files exited before reply for " + method);
-    return JSON.parse(line.value);
+  const fileControl = new WshcmClient(base).createEvaluator();
+  try {
+    for (const transport of ["soap", "kestrel"]) await verifyFileCommands(transport, fileControl);
+  } finally {
+    await fileControl.close();
   }
-  const path = root + "/notes.txt";
-  assert.equal((await file("mkdir", { path: root })).created, true);
-  await file("write", { path, content: "первая\nвторая" });
-  const read = await file("read", { path });
-  assert.equal(read.content, "первая\nвторая");
-  await file("edit", { path, readToken: read.readToken, edits: [{ oldText: "вторая", newText: "третья" }] });
-  assert.equal((await file("read", { path })).content, "первая\nтретья");
-  assert.equal((await file("search", { path: root, query: "третья" })).matches.length, 1);
-  const moved = root + "/moved.txt";
-  assert.equal((await file("move", { source: path, destination: moved })).moved, true);
-  assert.ok((await file("info", { path: moved })).sizeBytes > 0);
-  assert.equal((await file("list", { path: root })).entries.length, 1);
-  await file("delete", { path: moved });
-  const oneShot = async (...args) => JSON.parse((await runDirect("files", ...args, "--json")).stdout);
-  const textFile = join(local, "notes.txt");
-  await writeFile(textFile, "первая\nвторая");
-  assert.equal((await oneShot("mkdir", root)).created, false);
-  const written = await oneShot("write", path, "--from", textFile);
-  const edits = JSON.stringify([{ oldText: "вторая", newText: "третья" }]);
-  await oneShot("edit", path, "--edits", edits, "--dry-run", "--if-match", written.sha256);
-  assert.equal((await oneShot("read", path)).sha256, written.sha256);
-  await oneShot("edit", path, "--edits", edits, "--if-match", written.sha256);
-  assert.equal((await oneShot("search", root, "--query", "третья")).matches.length, 1);
-  await assert.rejects(oneShot("write", path, "--from", textFile, "--overwrite", "--if-match", written.sha256), (e) => e.code === 1);
-  assert.equal((await oneShot("move", path, moved)).moved, true);
-  assert.equal((await oneShot("info", moved)).isDirectory, false);
-  assert.equal((await oneShot("list", root)).entries[0].name, "moved.txt");
-  assert.equal((await oneShot("delete", moved)).deleted, true);
-  console.log("All nine managed file methods, including edit with the previous read token: OK");
+  const file = async (...args) => JSON.parse((await runDirect("files", ...args, "--json")).stdout);
 
   const tree = join(local, "tree");
   await mkdir(join(tree, "nested"), { recursive: true });
@@ -502,7 +531,7 @@ try {
   await runDirect("upload", join(tree, "empty.bin"), renamed);
   await runDirect("download", renamedUrl, join(local, "replaced"));
   assert.equal((await readFile(join(local, "replaced"))).length, 0);
-  await file("delete", { path: renamed });
+  await file("delete", renamed);
   const glob = join(local, "glob");
   await mkdir(glob);
   await writeFile(join(glob, "first"), "1");
@@ -512,12 +541,12 @@ try {
     ["first", "1"],
     ["second", "2"],
   ]) {
-    assert.equal((await file("read", { path: root + "/" + name })).content, value);
-    await file("delete", { path: root + "/" + name });
+    assert.equal((await file("read", root + "/" + name)).content, value);
+    await file("delete", root + "/" + name);
   }
   console.log("CLI directory upload and download: multiple chunks, 4 MiB chunk, text and binary byte for byte: OK");
   for (const name of ["tree/nested/binary.dat", "tree/it's.txt", "tree/empty.bin"]) {
-    await file("delete", { path: root + "/" + name });
+    await file("delete", root + "/" + name);
   }
   const artifact = "btc-" + randomUUID() + ".txt";
   await mkdir(join(direct, "dist", "data_local"), { recursive: true });
@@ -551,17 +580,17 @@ try {
       `<SPXML-INLINE-FORM><OnInit PROPERTY="1" EXPR="PutUrlText('${activationFile}', 'init ran')"/></SPXML-INLINE-FORM>`,
     );
     await runDirect("push");
-    assert.equal((await file("read", { path: activationFile })).content, "init ran");
+    assert.equal((await file("read", activationFile)).content, "init ran");
     await writeFile(init, `<SPXML-INLINE-FORM><OnInit PROPERTY="1" EXPR="throw 'expected activation failure'"/></SPXML-INLINE-FORM>`);
     await assert.rejects(runDirect("push"), /expected activation failure/);
-    for (const path of [activationFile, registry, initUrl, "x-local://components/" + artifact]) await file("delete", { path });
+    for (const path of [activationFile, registry, initUrl, "x-local://components/" + artifact]) await file("delete", path);
   } finally {
     await activationControl.close();
   }
-  assert.equal((await file("read", { path: "x-local://data_local/" + artifact })).content, "push receipt");
-  assert.equal((await file("read", { path: "x-local://wt/" + artifact })).content, "second directory");
-  await file("delete", { path: "x-local://data_local/" + artifact });
-  await file("delete", { path: "x-local://wt/" + artifact });
+  assert.equal((await file("read", "x-local://data_local/" + artifact)).content, "push receipt");
+  assert.equal((await file("read", "x-local://wt/" + artifact)).content, "second directory");
+  await file("delete", "x-local://data_local/" + artifact);
+  await file("delete", "x-local://wt/" + artifact);
   const candidate = (randomBytes(8).readBigUInt64BE() >> 1n).toString();
   await mkdir(join(local, "cost_center"));
   const definition = join(local, "cost_center", candidate + ".xml");
@@ -569,8 +598,6 @@ try {
   assert.equal(JSON.parse((await runDirect("objects", "apply", definition, "--dry-run")).stdout).status, "would_create");
   console.log("CLI push and objects apply --dry-run: OK");
   await verifyDev(api, local);
-  child.stdin.end();
-  assert.equal((await exited)[0], 0);
   assert.deepEqual(unexpectedPaths, []);
   assert.ok(requests > 20);
   console.log(`${requests} requests through the selected Kestrel transport: OK`);
@@ -589,6 +616,5 @@ try {
   if (scriptEvaluator) await scriptEvaluator.close();
   proxy.closeAllConnections();
   if (proxy.listening) await new Promise((resolve) => proxy.close(resolve));
-  if (child && child.exitCode === null) child.kill();
   await rm(local, { recursive: true, force: true });
 }

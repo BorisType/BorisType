@@ -52,7 +52,7 @@ internal static class FileEndpoint
                 if (!FileApiReady.Value) { response.StatusCode = 503; return; }
             }
             catch (Exception) { response.StatusCode = 503; return; }
-            if (call!.Method is "WriteJson" or "EditJson" or "DeleteJson" or "CreateDirectoryJson" or "MoveJson" or "UploadFinish")
+            if (call!.Method is "WriteJson" or "EditJson" or "WriteTextJson" or "EditTextJson" or "DeleteJson" or "CreateDirectoryJson" or "MoveJson" or "UploadFinish")
             {
                 await Mutations.WaitAsync(context.RequestAborted);
                 try { result = Execute(call, context.RequestAborted); }
@@ -100,6 +100,8 @@ internal static class FileEndpoint
             "ReadJson" => Files.ReadJson(path, json),
             "WriteJson" => Files.WriteJson(path, json),
             "EditJson" => Files.EditJson(path, json),
+            "WriteTextJson" => Files.WriteTextJson(path, json),
+            "EditTextJson" => Files.EditTextJson(path, json),
             "ListJson" => Files.ListJson(path, json),
             "DeleteJson" => Files.DeleteJson(path, json),
             "CreateDirectoryJson" => Files.CreateDirectoryJson(path, json),
