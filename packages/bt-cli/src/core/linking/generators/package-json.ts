@@ -13,6 +13,7 @@ export interface ComponentPackageInfo {
   version?: string;
   /** Описание компонента */
   description?: string;
+  requiresRuntime?: boolean;
 }
 
 /**
@@ -39,7 +40,7 @@ export interface ComponentPackageJson {
  * - enableByDefault: true
  * - type: 'standard'
  * - tags: ['#public']
- * - dependencies: {} (пустой)
+ * - dependencies: bt-runtime для компонентов с прикладным кодом
  *
  * @example
  * ```ts
@@ -56,9 +57,7 @@ export function buildComponentPackageJson(info: ComponentPackageInfo): Component
     version: info.version || "1.0.0.0",
     description: info.description || info.name || "unknown",
     enableByDefault: true,
-    dependencies: {
-      "bt-runtime": "^0.0.0.0",
-    },
+    dependencies: info.requiresRuntime === false ? {} : { "bt-runtime": "^0.0.0.0" },
     type: "standard",
     tags: ["#public"],
   };

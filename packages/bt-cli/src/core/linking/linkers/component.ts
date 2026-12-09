@@ -9,6 +9,7 @@ import { PackageLinker, LinkedPackage, PackageInfo, LinkingContext } from "../ty
 import { copyRecursive } from "../utils/copy";
 import { copyNodeModulesWithCache } from "../utils/node-modules";
 import { writeIfChanged } from "../utils/write";
+import { componentInitWithObjects, linkComponentObjects, readNativeJs } from "../component-objects";
 import { buildComponentXml, buildComponentJs } from "../generators/component";
 import { buildComponentPackageJsonString } from "../generators/package-json";
 import { generateFilemapJson } from "../generators/filemap";
@@ -39,13 +40,26 @@ export const componentLinker: PackageLinker = {
     // Полный путь к целевой директории (./components/<ws:name>)
     const fullTargetPath = path.join(distPath, targetPath);
 
+    const spxmlDir = path.join(fullTargetPath, "spxml");
+    const entry = pkg.componentObjects && fs.existsSync(path.join(sourceDir, "spxml/component.xml")) ? "component" : componentName;
+    const xmlPath = path.join(spxmlDir, `${entry}.xml`);
+    const jsPath = path.join(spxmlDir, `${entry}.js`);
+    const mainFile = packageJson.main;
+    const nativeSource = path.join(sourceDir, "spxml", entry + ".js");
+    const hasNativeJs = fs.existsSync(nativeSource);
+    let initWithObjects: string | undefined;
+    if (pkg.componentObjects) {
+      const appInit = hasNativeJs ? readNativeJs(nativeSource) : mainFile ? buildComponentJs(componentName, mainFile, rootUrl) : "";
+      initWithObjects = componentInitWithObjects(appInit, rootUrl);
+    }
+
     // 1. Копируем файлы пакета
     if (devMode && changedFiles.length > 0) {
       // Инкрементальное копирование — только изменённые файлы
       for (const srcFile of changedFiles) {
         const relativePath = path.relative(sourceDir, srcFile);
         // Пропускаем файлы не из sourceDir (например, из другого пакета)
-        if (relativePath.startsWith("..")) {
+        if (relativePath.startsWith("..") || (pkg.componentObjects && srcFile === nativeSource)) {
           continue;
         }
         const dstFile = path.join(fullTargetPath, relativePath);
@@ -53,9 +67,9 @@ export const componentLinker: PackageLinker = {
         fs.copyFileSync(srcFile, dstFile);
       }
       logger.success(`  ├─ Copied ${changedFiles.length} changed file(s) to ${targetPath}`);
-    } else {
+    } else if (fs.existsSync(sourceDir)) {
       // Полное копирование
-      copyRecursive(sourceDir, fullTargetPath);
+      copyRecursive(sourceDir, fullTargetPath, pkg.componentObjects ? nativeSource : undefined);
       logger.success(`  ├─ Copied files to ${targetPath}`);
     }
 
@@ -70,10 +84,6 @@ export const componentLinker: PackageLinker = {
       });
     }
 
-    // 3. Проверяем существование spxml файлов
-    const spxmlDir = path.join(fullTargetPath, "spxml");
-    const xmlPath = path.join(spxmlDir, `${componentName}.xml`);
-    const jsPath = path.join(spxmlDir, `${componentName}.js`);
     const xmlExists = fs.existsSync(xmlPath);
     const jsExists = fs.existsSync(jsPath);
 
@@ -84,41 +94,37 @@ export const componentLinker: PackageLinker = {
       }
       const componentXmlContent = buildComponentXml(componentName);
       if (writeIfChanged(xmlPath, componentXmlContent)) {
-        generatedFiles.push(`spxml/${componentName}.xml`);
+        generatedFiles.push(`spxml/${entry}.xml`);
       }
     }
 
     // 5. Генерируем spxml/<name>.js (только если нет в build/)
-    const mainFile = packageJson.main;
-    if (mainFile && !jsExists) {
+    if (pkg.componentObjects && initWithObjects !== undefined) {
+      if (!devMode) linkComponentObjects(fullTargetPath, pkg.componentObjects);
+      if (writeIfChanged(jsPath, initWithObjects)) generatedFiles.push(`spxml/${entry}.js`);
+    } else if (mainFile && !jsExists) {
       if (!fs.existsSync(spxmlDir)) {
         fs.mkdirSync(spxmlDir, { recursive: true });
       }
       const componentJsContent = buildComponentJs(componentName, mainFile, rootUrl);
       if (writeIfChanged(jsPath, componentJsContent)) {
-        generatedFiles.push(`spxml/${componentName}.js`);
+        generatedFiles.push(`spxml/${entry}.js`);
       }
     }
 
-    // Логируем результат
-    if (!devMode) {
-      if (!xmlExists || !jsExists) {
-        const generated = [];
-        if (!xmlExists) generated.push(`${componentName}.xml`);
-        if (!jsExists && mainFile) generated.push(`${componentName}.js`);
-        if (generated.length > 0) {
-          logger.success(`  ├─ Generated spxml/${generated.join(", spxml/")}`);
-        }
-      } else {
-        logger.success(`  ├─ Using existing spxml/${componentName}.xml, spxml/${componentName}.js`);
-      }
-    }
+    if (!devMode && generatedFiles.length) logger.success(`  ├─ Generated ${generatedFiles.join(", ")}`);
 
     // 6. Генерируем package.json для компонента (используем wsName)
     const componentPkgJson = buildComponentPackageJsonString({
       name: wsName,
       version: packageJson.version,
       description: packageJson.description,
+      requiresRuntime:
+        !pkg.componentObjects ||
+        !!mainFile ||
+        hasNativeJs ||
+        !!packageJson.dependencies?.["@boristype/runtime"] ||
+        !!packageJson.devDependencies?.["@boristype/runtime"],
     });
     const pkgJsonPath = path.join(fullTargetPath, "package.json");
     if (writeIfChanged(pkgJsonPath, componentPkgJson)) {

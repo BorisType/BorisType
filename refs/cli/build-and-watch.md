@@ -40,7 +40,7 @@ assets в one-shot copy не имеют byte-preserving гарантии.
 `library`/`lib` и статические директории. Конфигурации пакетов различаются,
 поэтому создаётся отдельный watcher на каждый пакет. `DevCoordinator` хранит
 pending set по `ws:name`, ждёт успешные initial callbacks и один раз выполняет
-full link всех entries. Это предотвращает линковку ещё не созданного build
+full link всех entries. Частичная линковка сохраняет реестр этой полной сборки. Это предотвращает линковку ещё не созданного build
 другого пакета. Затем standalone/component проходят incremental link, а queue
 планирует push. Не реализованы старые UI hotkeys `r/q`, отдельный DevPipeline,
 150ms build batching и automatic reload всей metadata/configuration.
@@ -49,15 +49,14 @@ full link всех entries. Это предотвращает линковку �
 
 Это конкретные source findings, не новые HCM observations:
 
-| Сценарий                                    | Причина / последствие                                                                                     | Обход сейчас                         |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| Выбранный пакет без tsconfig                | В pending set добавляется до старта watcher; watcher пропускается, barrier не закрывается                 | Исправить конфигурацию до запуска    |
-| Одинаковые ws:name                          | Set и cache используют одно имя                                                                           | Разные имена                         |
-| Incremental пакет имеет явные source/target | Координатор передаёт только `{name}`, теряет overrides                                                    | Full link перед поставкой            |
-| Multi-package incremental link              | Новый context содержит только изменённый пакет плюс system; api_ext.xml перезаписывается неполным набором | Full link всех entries               |
-| Удаление non-TS                             | Watch callback передаёт исходный path после удаления output; линкер его пропускает как внешний sourceDir  | Очистить stale output и link --clean |
-| Удаление TS                                 | Emit не выполняет общего удаления соответствующего старого JS                                             | Очистить stale build вручную         |
-| Executable metadata после rebuild           | `currentExecutables` заменяется данными affected subset, не полным registry                               | Полная сборка, затем сверка mapping  |
+| Сценарий                                    | Причина / последствие                                                                                    | Обход сейчас                         |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| Выбранный пакет без tsconfig                | В pending set добавляется до старта watcher; watcher пропускается, barrier не закрывается                | Исправить конфигурацию до запуска    |
+| Одинаковые ws:name                          | Set и cache используют одно имя                                                                          | Разные имена                         |
+| Incremental пакет имеет явные source/target | Координатор передаёт только `{name}`, теряет overrides                                                   | Full link перед поставкой            |
+| Удаление non-TS                             | Watch callback передаёт исходный path после удаления output; линкер его пропускает как внешний sourceDir | Очистить stale output и link --clean |
+| Удаление TS                                 | Emit не выполняет общего удаления соответствующего старого JS                                            | Очистить stale build вручную         |
+| Executable metadata после rebuild           | `currentExecutables` заменяется данными affected subset, не полным registry                              | Полная сборка, затем сверка mapping  |
 
 Произвольные изменения config/package metadata требуют перезапуска dev;
 TypeScript может увидеть свой config, но non-TS roots и список пакетов уже

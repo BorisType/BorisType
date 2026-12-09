@@ -12,10 +12,11 @@ import * as fs from "fs";
 import * as path from "path";
 import { logger } from "../logger.js";
 import { DependencyNode } from "./dependencies.js";
+import { componentStartupActivePath } from "../startup-object-library";
 import { isObjectsOnlyProject } from "./startup-objects.js";
 import { BtConfigLinkingPackage } from "../config.js";
 import { PackageInfo, PackageType, LinkingContext, ApiExtEntry } from "./types.js";
-import { normalizePackageType, isExecutablePackageType, formatValidPackageTypes, copyRecursive } from "./utils/index.js";
+import { normalizePackageType, isExecutablePackageType, formatValidPackageTypes } from "./utils/index.js";
 
 /**
  * Парсит PackageInfo из DependencyNode (для compiler dependencies)
@@ -128,7 +129,7 @@ export function parseCompilerDependencyPackageInfo(dep: DependencyNode, ctx: Lin
  * Парсит PackageInfo из пользовательской конфигурации
  *
  * @remarks
- * Для не-BT пакетов (без ws:package) выполняет копирование и возвращает null.
+ * Для статической поставки или проекта из одних XML возвращает null.
  * Для BT пакетов формирует полную информацию включая targetPath и apiext.
  */
 export function parseUserPackageInfo(
@@ -196,11 +197,6 @@ export function parseUserPackageInfo(
     process.exit(1);
   }
 
-  if (!fs.existsSync(sourceDir)) {
-    logger.error(`❌ Source directory not found: ${sourceDir}`);
-    process.exit(1);
-  }
-
   // Определяем target
   let targetPath: string;
   if (packageConfig.target) {
@@ -223,16 +219,20 @@ export function parseUserPackageInfo(
     process.exit(1);
   }
 
-  if (!isBorisTypePackage) {
-    // Обычная директория - просто копируем
-    const distPath = path.join(projectPath, "dist");
-    const fullTargetPath = path.join(distPath, targetPath);
-    copyRecursive(sourceDir, fullTargetPath);
-
-    const sourceInfo = packageConfig.source || "";
-    logger.success(`✓ Copied ${displayName} (${sourceInfo}) to ${targetPath}`);
-    return null;
+  if (!fs.existsSync(sourceDir)) {
+    const previous = path.join(projectPath, "dist", targetPath, componentStartupActivePath);
+    const xmlOnly =
+      packageType === "component" &&
+      !packageJson.main &&
+      !packageConfig.source &&
+      (isObjectsOnlyProject(packageDirAbsolute) || fs.existsSync(previous));
+    if (!xmlOnly) {
+      logger.error(`❌ Source directory not found: ${sourceDir}`);
+      process.exit(1);
+    }
   }
+
+  if (!isBorisTypePackage) return null;
 
   const rootUrl = "x-local://" + path.posix.normalize(targetPath);
 

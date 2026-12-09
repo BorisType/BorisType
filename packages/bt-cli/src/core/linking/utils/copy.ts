@@ -17,7 +17,7 @@ import * as path from "path";
  * - Создаёт целевые директории автоматически
  * - Копирует файлы и поддиректории рекурсивно
  */
-export function copyRecursive(source: string, target: string): void {
+export function copyRecursive(source: string, target: string, skipFile?: string): void {
   // Используем fs.statSync чтобы следовать по symlink если это ссылка
   const stats = fs.statSync(source);
 
@@ -28,12 +28,13 @@ export function copyRecursive(source: string, target: string): void {
 
     for (const itemName of items) {
       const sourcePath = path.join(source, itemName);
+      if (sourcePath === skipFile) continue;
       const targetPath = path.join(target, itemName);
 
       // Используем fs.statSync чтобы следовать по symlink
       const itemStats = fs.statSync(sourcePath);
       if (itemStats.isDirectory()) {
-        copyRecursive(sourcePath, targetPath);
+        copyRecursive(sourcePath, targetPath, skipFile);
       } else {
         fs.copyFileSync(sourcePath, targetPath);
       }

@@ -54,6 +54,209 @@ function startup(root) {
   return calls;
 }
 
+function componentInit(root, name, server = true, library = name, method = "init") {
+  const dist = path.join(root, "dist");
+  const directory = path.join(dist, "components", name);
+  const source = fs.readFileSync(path.join(directory, "spxml", library + ".js"), "utf8");
+  const ids = [];
+  const events = [];
+  const filepath = (url) => {
+    const local = resolveXLocalPath(dist, url);
+    assert.ok(local.startsWith(directory + path.sep), "component reads only its own files: " + url);
+    return local;
+  };
+  const context = {
+    LdsIsServer: server,
+    UrlToFilePath: filepath,
+    LoadFileData: (file) => fs.readFileSync(file, "utf8"),
+    OpenCodeLib(url) {
+      assert.ok(fs.statSync(filepath(url)).size > 0);
+      return {
+        BtLoadStartupObjects(urls) {
+          events.push("objects");
+          for (const url of urls) {
+            for (const type of fs.readdirSync(filepath(url))) {
+              ids.push(...fs.readdirSync(path.join(filepath(url), type)).map((n) => path.basename(n, ".xml")));
+            }
+          }
+        },
+      };
+    },
+    alert() {},
+    bt: { require: () => events.push("main") },
+    application: () => events.push("custom"),
+  };
+  runInNewContext(source + "\n" + method + "();", context);
+  return { ids, events };
+}
+
+test("independent component releases survive overlays, including a component with only XML", (t) => {
+  const install = project(t);
+  const a = project(t);
+  const b = project(t);
+  for (const [root, name, id] of [
+    [a, "sample_a", "11"],
+    [b, "sample_b", "22"],
+  ]) {
+    put(root, "package.json", JSON.stringify({ name, "ws:package": "component", "ws:name": name }));
+    put(root, "objects/role/" + id + ".xml", "<role/>");
+    if (root === a) put(root, "build/spxml/sample_a.js", "function helper() { application(); }\nfunction init() { helper(); }");
+    link(root, "--clean");
+    assert.equal(fs.existsSync(path.join(root, "dist/source/api_ext.xml")), false);
+    fs.cpSync(path.join(root, "dist/components", name), path.join(install, "dist/components", name), { recursive: true });
+  }
+  assert.deepEqual(componentInit(install, "sample_a"), { ids: ["11"], events: ["objects", "custom"] });
+  assert.deepEqual(componentInit(install, "sample_a", true, "sample_a", "BtInitWithStartupObjects"), {
+    ids: ["11"],
+    events: ["objects", "custom"],
+  });
+  assert.deepEqual(componentInit(install, "sample_a", false), { ids: [], events: ["custom"] });
+  assert.deepEqual(componentInit(install, "sample_b"), { ids: ["22"], events: ["objects"] });
+
+  fs.unlinkSync(path.join(a, "objects/role/11.xml"));
+  put(a, "objects/role/33.xml", "<role/>");
+  link(a);
+  fs.cpSync(path.join(a, "dist/components/sample_a"), path.join(install, "dist/components/sample_a"), { recursive: true });
+  assert.deepEqual(componentInit(install, "sample_a"), { ids: ["33"], events: ["objects", "custom"] });
+  assert.deepEqual(componentInit(install, "sample_b").ids, ["22"]);
+
+  fs.rmSync(path.join(a, "objects"), { recursive: true });
+  link(a, "--clean");
+  fs.cpSync(path.join(a, "dist/components/sample_a"), path.join(install, "dist/components/sample_a"), { recursive: true });
+  assert.deepEqual(componentInit(install, "sample_a"), { ids: [], events: ["custom"] });
+});
+
+test("component XML preserves the native component.xml/js pair and runs its original init", (t) => {
+  const root = project(t);
+  put(root, "package.json", JSON.stringify({ name: "app", "ws:name": "app", "ws:package": "component" }));
+  put(root, "objects/role/41.xml", "<role/>");
+  const form = '<SPXML-INLINE-FORM CODE-LIB="1"><component><setting TYPE="string"/></component></SPXML-INLINE-FORM>';
+  put(root, "build/spxml/component.xml", form);
+  put(root, "build/spxml/component.js", "function init() { /* function init() {} */ application(); }");
+  link(root);
+  assert.deepEqual(componentInit(root, "app", true, "component"), { ids: ["41"], events: ["objects", "custom"] });
+  assert.equal(fs.readFileSync(path.join(root, "dist/components/app/spxml/component.xml"), "utf8"), form);
+  assert.ok(!fs.existsSync(path.join(root, "dist/components/app/spxml/app.xml")));
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, "dist/components/app/package.json"))).dependencies, {
+    "bt-runtime": "^0.0.0.0",
+  });
+});
+
+test("a component excluded from the selected packages does not leak its XML into global startup", (t) => {
+  const root = project(t);
+  put(root, "package.json", JSON.stringify({ name: "omitted", "ws:package": "component", "ws:name": "omitted" }));
+  put(root, "objects/role/12.xml", "<role/>");
+  put(root, "btconfig.json", JSON.stringify({ linking: { packages: [{ name: "static", source: "static", target: "custom" }] } }));
+  put(root, "static/asset.txt", "asset");
+  link(root);
+  assert.ok(!fs.existsSync(path.join(root, "dist/wt/bt-startup-objects")));
+});
+
+test("migrating a former global release to a component does not publish an empty site registry", (t) => {
+  for (const flags of [[], ["--clean"]]) {
+    const root = project(t);
+    put(root, "objects/role/53.xml", "<role/>");
+    link(root);
+    assert.equal(startup(root).length, 1);
+    put(root, "package.json", JSON.stringify({ name: "owner", "ws:name": "owner", "ws:package": "component" }));
+    link(root, ...flags);
+    assert.deepEqual(componentInit(root, "owner").ids, ["53"]);
+    assert.equal(fs.existsSync(path.join(root, "dist/source/api_ext.xml")), false);
+  }
+});
+
+test("component migration preserves unrelated registrations and detects a stale mapped registry before copying", (t) => {
+  const root = project(t);
+  put(root, "objects/role/53.xml", "<role/>");
+  link(root);
+  const relative = "source/api_ext.xml";
+  const local = path.join(root, "dist", relative);
+  const old = fs.readFileSync(local, "utf8");
+  const site = "<api><name>module:site</name><libs><lib><path>x-local://wt/site/init.xml</path></lib></libs></api>";
+  const mixed = old.replace("</apis>", site + "</apis>");
+  put(root, "dist/" + relative, mixed);
+  put(root, "site/" + relative, mixed);
+  put(root, "package.json", JSON.stringify({ name: "owner", "ws:name": "owner", "ws:package": "component" }));
+  put(root, "btconfig.json", JSON.stringify({ linking: { packages: [{ name: "." }, { name: "site", source: "site", target: "." }] } }));
+  for (const args of [[], ["--clean"]]) {
+    const result = spawnSync(process.execPath, [cli, "link", "--external-runtime", ...args], { cwd: root, encoding: "utf8" });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr + result.stdout, /module:bt-startup-objects.*source\/api_ext.xml/);
+    assert.equal(fs.readFileSync(local, "utf8"), mixed);
+    assert.ok(fs.existsSync(path.join(root, "dist/wt/bt-startup-objects/init.xml")));
+  }
+  fs.unlinkSync(path.join(root, "btconfig.json"));
+  link(root);
+  const migrated = fs.readFileSync(local, "utf8");
+  assert.match(migrated, /module:site/);
+  assert.ok(!migrated.includes(moduleName));
+});
+
+test("partial dev links keep the full registry when a component owns all XML", async (t) => {
+  const root = project(t);
+  const mapping = { name: "site", source: "site", target: "." };
+  const packages = [mapping, { name: "first" }, { name: "second" }, { name: "comp" }];
+  put(root, "btconfig.json", JSON.stringify({ linking: { packages } }));
+  put(root, "site/source/api_ext.xml", "<api_ext><apis><api><name>module:site</name><libs/></api></apis></api_ext>");
+  for (const name of ["first", "second"]) {
+    put(root, name + "/package.json", JSON.stringify({ name, "ws:name": name, "ws:package": "standalone", main: "index.js" }));
+    put(root, name + "/build/index.js", "function init() {}");
+  }
+  put(root, "comp/package.json", JSON.stringify({ name: "comp", "ws:name": "comp", "ws:package": "component" }));
+  put(root, "comp/objects/role/55.xml", "<role/>");
+  link(root, "--clean");
+  const registry = path.join(root, "dist/source/api_ext.xml");
+  const full = fs.readFileSync(registry, "utf8");
+  for (const name of ["first", "second", "site"]) assert.ok(full.includes("module:" + name), name);
+  assert.ok(!full.includes(moduleName));
+  for (const config of [packages[1], mapping]) {
+    await processPackagesLinking(root, [config], { externalRuntime: true, devMode: true });
+    assert.equal(fs.readFileSync(registry, "utf8"), full);
+  }
+});
+
+test("a rejected native initializer leaves the previous linked initializer usable", async (t) => {
+  const root = project(t);
+  put(root, "package.json", JSON.stringify({ name: "app", "ws:name": "app", "ws:package": "component" }));
+  put(root, "objects/role/55.xml", "<role/>");
+  put(root, "build/spxml/app.js", "function init() { application(); }");
+  link(root);
+  put(root, "build/spxml/app.js", "function BtInitWithStartupObjects() {}");
+  await assert.rejects(processPackagesLinking(root, [{ name: "." }], { externalRuntime: true }), /reserved startup method/);
+  put(root, "build/spxml/app.js", Buffer.from([0xff, 0xfe, 0x41, 0x00]));
+  await assert.rejects(processPackagesLinking(root, [{ name: "." }], { externalRuntime: true }), /Expected UTF-8/);
+  assert.deepEqual(componentInit(root, "app"), { ids: ["55"], events: ["objects", "custom"] });
+});
+
+test("a static overlay cannot silently replace a component's startup method", async (t) => {
+  const root = project(t);
+  put(root, "comp/package.json", JSON.stringify({ name: "app", "ws:name": "app", "ws:package": "component" }));
+  put(root, "comp/objects/role/55.xml", "<role/>");
+  put(root, "static/spxml/app.js", "function init() { application(); }");
+  const overlay = { name: "static", source: "static", target: "components/app" };
+  await assert.rejects(
+    processPackagesLinking(root, [{ name: "comp" }, overlay], { externalRuntime: true }),
+    /spxml.*(source|initializer)/i,
+  );
+  assert.ok(!fs.existsSync(path.join(root, "dist/components/app")));
+});
+
+test("two components cannot publish releases into the same installation directory", async (t) => {
+  const root = project(t);
+  for (const [name, id] of [
+    ["first", "11"],
+    ["second", "22"],
+  ]) {
+    put(root, name + "/package.json", JSON.stringify({ name, "ws:package": "component", "ws:name": "shared" }));
+    put(root, name + "/objects/role/" + id + ".xml", "<role/>");
+  }
+  await assert.rejects(
+    processPackagesLinking(root, [{ name: "first" }, { name: "second" }], { externalRuntime: true }),
+    /component.*destination|component.*output/i,
+  );
+  assert.ok(!fs.existsSync(path.join(root, "dist/components/shared")));
+});
+
 test("objects-only project links without a build and retires removed files across upload overlays", (t) => {
   const root = project(t);
   const object = "objects/cost_center/9007199254740993.xml";
@@ -79,7 +282,7 @@ test("objects-only project links without a build and retires removed files acros
   assert.ok(fs.existsSync(path.join(root, "dist/source/api_ext.xml")));
 });
 
-test("standalone, component and project objects share startup and retain custom application init during an incremental link", async (t) => {
+test("a mixed build assigns component XML to its own init and preserves global startup on incremental link", async (t) => {
   const root = project(t);
   const packages = [{ name: "app" }, { name: "comp" }];
   put(root, "btconfig.json", JSON.stringify({ linking: { packages } }));
@@ -102,7 +305,8 @@ test("standalone, component and project objects share startup and retain custom 
   link(root);
   const assertLinked = () => {
     const allIds = startup(root).flatMap((base) => fs.readdirSync(path.join(base, "cost_center")));
-    assert.deepEqual(allIds.sort(), ["1.xml", "2.xml", "3.xml"]);
+    assert.deepEqual(allIds.sort(), ["1.xml", "2.xml"]);
+    assert.deepEqual(componentInit(root, "comp").ids, ["3"]);
     assert.equal(fs.readFileSync(path.join(root, "dist/wt/app/init.xml"), "utf8"), custom);
     assert.ok(collectStandaloneInitScripts(path.join(root, "dist")).some((s) => s.code === "MyCustomInit()"));
   };

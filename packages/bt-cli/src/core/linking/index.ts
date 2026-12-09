@@ -13,15 +13,22 @@ import * as path from "path";
 import { logger } from "../logger";
 import { getSystemDependencies, printFlattenedTree } from "./dependencies";
 import { BtConfigLinkingPackage, getBTConfig } from "../config";
-import { LinkingOptions } from "./types";
+import { LinkingOptions, PackageInfo, LinkingContext } from "./types";
 import { createLinkingContext, prepareDistDirectory, addLinkedPackage } from "./context";
 import { LinkingCache } from "./cache";
-import { copyWithPrefix, normalizePackageType, isExecutablePackageType, writeIfChanged } from "./utils";
+import { copyRecursive, copyWithPrefix, normalizePackageType, isExecutablePackageType, writeIfChanged } from "./utils";
 import { linkPackage } from "./linkers";
 import { buildApiExt } from "./generators";
 import { parseCompilerDependencyPackageInfo, parseUserPackageInfo } from "./parsers";
 import { collectExecutables } from "./executables";
-import { checkStartupTarget, isObjectsOnlyProject, linkStartupObjects, previousStartupRelease } from "./startup-objects.js";
+import {
+  planStartupObjects,
+  prepareStartupRegistry,
+  type PackageOutput,
+  isObjectsOnlyProject,
+  linkStartupObjects,
+  previousStartupRelease,
+} from "./startup-objects.js";
 
 // Re-export всех типов и утилит для удобства
 export * from "./types";
@@ -127,10 +134,7 @@ export async function processPackagesLinking(
   packages: BtConfigLinkingPackage[],
   options: LinkingOptions = {},
 ): Promise<void> {
-  // При --clean сначала удаляем кэш, потом создаём контекст
-  if (options.clean) {
-    LinkingCache.removeAll(projectPath);
-  }
+  if (options.clean) LinkingCache.removeAll(projectPath);
 
   // Создаём контекст линковки
   const ctx = createLinkingContext({
@@ -152,65 +156,49 @@ export async function processPackagesLinking(
   const previousObjects = previousStartupRelease(ctx.distPath);
   const apiExtXmlFilePath = path.join(ctx.distPath, "source", "api_ext.xml");
   const priorRegistry =
-    previousObjects && !options.clean && fs.existsSync(apiExtXmlFilePath) ? fs.readFileSync(apiExtXmlFilePath, "utf8") : undefined;
+    (ctx.devMode || previousObjects !== undefined) && !options.clean && fs.existsSync(apiExtXmlFilePath)
+      ? fs.readFileSync(apiExtXmlFilePath, "utf8")
+      : undefined;
+  const userPackages = packages.map((config) => {
+    const displayName = config.name === "." ? "current project" : config.name;
+    const info = parseUserPackageInfo(projectPath, path.join(projectPath, config.name), config, displayName, previousObjects !== undefined);
+    return { config, info, displayName };
+  });
+  const infos = userPackages.flatMap(({ info }) => (info ? [info] : []));
+  const globalObjects = planStartupObjects(ctx, infos);
+  const systemPackages = await resolveSystemPackages(ctx, options.externalRuntime);
+  const outputs: PackageOutput[] = systemPackages.map((info) => ({
+    info,
+    source: info.sourceDir,
+    target: info.targetPath,
+  }));
+  for (const { config, info } of userPackages) {
+    if (info) outputs.push({ info, source: info.sourceDir, target: info.targetPath });
+    else if (config.source && config.target)
+      outputs.push({ info: null, source: path.join(projectPath, config.source), target: config.target });
+  }
+  const template = prepareStartupRegistry(ctx, outputs, globalObjects, previousObjects, options.clean);
   prepareDistDirectory(ctx, options.clean);
-  const protectRelease = (source: string, target: string) => {
-    if (previousObjects && !options.clean) checkStartupTarget(ctx.distPath, source, path.join(ctx.distPath, target));
-  };
-
   // === STAGE 1: Линковка system-пакетов (runtime и т.д.) ===
-  if (options.externalRuntime) {
-    logger.success("⏭️  System packages skipped (--external-runtime)");
-  } else {
-    const systemDeps = await getSystemDependencies(projectPath);
-
-    if (systemDeps.length === 0) {
-      logger.warning("⚠️  System-пакеты (например @boristype/runtime) не найдены в зависимостях проекта.");
-      logger.warning("   Добавьте @boristype/runtime в dependencies/devDependencies проекта,");
-      logger.warning("   или используйте --external-runtime если runtime управляется извне.");
-    } else {
-      logger.success(`📦 Found ${systemDeps.length} system package(s):`);
-      printFlattenedTree(systemDeps);
-
-      for (const dep of systemDeps) {
-        const pkgInfo = parseCompilerDependencyPackageInfo(dep, ctx);
-
-        if (!pkgInfo) {
-          continue;
-        }
-
-        logger.success(`  📦 ${pkgInfo.packageJson.name}: ${pkgInfo.targetPath}`);
-
-        // Копируем файлы
-        protectRelease(pkgInfo.sourceDir, pkgInfo.targetPath);
-        copyWithPrefix(pkgInfo.sourceDir, ctx.distPath, pkgInfo.targetPath);
-
-        // Линкуем через соответствующий линковщик
-        const result = linkPackage(pkgInfo, ctx);
-        addLinkedPackage(ctx, result);
-      }
-    }
+  for (const pkgInfo of systemPackages) {
+    logger.success(`  📦 ${pkgInfo.packageJson.name}: ${pkgInfo.targetPath}`);
+    copyWithPrefix(pkgInfo.sourceDir, ctx.distPath, pkgInfo.targetPath);
+    addLinkedPackage(ctx, linkPackage(pkgInfo, ctx));
   }
 
   // === STAGE 2: Линковка пользовательских пакетов ===
-  for (const packageConfig of packages) {
-    // name === '.' означает текущую директорию
-    const packageDirAbsolute = packageConfig.name === "." ? projectPath : path.join(projectPath, packageConfig.name);
-
-    const displayName = packageConfig.name === "." ? "current project" : packageConfig.name;
+  for (const { config, info: pkgInfo, displayName } of userPackages) {
     logger.success(`📦 Processing package: ${displayName}`);
-
-    // Парсим информацию о пакете
-    if (packageConfig.source && packageConfig.target) protectRelease(path.join(projectPath, packageConfig.source), packageConfig.target);
-    const pkgInfo = parseUserPackageInfo(projectPath, packageDirAbsolute, packageConfig, displayName, previousObjects !== undefined);
-
     if (!pkgInfo) {
-      // Обычная директория (не BT пакет) - просто копируем
+      if (config.source && config.target) {
+        const source = path.join(projectPath, config.source);
+        copyRecursive(source, path.join(ctx.distPath, config.target));
+        logger.success(`✓ Copied ${displayName} (${config.source}) to ${config.target}`);
+      }
       continue;
     }
 
     // Собираем executables из .executables.json
-    protectRelease(pkgInfo.sourceDir, pkgInfo.targetPath);
     collectExecutables(pkgInfo, ctx);
 
     // Линкуем через соответствующий линковщик
@@ -220,20 +208,20 @@ export async function processPackagesLinking(
 
   // === STAGE 3: Создаём api_ext.xml ===
   // Dev callbacks link only the changed package. Keep the full startup registry until the next full link.
-  if (ctx.devMode && previousObjects) {
+  if (ctx.devMode) {
     if (priorRegistry !== undefined) writeIfChanged(apiExtXmlFilePath, priorRegistry);
     return;
   }
   let startupRegistry: string | undefined;
   try {
-    if (!ctx.devMode) startupRegistry = linkStartupObjects(ctx, packages, previousObjects);
+    startupRegistry = linkStartupObjects(ctx, template, previousObjects, globalObjects);
   } catch (error) {
     // A static package may have just copied its base registry over the active one.
     if (priorRegistry !== undefined) writeIfChanged(apiExtXmlFilePath, priorRegistry);
     throw error;
   }
   if (startupRegistry !== undefined || ctx.apiExtEntries.length > 0) {
-    const apiExtXml = startupRegistry ?? buildApiExt(ctx.apiExtEntries);
+    const apiExtXml = startupRegistry ?? buildApiExt(ctx.apiExtEntries, template);
     fs.mkdirSync(path.dirname(apiExtXmlFilePath), { recursive: true });
     fs.writeFileSync(apiExtXmlFilePath, "\uFEFF" + apiExtXml, "utf8");
     logger.success(
@@ -242,4 +230,21 @@ export async function processPackagesLinking(
   }
 
   logger.success(`✅ Linking completed (${packages.length} package(s))`);
+}
+
+async function resolveSystemPackages(ctx: LinkingContext, externalRuntime?: boolean): Promise<PackageInfo[]> {
+  if (externalRuntime) {
+    logger.success("⏭️  System packages skipped (--external-runtime)");
+    return [];
+  }
+  const deps = await getSystemDependencies(ctx.projectPath);
+  if (!deps.length) {
+    logger.warning("⚠️  System-пакеты (например @boristype/runtime) не найдены в зависимостях проекта.");
+    logger.warning("   Добавьте @boristype/runtime в dependencies/devDependencies проекта,");
+    logger.warning("   или используйте --external-runtime если runtime управляется извне.");
+  } else {
+    logger.success(`📦 Found ${deps.length} system package(s):`);
+    printFlattenedTree(deps);
+  }
+  return deps.map((dep) => parseCompilerDependencyPackageInfo(dep, ctx)).filter((info) => info !== null);
 }

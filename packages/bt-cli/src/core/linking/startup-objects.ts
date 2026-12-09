@@ -1,11 +1,16 @@
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { BtConfigLinkingPackage } from "../config.js";
-import { startupObjectApiName, startupObjectInitUrl, startupObjectIdentity, startupObjectLibrary } from "../startup-object-library.js";
-import { xmlBuilder } from "../utils/xml.js";
+import {
+  componentStartupActivePath,
+  startupObjectApiName,
+  startupObjectInitUrl,
+  startupObjectIdentity,
+  startupObjectLibrary,
+} from "../startup-object-library.js";
+import { xmlBuilder, xmlBuilderKeepEmpty, xmlParser } from "../utils/xml.js";
 import { buildApiExt } from "./generators/api-ext.js";
-import type { LinkingContext } from "./types.js";
+import type { LinkingContext, PackageInfo } from "./types.js";
 
 const outputPath = "wt/bt-startup-objects";
 const baseUrl = "x-local://" + outputPath;
@@ -43,31 +48,53 @@ export function isObjectsOnlyProject(project: string): boolean {
   );
 }
 
-function collectObjects(ctx: LinkingContext) {
-  const roots = new Set([ctx.projectPath]);
-  for (const { info } of ctx.linkedPackages) {
-    if (!info.dependencyNode && (info.packageType === "standalone" || info.packageType === "component")) {
-      roots.add(info.projectPath);
+function collectObjectFiles(project: string, files: Map<string, string>, ids: Map<string, string>) {
+  for (const type of objectTypes(project) ?? []) {
+    if (!type.isDirectory()) continue;
+    const typePath = path.join(project, "objects", type.name);
+    for (const file of fs.readdirSync(typePath, { withFileTypes: true })) {
+      if (!file.isFile() || !file.name.endsWith(".xml")) continue;
+      const filename = path.join(typePath, file.name);
+      const { objectType, id } = startupObjectIdentity(filename);
+      if (ids.has(id)) throw new Error(`Duplicate startup object ID ${id}: ${ids.get(id)} and ${filename}`);
+      ids.set(id, filename);
+      files.set(objectType + "/" + file.name, filename);
     }
   }
+}
 
-  const files = new Map<string, string>();
-  const ids = new Map<string, string>();
-  for (const root of roots) {
-    for (const type of objectTypes(root) ?? []) {
-      if (!type.isDirectory()) continue;
-      const typePath = path.join(root, "objects", type.name);
-      for (const file of fs.readdirSync(typePath, { withFileTypes: true })) {
-        if (!file.isFile() || !file.name.endsWith(".xml")) continue;
-        const filename = path.join(typePath, file.name);
-        const { objectType, id } = startupObjectIdentity(filename);
-        if (ids.has(id)) throw new Error(`Duplicate startup object ID ${id}: ${ids.get(id)} and ${filename}`);
-        ids.set(id, filename);
-        files.set(objectType + "/" + file.name, filename);
-      }
-    }
+/** Assign each declaration to its installer before copying any output. */
+export function planStartupObjects(ctx: LinkingContext, packages: PackageInfo[]) {
+  const global = new Map<string, string>();
+  const owners = new Map<string, Map<string, string>>();
+  for (const pkg of packages) {
+    if (pkg.packageType === "component") owners.set(pkg.projectPath, new Map());
+    else if (pkg.packageType === "standalone") owners.set(pkg.projectPath, global);
   }
-  return files;
+  // A project's loose XML belongs to global startup. A component root omitted
+  // from linking.packages is a different owner and must not leak into that set.
+  const root = ctx.projectPath;
+  if (!owners.has(root) && objectTypes(root)) {
+    const manifest = readIfPresent(path.join(root, "package.json"));
+    if (!manifest || JSON.parse(manifest)?.["ws:package"] !== "component") owners.set(root, global);
+  }
+  if (!ctx.devMode) {
+    const ids = new Map<string, string>();
+    for (const [dir, files] of owners) collectObjectFiles(dir, files, ids);
+  }
+  // A partial dev relink only regenerates the application entry for the last full release.
+  for (const pkg of packages) {
+    if (pkg.packageType !== "component") continue;
+    const files = owners.get(pkg.projectPath)!;
+    const pointer = path.join(ctx.distPath, pkg.targetPath, componentStartupActivePath);
+    const directory = path.dirname(pointer);
+    const previous = fs.existsSync(pointer) ? fs.readFileSync(pointer, "utf8") : undefined;
+    if (!files.size && previous === undefined && (ctx.devMode || !explicitlyEmpty(objectTypes(pkg.projectPath)))) continue;
+    if (fs.existsSync(directory) && (previous === undefined || (previous !== "" && !/^[a-f0-9]{64}$/.test(previous))))
+      throw new Error("Startup objects output already exists: " + directory);
+    pkg.componentObjects = { files, previous };
+  }
+  return { files: global, explicitlyEmpty: owners.get(root) === global && explicitlyEmpty(objectTypes(root)) };
 }
 
 function inside(parent: string, child: string): boolean {
@@ -81,40 +108,85 @@ function sourceForOutput(source: string, target: string, file: string): string |
   return fs.existsSync(candidate) ? candidate : undefined;
 }
 
-export function checkStartupTarget(dist: string, source: string, target: string): void {
-  const reserved = path.join(dist, outputPath);
-  if (inside(reserved, target) || sourceForOutput(source, target, reserved)) {
-    throw new Error("Startup objects output collision: " + target + " overlaps " + reserved);
-  }
-}
+export type PackageOutput = { info: PackageInfo | null; source: string; target: string };
 
-function suppliedRegistry(ctx: LinkingContext, packages: BtConfigLinkingPackage[], protectOutput: boolean) {
-  const outputs = ctx.linkedPackages.map(({ info, outputPath: target }) => ({ source: info.sourceDir, target }));
-  for (const pkg of packages) {
-    if (pkg.source && pkg.target) {
-      outputs.push({ source: path.join(ctx.projectPath, pkg.source), target: path.join(ctx.distPath, pkg.target) });
+/** Validate all writers to managed paths and resolve the registry template before modifying dist. */
+export function prepareStartupRegistry(
+  ctx: LinkingContext,
+  outputs: PackageOutput[],
+  global: ReturnType<typeof planStartupObjects>,
+  previous: string | undefined,
+  clean?: boolean,
+): string | undefined {
+  const owners = outputs.flatMap(({ info }) => (info?.componentObjects ? [info] : []));
+  const hasStartup = owners.length || global.files.size || global.explicitlyEmpty || previous !== undefined;
+  if (!hasStartup) return;
+
+  const reserved = path.join(ctx.distPath, outputPath);
+  let template: string | undefined;
+  for (const { info, source, target: relativeTarget } of outputs) {
+    const target = path.join(ctx.distPath, relativeTarget);
+    if (global.files.size || (previous && !clean)) checkStartupTarget(source, target, reserved);
+    for (const owner of owners) {
+      const ownerPath = path.join(ctx.distPath, owner.targetPath);
+      if (info && info !== owner && target === ownerPath) throw new Error("Duplicate component destination: " + owner.targetPath);
+      checkStartupTarget(source, target, path.dirname(path.join(ownerPath, componentStartupActivePath)));
+      if (info !== owner) {
+        for (const name of [owner.wsName, "component"]) {
+          for (const ext of [".js", ".xml"]) {
+            const filename = path.join(ownerPath, "spxml", name + ext);
+            if (sourceForOutput(source, target, filename))
+              throw new Error(`Conflicting component SPXML at ${filename}. Include its initializer in the component source directory.`);
+          }
+        }
+      }
+    }
+    if (!ctx.devMode) {
+      const file = sourceForOutput(source, target, path.join(ctx.distPath, "source/api_ext.xml"));
+      if (file) template = fs.readFileSync(file, "utf8");
     }
   }
-  let registry: string | undefined;
-  for (const { source, target } of outputs) {
-    if (protectOutput) checkStartupTarget(ctx.distPath, source, target);
-    const file = sourceForOutput(source, target, path.join(ctx.distPath, "source/api_ext.xml"));
-    if (file) registry = fs.readFileSync(file, "utf8");
+  // A mapped registry is installed on every clean build. Fix its source before retiring its local init.
+  if (previous && !global.files.size && owners.length && template && removeStartupRegistration(template) !== undefined)
+    throw new Error(`Remove the former ${startupObjectApiName} entry from the mapped source/api_ext.xml before migrating this release.`);
+  return template;
+}
+
+function checkStartupTarget(source: string, target: string, reserved: string): void {
+  if (inside(reserved, target) || sourceForOutput(source, target, reserved))
+    throw new Error("Startup objects output collision: " + target + " overlaps " + reserved);
+}
+
+/** Return the registry without the former managed entry, or an empty string when only that entry existed. */
+function removeStartupRegistration(raw: string, previouslyCleared = false): string | undefined {
+  if (!raw) return;
+  const doc = xmlParser.parse(raw);
+  const apis = doc.api_ext?.apis;
+  const entries = [apis?.api ?? []].flat();
+  const keep = entries.filter((api) => {
+    const libs = [api.libs?.lib ?? []].flat();
+    return !(api.name === startupObjectApiName && libs.length === 1 && libs[0].path === startupObjectInitUrl);
+  });
+  if (keep.length === entries.length && !(previouslyCleared && raw.trimEnd().endsWith(clearedMarker))) return;
+  if (apis && typeof apis === "object") {
+    if (keep.length) apis.api = keep;
+    else delete apis.api;
   }
-  return registry;
+  const hasContent = Object.keys(doc.api_ext ?? {}).some((name) => name !== "apis") || Object.keys(apis ?? {}).length > 0;
+  return hasContent ? xmlBuilderKeepEmpty.build(doc) : "";
 }
 
 /** Returns the deployment registry when installing or retiring an object release. */
 export function linkStartupObjects(
   ctx: LinkingContext,
-  packages: BtConfigLinkingPackage[],
+  template: string | undefined,
   previous: string | undefined,
+  global: ReturnType<typeof planStartupObjects>,
 ): string | undefined {
-  const files = collectObjects(ctx);
-  if (files.size === 0 && previous === undefined && !explicitlyEmpty(objectTypes(ctx.projectPath))) return undefined;
+  const { files } = global;
+  if (files.size === 0 && previous === undefined && !global.explicitlyEmpty) return undefined;
 
   const reserved = path.join(ctx.distPath, outputPath);
-  const template = suppliedRegistry(ctx, packages, files.size > 0 || !!previous);
   if (files.size === 0) {
     if (previous && previousStartupRelease(ctx.distPath) === previous) {
       fs.rmSync(path.join(reserved, previous), { recursive: true, force: true });
@@ -123,6 +195,12 @@ export function linkStartupObjects(
     }
     // An overlay upload needs a replacement registry even when this was its only entry.
     if (template && !ctx.apiExtEntries.length) return undefined; // The project supplied a complete replacement.
+    if (!template && !ctx.apiExtEntries.length && !global.explicitlyEmpty && ctx.linkedPackages.some(({ info }) => info.componentObjects)) {
+      const filename = path.join(ctx.distPath, "source/api_ext.xml");
+      const retired = removeStartupRegistration(readIfPresent(filename), previous === "");
+      if (retired === "") fs.rmSync(filename);
+      return retired || undefined;
+    }
     const registry = buildApiExt(ctx.apiExtEntries, template);
     return ctx.apiExtEntries.length || template ? registry : registry + "\n" + clearedMarker + "\n";
   }
@@ -131,9 +209,34 @@ export function linkStartupObjects(
     throw new Error("Startup objects output already exists: " + reserved);
   }
   const registry = buildApiExt(ctx.apiExtEntries, template, { name: startupObjectApiName, libs: [startupObjectInitUrl] });
+  publishObjectRelease(reserved, files, previous, "init.xml", (release) => {
+    const url = baseUrl + "/" + release;
+    const init = xmlBuilder.build({
+      "?xml": { "@_version": "1.0", "@_encoding": "UTF-8" },
+      "SPXML-INLINE-FORM": {
+        OnInit: {
+          "@_PROPERTY": "1",
+          "@_EXPR": `if (LdsIsServer) { OpenCodeLib('${url}/loader.js').BtLoadStartupObjects(['${url}/objects']); }`,
+        },
+      },
+    });
+    return init + `\n<!-- btc: startup objects ${release} -->\n`;
+  });
+  return registry;
+}
+
+/** Publish immutable data first, then switch the owner's entry to that release. */
+export function publishObjectRelease(
+  reserved: string,
+  files: Map<string, string>,
+  previous: string | undefined,
+  entry: string,
+  entryContent: (release: string) => string,
+) {
+  fs.mkdirSync(path.dirname(reserved), { recursive: true });
   const loader = startupObjectLibrary();
   // Build outside the published directory. A reader or a retry sees a complete release.
-  const staging = fs.mkdtempSync(path.join(ctx.distPath, ".btc-startup-"));
+  const staging = fs.mkdtempSync(path.join(path.dirname(reserved), ".btc-startup-"));
   try {
     const tree = path.join(staging, "release");
     const hash = createHash("sha256").update(loader);
@@ -147,28 +250,16 @@ export function linkStartupObjects(
     fs.writeFileSync(path.join(tree, "loader.js"), loader);
     const release = hash.digest("hex");
     fs.renameSync(tree, path.join(staging, release));
-    const url = baseUrl + "/" + release;
-    const init = xmlBuilder.build({
-      "?xml": { "@_version": "1.0", "@_encoding": "UTF-8" },
-      "SPXML-INLINE-FORM": {
-        OnInit: {
-          "@_PROPERTY": "1",
-          "@_EXPR": `if (LdsIsServer) { OpenCodeLib('${url}/loader.js').BtLoadStartupObjects(['${url}/objects']); }`,
-        },
-      },
-    });
-    fs.writeFileSync(path.join(staging, "init.xml"), init + `\n<!-- btc: startup objects ${release} -->\n`);
+    fs.writeFileSync(path.join(staging, entry), entryContent(release));
     if (!fs.existsSync(reserved)) {
-      fs.mkdirSync(path.dirname(reserved), { recursive: true });
       fs.renameSync(staging, reserved);
     } else {
       const dest = path.join(reserved, release);
       if (!fs.existsSync(dest)) fs.renameSync(path.join(staging, release), dest);
-      fs.renameSync(path.join(staging, "init.xml"), path.join(reserved, "init.xml"));
+      fs.renameSync(path.join(staging, entry), path.join(reserved, entry));
       if (previous && previous !== release) fs.rmSync(path.join(reserved, previous), { recursive: true, force: true });
     }
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });
   }
-  return registry;
 }
