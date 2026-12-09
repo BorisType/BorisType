@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 const repo = fileURLToPath(new URL("../../../", import.meta.url));
 const dotnet = join(repo, "packages/dotnet");
 const cli = join(dotnet, "probes/HttpMapping/Cli");
-const release = "2.0.6";
+const release = "2.0.7";
 const assembly = "BorisType.CliTransport.V" + release;
 const destination = join(repo, "packages/ws-client/resources/kestrel");
 const pin = join(cli, "release-inputs.json");
@@ -53,6 +53,7 @@ async function sourceDigest() {
       "run-agent.bs",
       "package-operation.bs",
       "object-patch.bs",
+      "object-revision.bs",
       "object-operation.bs",
       "object-delete.bs",
       "xquery.bs",

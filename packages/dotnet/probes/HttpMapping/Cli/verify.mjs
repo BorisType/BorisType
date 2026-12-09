@@ -250,7 +250,16 @@ async function verifyObjectCommands(editor, editorId, control) {
   );
   const run = async (...args) =>
     JSON.parse((await promisify(execFile)(process.execPath, [cli, "objects", ...args, "--json"], { cwd, env: directEnv })).stdout);
-  const directObjects = async (...args) => JSON.parse((await runDirect("objects", ...args, "--json")).stdout);
+  const directCommand = async (command, invoke) => {
+    const before = requests;
+    try {
+      return JSON.parse((await invoke()).stdout);
+    } finally {
+      if (["create", "patch", "replace", "trash"].includes(command))
+        assert.equal(requests - before, 2, "Expected one status check and one object mutation for " + command);
+    }
+  };
+  const directObjects = (...args) => directCommand(args[0], () => runDirect("objects", ...args, "--json"));
   const editorDir = join(local, "editor");
   await mkdir(editorDir);
   await writeFile(
@@ -265,9 +274,9 @@ async function verifyObjectCommands(editor, editorId, control) {
     ].join("\n"),
     { mode: 0o600 },
   );
-  const asEditor = async (...args) =>
-    JSON.parse(
-      (await promisify(execFile)(process.execPath, [cli, "objects", ...args, "--json"], { cwd: editorDir, env: directEnv })).stdout,
+  const asEditor = (...args) =>
+    directCommand(args[0], () =>
+      promisify(execFile)(process.execPath, [cli, "objects", ...args, "--json"], { cwd: editorDir, env: directEnv }),
     );
   const audit = async (id) =>
     JSON.parse(
@@ -340,6 +349,12 @@ async function verifyObjectCommands(editor, editorId, control) {
     const invalid = JSON.parse(await mutate("objects/mutate", { ...wire, xml: "<cost_center><doc_info/></cost_center>" }));
     assert.equal(invalid.writeStatus, "not_attempted");
     assert.match(invalid.error.message, /doc_info/);
+    const byId = { mode: "patch", byId: true, id, xml: wire.xml, dryRun: true, ifMatch: initial.revision };
+    const preview = JSON.parse(await mutate("objects/mutate", byId));
+    assert.deepEqual(
+      [preview.ok, preview.formUrl, preview.root, preview.changed, preview.writeStatus],
+      [true, form, "cost_center", true, "not_attempted"],
+    );
     const args = ["patch", id, "--from", source, "--if-match", initial.revision];
     assert.equal((await asEditor(...args, "--dry-run")).writeStatus, "not_attempted");
     assert.equal((await directObjects("get", id)).revision, initial.revision);
@@ -347,6 +362,8 @@ async function verifyObjectCommands(editor, editorId, control) {
     assert.deepEqual(await audit(id), [creatorId, username, editorId, editor.username]);
     const stale = JSON.parse(await mutate("objects/mutate", wire));
     assert.deepEqual([stale.error.code, stale.writeStatus], ["Conflict", "not_attempted"]);
+    const staleTrash = JSON.parse(await mutate("objects/mutate", { mode: "trash", byId: true, id, ifMatch: initial.revision }));
+    assert.deepEqual([staleTrash.id, staleTrash.error.code, staleTrash.deleteStatus], [id, "Conflict", "not_attempted"]);
     const patched = await directObjects("get", id, "--out", "snapshot.xml");
     const fullXml = await readFile(patched.path, "utf8");
     assert.ok(fullXml.includes(marker));

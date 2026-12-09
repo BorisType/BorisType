@@ -59,15 +59,15 @@ function patchDate(text: string): string {
   return clock;
 }
 
-type Identity = { formUrl: string; id?: string };
-type Inspection<T> = { root: string; id?: string; nodes: T[] };
+type Identity = { formUrl?: string; id?: string };
+type Inspection<T> = { root: string; id?: string; formUrl?: string; nodes: T[] };
 
 /** Validate strict XML 1.0 and identity; collect only bounded native validation metadata. */
 export function inspectObjectXml(xml: string, identity: Identity): Inspection<ObjectXmlNode> {
   return inspect(xml, identity, false);
 }
 
-export function inspectObjectPatchXml(xml: string, identity: { formUrl: string; id: string }): Inspection<ObjectPatchNode> {
+export function inspectObjectPatchXml(xml: string, identity: { formUrl?: string; id: string }): Inspection<ObjectPatchNode> {
   return inspect(xml, identity, true);
 }
 function inspect(xml: string, identity: Identity, patch: true): Inspection<ObjectPatchNode>;
@@ -79,6 +79,7 @@ function inspect(xml: string, identity: Identity, patch: boolean): Inspection<Ob
   let repeatedPathBytes = 0;
   const stack: { index: number; pathBytes: number; node: ObjectXmlNode; children: Map<string, ObjectXmlNode[]> }[] = [];
   let root = "";
+  let formUrl: string | undefined;
   let id: string | undefined;
   const parser = new SaxesParser({ xmlns: false, defaultXMLVersion: "1.0" });
   parser.on("error", (error) => {
@@ -114,7 +115,8 @@ function inspect(xml: string, identity: Identity, patch: boolean): Inspection<Ob
         continue;
       }
       if (parent || name !== "SPXML-FORM") throw new Error(`Unsupported XML attribute ${name}`);
-      if (value !== identity.formUrl) throw new Error("XML form attribute does not match selected form");
+      formUrl = value;
+      if (identity.formUrl !== undefined && value !== identity.formUrl) throw new Error("XML form attribute does not match selected form");
     }
     const node: ObjectXmlNode = { path, count: 1, hasElements: false, hasText: false, text: "", integerValid: true };
     if (patch)
@@ -161,5 +163,5 @@ function inspect(xml: string, identity: Identity, patch: boolean): Inspection<Ob
   });
   parser.write(xml).close();
   if (!root || stack.length) throw new Error("XML must contain exactly one complete root");
-  return { root, ...(id === undefined ? {} : { id }), nodes };
+  return { root, ...(formUrl === undefined ? {} : { formUrl }), ...(id === undefined ? {} : { id }), nodes };
 }

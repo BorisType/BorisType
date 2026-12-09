@@ -1,4 +1,4 @@
-// XML stays data. Node supplies only bounded validation paths and a full-read snapshot.
+// XML stays data. A by-ID mutation captures its baseline on this node.
 function BtObjectOperation(_obReq) {
     return BtPrepareOrSaveObject(_obReq, false);
 }
@@ -23,6 +23,8 @@ function BtPrepareOrSaveObject(_obReq, prepareOnly) {
     var _obMessage;
     var _obPatch = _obReq.operation == 'patch_object';
     var _obSource; var _obChanged;
+    var byId = BtObjectOption(_obReq, 'byId') == true;
+    var expected;
     try {
         if (_obReq.operation == 'get_form') {
             _obForm = FetchForm(_obReq.formUrl);
@@ -37,11 +39,12 @@ function BtPrepareOrSaveObject(_obReq, prepareOnly) {
             _obFormUrl = _obDoc.FormUrl;
         }
         else _obFormUrl = _obReq.formUrl;
+        if (byId && !BtObjectFormUrlAllowed(_obFormUrl)) throw 'Expected a local document form';
         if (prepareOnly && _obFormUrl != _obReq.formUrl) throw 'Object form differs from the admitted form';
         _obForm = FetchForm(_obFormUrl);
         _obSchema = _obForm.TopElem.Xml;
         _obCode = 'OutputLimit';
-        if ((_obPatch ? StrLen(_obSchema) : StrCharCount(_obSchema)) > 262144) throw 'Form XML exceeds the output limit';
+        if ((_obPatch || byId ? StrLen(_obSchema) : StrCharCount(_obSchema)) > 262144) throw 'Form XML exceeds the output limit';
         if (_obReq.operation == 'get_object') {
             _obXml = _obDoc.TopElem.Xml;
             if (StrCharCount(_obXml) > 262144) throw 'Object XML exceeds the output limit';
@@ -50,8 +53,22 @@ function BtPrepareOrSaveObject(_obReq, prepareOnly) {
         _obPhase = 'validate';
         if (_obReq.mode == 'replace' || _obPatch) {
             _obCode = 'Conflict';
-            if (_obDoc.TopElem.Xml != _obReq.expected.xml || _obFormUrl != _obReq.expected.formUrl || _obSchema != _obReq.expected.schemaXml)
-                throw 'Object or form changed since the full read';
+            if (byId) {
+                var declaredForm = BtObjectOption(_obReq, 'formUrl');
+                if (StrInt(_obDoc.DocID) != _obId || _obDoc.TopElem.Name != _obForm.TopElem.Name ||
+                    (declaredForm != undefined && declaredForm != _obFormUrl))
+                    throw 'Document identity or form mismatch';
+                expected = {xml:_obDoc.TopElem.Xml, formUrl:_obFormUrl, schemaXml:_obSchema};
+                _obCode = 'OutputLimit';
+                if (StrLen(expected.xml) > 262144) throw 'Object XML exceeds the output limit';
+                _obCode = 'Conflict';
+                BtCheckObjectRevision(_obReq, _obFormUrl, _obSchema, expected.xml);
+            }
+            else {
+                expected = _obReq.expected;
+                if (_obDoc.TopElem.Xml != expected.xml || _obFormUrl != expected.formUrl || _obSchema != expected.schemaXml)
+                    throw 'Object or form changed since the full read';
+            }
         }
         _obCode = 'InvalidXml';
         if (_obReq.root != _obForm.TopElem.Name) throw 'Input XML root does not match the selected form';
@@ -89,7 +106,7 @@ function BtPrepareOrSaveObject(_obReq, prepareOnly) {
             _obXml = _obCandidate.TopElem.Xml;
             _obCode = 'OutputLimit';
             if (StrLen(_obXml) > 262144) throw 'Candidate XML exceeds the output limit';
-            _obChanged = _obXml != _obReq.expected.xml;
+            _obChanged = _obXml != expected.xml;
         }
         else if (_obReq.mode == 'create') {
             _obCandidate = OpenNewDoc(_obFormUrl);
@@ -107,21 +124,18 @@ function BtPrepareOrSaveObject(_obReq, prepareOnly) {
             _obPhase = 'validate';
             _obCode = 'Conflict';
             _obDoc = OpenDoc(UrlFromDocID(Int(_obId)));
-            if (_obDoc.TopElem.Xml != _obReq.expected.xml || _obDoc.FormUrl != _obReq.expected.formUrl || FetchForm(_obDoc.FormUrl).TopElem.Xml != _obReq.expected.schemaXml)
+            if (_obDoc.TopElem.Xml != expected.xml || _obDoc.FormUrl != expected.formUrl || FetchForm(_obDoc.FormUrl).TopElem.Xml != expected.schemaXml)
                 throw 'Object or form changed before Save';
         }
         if (_obPatch && (_obReq.dryRun || !_obChanged))
             return {ok:true,id:_obId,formUrl:_obFormUrl,root:_obReq.root,xml:_obXml,changed:_obChanged,dryRun:_obReq.dryRun,writeStatus:'not_attempted'};
-        if (prepareOnly) {
-            // Native audit data is never supplied by a direct writer. A returned
-            // document may include the original doc_info on full replacement.
-            if (_obReq.mode == 'replace' && _obForm.TopElem.OptChild('doc_info') != undefined) {
-                if (_obReq.hasAudit && _obCandidate.TopElem.doc_info.Xml != _obDoc.TopElem.doc_info.Xml)
-                    throw 'doc_info is maintained by WebSoft';
-                _obCandidate.TopElem.doc_info.AssignElem(_obDoc.TopElem.doc_info);
-            }
-            return {candidate:_obCandidate, id:_obId};
+        // Full replacement may round-trip the original platform audit data.
+        if ((prepareOnly || byId) && _obReq.mode == 'replace' && _obForm.TopElem.OptChild('doc_info') != undefined) {
+            if (BtObjectOption(_obReq, 'hasAudit') && _obCandidate.TopElem.doc_info.Xml != _obDoc.TopElem.doc_info.Xml)
+                throw 'doc_info is maintained by WebSoft';
+            _obCandidate.TopElem.doc_info.AssignElem(_obDoc.TopElem.doc_info);
         }
+        if (prepareOnly) return {candidate:_obCandidate, id:_obId};
         _obPhase = 'save';
         _obCode = 'PlatformError';
         _obWriteStatus = 'unknown';
@@ -131,7 +145,7 @@ function BtPrepareOrSaveObject(_obReq, prepareOnly) {
         _obDoc = OpenDoc(UrlFromDocID(Int(_obId)));
         _obXml = _obDoc.TopElem.Xml;
         _obCode = 'OutputLimit';
-        if ((_obPatch ? StrLen(_obXml) : StrCharCount(_obXml)) > 262144) throw 'Saved object XML exceeds the output limit; reread independently';
+        if ((_obPatch || byId ? StrLen(_obXml) : StrCharCount(_obXml)) > 262144) throw 'Saved object XML exceeds the output limit; reread independently';
         if (_obPatch) return {ok:true,id:_obId,formUrl:_obDoc.FormUrl,root:_obDoc.TopElem.Name,xml:_obXml,changed:_obChanged,dryRun:false,writeStatus:'saved'};
         return {ok:true,id:_obId,formUrl:_obDoc.FormUrl,root:_obDoc.TopElem.Name,xml:_obXml,writeStatus:'saved'};
     }

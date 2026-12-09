@@ -63,6 +63,23 @@ const boundedXml = z
   .string()
   .max(objectXmlBytes)
   .refine((xml) => xml.isWellFormed() && Buffer.byteLength(xml, "utf8") <= objectXmlBytes);
+const byId = {
+  id: objectId,
+  ifMatch: z
+    .string()
+    .regex(/^[0-9a-fA-F]{64}$/)
+    .toLowerCase()
+    .optional(),
+};
+
+/** Stateless object operations for direct SDK and CLI callers. */
+export const objectByIdSchemas = {
+  get: z.strictObject({ id: objectId }),
+  patch: z.strictObject({ ...byId, xml: boundedXml, dryRun: z.boolean().default(false) }),
+  replace: z.strictObject({ ...byId, xml: boundedXml }),
+  trash: z.strictObject(byId),
+} as const;
+
 const filePath = z.string().min(1).max(4096);
 const outputFields = {
   outputMode: z.enum(["inline", "file"]).optional().describe("Return XML text or a new .xml file. File input defaults to file output."),

@@ -66,12 +66,20 @@ test("objects get and form preserve exact UTF-8 XML and never overwrite the sele
   assert.equal(await readFile(exported.path, "utf8"), schemaXml);
 });
 
-test("mutations acquire their own snapshot, honor its full revision, and return the server readback", async (t) => {
+test("object mutations send one operation by ID and let the node enforce the optional revision", async (t) => {
   const savedXml = "<cost_center><name>Юг</name></cost_center>";
-  let currentSchema = schemaXml;
   const { run, requests, dir } = await fixture(t, (input) => {
-    if (input.operation === "get_object") return { ...snapshot, schemaXml: currentSchema };
-    if (!input.operation) return { ok: true, id, mode: "trash", deleteStatus: "deleted" };
+    if (input.operation === "get_object") return snapshot;
+    const trash = !input.operation;
+    if (input.ifMatch && input.ifMatch !== revision)
+      return {
+        ok: false,
+        id,
+        phase: "validate",
+        [trash ? "deleteStatus" : "writeStatus"]: "not_attempted",
+        error: { code: "Conflict", message: "Object revision mismatch" },
+      };
+    if (trash) return { ok: true, id, mode: "trash", deleteStatus: "deleted" };
     const saved = { ok: true, id, formUrl, root: "cost_center", xml: savedXml, writeStatus: "saved" };
     return input.operation === "patch_object"
       ? { ...saved, dryRun: input.dryRun, changed: true, writeStatus: input.dryRun ? "not_attempted" : "saved" }
@@ -79,37 +87,43 @@ test("mutations acquire their own snapshot, honor its full revision, and return 
   });
   const inputXml = "<cost_center><name>Юг</name></cost_center>\n";
   await writeFile(join(dir, "input.xml"), inputXml);
-  const preview = JSON.parse((await run("patch", id, "--from", "input.xml", "--dry-run", "--if-match", revision, "--json")).stdout);
+  const preview = JSON.parse(
+    (await run("patch", id, "--from", "input.xml", "--dry-run", "--if-match", revision.toUpperCase(), "--json")).stdout,
+  );
   assert.deepEqual(
     [preview.id, preview.changed, preview.dryRun, preview.writeStatus, preview.xml],
     [id, true, true, "not_attempted", savedXml],
   );
-  assert.deepEqual(
-    requests.map((r) => r.operation),
-    ["get_object", "patch_object"],
-  );
-  assert.deepEqual(requests[1].expected, { xml, formUrl, schemaXml });
-  assert.equal(requests[1].xml, inputXml);
-  currentSchema = "<form/>";
-  const count = requests.length;
-  await assert.rejects(
-    run("replace", id, "--from", "input.xml", "--if-match", revision),
-    (e) => e.code === 1 && /revision/i.test(e.stderr),
-  );
-  assert.deepEqual(
-    requests.slice(count).map((r) => r.operation),
-    ["get_object"],
-  );
   const replaced = JSON.parse((await run("replace", id, "--from", "input.xml", "--json")).stdout);
   assert.deepEqual([replaced.id, replaced.writeStatus, replaced.xml], [id, "saved", savedXml]);
+  const stale = "0".repeat(64);
+  for (const command of ["patch", "replace", "trash"]) {
+    await assert.rejects(
+      run(command, id, ...(command === "trash" ? [] : ["--from", "input.xml"]), "--if-match", stale),
+      (error) => error.code === 1 && /revision/i.test(error.stderr),
+    );
+  }
+  assert.deepEqual(JSON.parse((await run("trash", id, "--json")).stdout), { id, mode: "trash", deleteStatus: "deleted" });
+  assert.deepEqual(
+    requests.map((r) => [r.operation ?? "trash", r.id, r.byId, r.ifMatch]),
+    [
+      ["patch_object", id, true, revision],
+      ["save_object", id, true, undefined],
+      ["patch_object", id, true, stale],
+      ["save_object", id, true, stale],
+      ["trash", id, true, stale],
+      ["trash", id, true, undefined],
+    ],
+  );
+  for (const req of requests) {
+    assert.ok(!("expected" in req || "readToken" in req || "schemaXml" in req));
+    if (req.operation) assert.equal(req.xml, inputXml);
+  }
   const created = await run("create", "--from", "input.xml", "--form", formUrl);
   assert.match(created.stdout, new RegExp(id));
   assert.ok(created.stdout.includes(savedXml));
   assert.equal(requests.at(-1).mode, "create");
   assert.equal(requests.at(-1).formUrl, formUrl);
-  assert.deepEqual(JSON.parse((await run("trash", id, "--json")).stdout), { id, mode: "trash", deleteStatus: "deleted" });
-  assert.equal(requests.at(-2).operation, "get_object");
-  assert.deepEqual(requests.at(-1), { id, formUrl, xml, schemaXml: currentSchema });
 });
 
 test("types and data-types preserve paging, catalog forms, and both sides of a relation", async (t) => {

@@ -14,8 +14,22 @@ function BtDeleteObjectOfType(req, root) {
         doc = OpenDoc(url);
         phase = 'validate';
         code = 'Conflict';
-        if (StrInt(doc.DocID) != req.id || doc.FormUrl != req.formUrl || (root != null && doc.TopElem.Name != root) ||
-            doc.TopElem.Xml != req.xml || FetchForm(doc.FormUrl).TopElem.Xml != req.schemaXml)
+        if (StrInt(doc.DocID) != req.id || (root != null && doc.TopElem.Name != root))
+            throw 'Document identity or form mismatch';
+        if (BtObjectOption(req, 'byId') == true) {
+            var admittedForm = BtObjectOption(req, 'formUrl');
+            if (!BtObjectFormUrlAllowed(doc.FormUrl) || (admittedForm != undefined && doc.FormUrl != admittedForm))
+                throw 'Expected a local document form';
+            var form = FetchForm(doc.FormUrl);
+            if (form.TopElem.Name != doc.TopElem.Name) throw 'Document form mismatch';
+            var schema = form.TopElem.Xml;
+            var xml = doc.TopElem.Xml;
+            code = 'OutputLimit';
+            if (StrLen(xml) > 262144 || StrLen(schema) > 262144) throw 'Object or form XML exceeds the output limit';
+            code = 'Conflict';
+            BtCheckObjectRevision(req, doc.FormUrl, schema, xml);
+        }
+        else if (doc.FormUrl != req.formUrl || doc.TopElem.Xml != req.xml || FetchForm(doc.FormUrl).TopElem.Xml != req.schemaXml)
             throw 'Object or form changed since the full read';
 
         phase = 'delete';

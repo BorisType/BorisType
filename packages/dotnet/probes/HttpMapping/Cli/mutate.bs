@@ -1,7 +1,10 @@
-// The component admits the form and supplies its native root. The request has
-// only XML, an operation and the snapshot. Rebuild all node metadata here.
-function BtPrepareHttpMutation(json, root) {
-    var req = ParseJson(json);
+// The component admits the form and supplies its native root. Rebuild the XML
+// plan here for both snapshot and by-ID requests.
+function BtPrepareHttpMutation(metadata, root, xml, expectedXml, expectedSchema) {
+    var req = ParseJson(metadata);
+    req.xml = xml;
+    if (!req.HasProperty('byId') && req.mode != 'create')
+        req.expected = {formUrl:req.formUrl, xml:expectedXml, schemaXml:expectedSchema};
     try {
         var plan = BtReadDocumentXml(req.xml, root, req.id, req.mode);
         if (plan.formUrl != '' && plan.formUrl != req.formUrl) throw 'XML form does not match admitted form';
@@ -25,7 +28,9 @@ function BtPrepareHttpMutation(json, root) {
     }
 }
 
-function BtTrashHttpObject(json, root) {
-    var req = ParseJson(json);
-    return EncodeJson(BtDeleteObjectOfType({id:req.id, formUrl:req.formUrl, xml:req.expected.xml, schemaXml:req.expected.schemaXml}, root));
+function BtTrashHttpObject(metadata, root, expectedXml, expectedSchema) {
+    var req = ParseJson(metadata);
+    req.xml = expectedXml;
+    req.schemaXml = expectedSchema;
+    return EncodeJson(BtDeleteObjectOfType(req, root));
 }

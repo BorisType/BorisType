@@ -26,6 +26,7 @@ async function fileHashes(files) {
 test("partial XML patch through built CLI, stdio and native SOAP", { timeout: 180_000 }, async (t) => {
   const sourcePaths = [
     "packages/ws-client/package.json",
+    "packages/ws-client/resources/object-revision.bs",
     "packages/ws-client/resources/object-operation.bs",
     "packages/ws-client/resources/object-patch.bs",
     "packages/ws-client/src/hcm/api.ts",

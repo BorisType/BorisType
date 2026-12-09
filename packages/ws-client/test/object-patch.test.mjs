@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
@@ -172,6 +173,13 @@ function platformFixture(extra = {}) {
         OptReal: (x) => Number(x),
         OptDate: (x) => new Date(x + "Z"),
         StrXmlDate: (x) => x.toISOString().replace(".000Z", "+00:00"),
+        StrBegins: (s, prefix) => s.startsWith(prefix),
+        StrEnds: (s, suffix) => s.endsWith(suffix),
+        StrContains: (s, part) => s.includes(part),
+        StrRangePos: (s, from, to) => s.slice(from, to),
+        SHA256: (s) => createHash("sha256").update(s).digest(),
+        HexData: (data) => data.toString("hex"),
+        StrLowerCase: (s) => s.toLowerCase(),
         StrCharCount: (s) => s.length,
         StrLen: (s) => Buffer.byteLength(s),
         StrOptSubStrPos: (s, sub) => s.indexOf(sub),
@@ -399,6 +407,26 @@ test("schema changes on independent recheck invalidate a candidate", async () =>
   };
   await assert.rejects(patch("<name>x</name>"), (e) => e.details.error.code === "Conflict");
   assert.equal(platform.saveCount, 0);
+});
+test("by-ID patch detects both a stale form revision and a form change during preparation", async () => {
+  const { api, platform } = platformFixture();
+  const xml = "<probe><name>updated</name></probe>";
+  const { revision } = await api.objects.getById({ id });
+  platform.schemaXml = "<form-changed/>";
+  await assert.rejects(
+    api.objects.patchById({ id, xml, ifMatch: revision }),
+    (e) => e.details.error.code === "Conflict" && e.details.writeStatus === "not_attempted",
+  );
+  const duringPreparation = platform.opens + 2;
+  platform.beforeOpen = (n) => {
+    if (n === duringPreparation) platform.schemaXml = "<form-changed-again/>";
+  };
+  await assert.rejects(
+    api.objects.patchById({ id, xml }),
+    (e) => e.details.error.code === "Conflict" && e.details.writeStatus === "not_attempted",
+  );
+  assert.equal(platform.saveCount, 0);
+  assert.equal(platform.dispatches, 3);
 });
 test("patch inspection bounds repeated ancestor names before serializing the plan", () => {
   const ancestor = "n".repeat(5000);

@@ -118,6 +118,10 @@ SDK сохраняет бинарные данные и пустые катал�
 - `objects.getForm/get/save/patch(input)` — раскрытая XMD и XML объектов. ID
   передаётся строкой, replace и patch требуют token полного чтения. `.details` у `WshcmObjectError`
   сохраняет phase/writeStatus/id, включая неизвестный исход Save.
+- Для разовых команд `objects.getById({id})` возвращает XML и `revision`.
+  `patchById({id,xml,dryRun?,ifMatch?})`, `replaceById({id,xml,ifMatch?})` и
+  `trashById({id,ifMatch?})` обращаются к ноде по ID за один вызов. При переданном
+  `ifMatch` нода сверяет ревизию документа и его формы до изменения.
 - `objects.listTypes({kind?,objectType?,offset?,limit?})` — реестр типов
   и каталогов с нативной связью между ними. Для поиска настраиваемых полей
   и шаблонов используйте `customFields.list`.

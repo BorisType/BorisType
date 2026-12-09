@@ -22,7 +22,7 @@
     <Content Include="package/**/*" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../../../ws-client/resources/object-types.bs;../../../../ws-client/resources/object-data-types.bs;../../../../ws-client/resources/custom-field-definitions.bs;../../../../ws-client/resources/run-agent.bs;../../../../ws-client/resources/package-operation.bs"
              Link="package/spxml/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <PatchSource Include="../../../../ws-client/resources/object-patch.bs;../../../../bt-cli/resources/startup-xml.bs;../../../../bt-cli/resources/startup-objects.bs;apply.bs;../../../../ws-client/resources/object-operation.bs;../../../../ws-client/resources/object-delete.bs;mutate.bs" />
+    <PatchSource Include="../../../../ws-client/resources/object-patch.bs;../../../../bt-cli/resources/startup-xml.bs;../../../../bt-cli/resources/startup-objects.bs;apply.bs;../../../../ws-client/resources/object-revision.bs;../../../../ws-client/resources/object-operation.bs;../../../../ws-client/resources/object-delete.bs;mutate.bs" />
   </ItemGroup>
   <Target Name="AssembleObjectLibrary" AfterTargets="Build" Inputs="@(PatchSource);assemble-library.mjs;$(MSBuildProjectFullPath)" Outputs="$(TargetDir)package/spxml/objects.bs">
     <Exec Command="node &quot;$(MSBuildProjectDirectory)/assemble-library.mjs&quot; &quot;$(TargetDir)package/spxml/objects.bs&quot; @(PatchSource->'&quot;%(FullPath)&quot;', ' ')" />

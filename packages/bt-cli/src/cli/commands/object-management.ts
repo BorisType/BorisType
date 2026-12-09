@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { link, open, unlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { Option, type Command } from "commander";
-import { wshcmSchemas, type ObjectDataTypesInput, type ObjectTypesInput, type WshcmApi } from "@boristype/ws-client";
+import { wshcmSchemas, type ObjectDataTypesInput, type ObjectTypesInput } from "@boristype/ws-client";
 import type { PushCommandOptions } from "../../core/pushing/types";
 import { jsonOutput, readUtf8, withPlatformApi } from "./platform";
 
@@ -50,13 +50,6 @@ function printMutation(result: XmlResult & { id: string; writeStatus: string; ch
   console.log(`${result.root} ${result.id} — ${status}`);
   process.stdout.write(result.xml);
   if (!result.xml.endsWith("\n")) process.stdout.write("\n");
-}
-
-async function readForMutation(api: WshcmApi, id: string, options: MutationOptions) {
-  const { readToken, revision } = await api.objects.get({ id });
-  if (options.ifMatch !== undefined && revision !== options.ifMatch.toLowerCase())
-    throw new Error(`Revision mismatch for object ${id}. Current revision is ${revision}`);
-  return readToken;
 }
 
 export function registerObjectManagement(objects: Command, remoteOptions: (command: Command) => Command) {
@@ -110,7 +103,7 @@ export function registerObjectManagement(objects: Command, remoteOptions: (comma
 
   xmlOutput(command("get <id>", "Read the full XML of a document by decimal ID")).action(async (id: string, options: XmlOptions) => {
     wshcmSchemas.objects.get.parse({ id });
-    const { readToken: _, ...result } = await withPlatformApi(options, (api) => api.objects.get({ id }), "direct");
+    const result = await withPlatformApi(options, (api) => api.objects.getById({ id }), "direct");
     await printXml(result, options);
   });
 
@@ -121,10 +114,7 @@ export function registerObjectManagement(objects: Command, remoteOptions: (comma
       const xml = await readUtf8(options.from);
       const result = await withPlatformApi(
         options,
-        async (api) => {
-          const readToken = await readForMutation(api, id, options);
-          return api.objects.patch({ id, readToken, xml, dryRun: options.dryRun });
-        },
+        (api) => api.objects.patchById({ id, xml, dryRun: options.dryRun, ifMatch: options.ifMatch }),
         "platform",
       );
       printMutation(result, options);
@@ -142,28 +132,14 @@ export function registerObjectManagement(objects: Command, remoteOptions: (comma
     async (id: string, options: MutationOptions & { from: string }) => {
       wshcmSchemas.objects.get.parse({ id });
       const xml = await readUtf8(options.from);
-      const result = await withPlatformApi(
-        options,
-        async (api) => {
-          const readToken = await readForMutation(api, id, options);
-          return api.objects.save({ mode: "replace", id, readToken, xml });
-        },
-        "platform",
-      );
+      const result = await withPlatformApi(options, (api) => api.objects.replaceById({ id, xml, ifMatch: options.ifMatch }), "platform");
       printMutation(result, options);
     },
   );
 
   ifMatch(command("trash <id>", "Move a document to the WebSoft trash")).action(async (id: string, options: MutationOptions) => {
     wshcmSchemas.objects.get.parse({ id });
-    const result = await withPlatformApi(
-      options,
-      async (api) => {
-        const readToken = await readForMutation(api, id, options);
-        return api.objects.delete({ id, readToken });
-      },
-      "platform",
-    );
+    const result = await withPlatformApi(options, (api) => api.objects.trashById({ id, ifMatch: options.ifMatch }), "platform");
     console.log(options.json ? jsonOutput(result) : `Moved object ${result.id} to trash`);
   });
 }

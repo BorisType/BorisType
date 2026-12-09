@@ -42,6 +42,10 @@ export class ObjectReadState {
     return snapshot;
   }
 
+  invalidate(id: string): void {
+    this.snapshots.delete(id);
+  }
+
   private prune(): void {
     for (const [id, snapshot] of this.snapshots) if (this.now() - snapshot.readAt >= 30 * 60 * 1000) this.snapshots.delete(id);
   }

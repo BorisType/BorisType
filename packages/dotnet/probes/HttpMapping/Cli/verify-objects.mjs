@@ -1,7 +1,7 @@
 // Run on a disposable HCM node. All project XML stays in the local temporary directory.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { createServer, request as httpRequest } from "node:http";
@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { WshcmClient } from "../../../../ws-client/build/index.js";
+import { WshcmApi, WshcmClient } from "../../../../ws-client/build/index.js";
 
 const { WSHCM_HOST: host, WSHCM_USERNAME: username, WSHCM_PASSWORD: password } = process.env;
 assert.ok(host && username && password, "Provide the disposable node and its full administrator");
@@ -32,10 +32,24 @@ const nameXml = (name) => "<cost_center><name>" + name + "</name></cost_center>"
 let accountId,
   created = false;
 const paths = [];
+const soapMethods = [];
+let observeSoap = false;
 const proxy = createServer((req, res) => {
   const status = req.method === "GET" && req.url === "/api/boristype/v1/status";
-  if (!status) paths.push([req.method, req.url]);
-  if (!status && (req.method !== "POST" || !["apply", "mutate", "read"].some((op) => req.url === "/api/boristype/v1/objects/" + op))) {
+  const soap = observeSoap && req.method === "POST" && req.url === "/api/spxml/CallMethod";
+  const soapLogin = observeSoap && req.method === "GET" && req.url === "/spxml_web/main.htm";
+  if (soap) {
+    const chunks = [];
+    req.on("data", (chunk) => chunks.push(chunk));
+    req.once("end", () => soapMethods.push(/<MethodName>([^<]+)<\/MethodName>/.exec(Buffer.concat(chunks).toString())?.[1]));
+  }
+  if (!status && !soap && !soapLogin) paths.push([req.method, req.url]);
+  if (
+    !status &&
+    !soap &&
+    !soapLogin &&
+    (req.method !== "POST" || !["apply", "mutate", "read"].some((op) => req.url === "/api/boristype/v1/objects/" + op))
+  ) {
     res.writeHead(404).end();
     return;
   }
@@ -74,15 +88,117 @@ async function postObject(operation, body) {
     body: JSON.stringify(body),
   });
 }
-async function audit() {
+async function audit(objectId = id) {
   return JSON.parse(
-    await ev.eval(`var t=OpenDoc(UrlFromDocID(Int("${id}"))).TopElem;var c=t.doc_info.creation;var m=t.doc_info.modification;
+    await ev.eval(`var t=OpenDoc(UrlFromDocID(Int("${objectId}"))).TopElem;var c=t.doc_info.creation;var m=t.doc_info.modification;
     return EncodeJson({name:t.name.Value,code:String(t.code.Value),createdBy:StrInt(c.user_id.Value),createdLogin:c.user_login.Value,
       editedBy:StrInt(m.user_id.Value),editedLogin:m.user_login.Value,xml:t.doc_info.Xml});`),
   );
 }
 function editRole(role) {
   return ev.eval(`var d=OpenDoc(UrlFromDocID(Int("${accountId}")));d.TopElem.access.access_role="${role}";d.Save();return true;`);
+}
+
+async function cliObject(transport, verb, ...args) {
+  const calls = paths.length;
+  const methods = soapMethods.length;
+  try {
+    return JSON.parse((await run("objects", verb, ...args, "--transport", transport, "--json")).stdout);
+  } finally {
+    const expectedRoute = "/api/boristype/v1/objects/" + (verb === "get" ? "read" : "mutate");
+    assert.deepEqual(paths.slice(calls), transport === "soap" ? [] : [["POST", expectedRoute]], transport + " " + verb);
+    assert.deepEqual(
+      soapMethods.slice(methods),
+      transport === "soap" ? ["put_url_text_server", "execute", "drop_self"] : [],
+      transport + " " + verb,
+    );
+  }
+}
+
+async function verifyReadGrant(transport, id) {
+  const client = new WshcmClient({ ...base, transport });
+  await client.initialize();
+  const evaluator = client.createEvaluator();
+  try {
+    const objects = new WshcmApi(evaluator).objects;
+    const snapshot = await objects.get({ id });
+    assert.ok(snapshot.xml.includes("🧪"));
+    assert.ok(snapshot.readToken);
+    const patch = { id, readToken: snapshot.readToken, xml: nameXml("SDK preview 🧪"), dryRun: true };
+    assert.equal((await objects.patch(patch)).writeStatus, "not_attempted");
+    await assert.rejects(objects.patch(patch), /ReadRequired/);
+  } finally {
+    await evaluator.close();
+  }
+}
+
+async function verifyMutations(transport) {
+  const peer = transport === "soap" ? "kestrel" : "soap";
+  const xml = join(local, transport + "-update.xml");
+  const objectId = await ev.eval(`var d=OpenNewDoc("x-local://wtv/wtv_cost_center.xmd");d.BindToDb(DefaultDb);
+    d.TopElem.name="before";d.TopElem.code="${tag}";d.Save();return StrInt(d.DocID);`);
+  let deleted = false;
+  try {
+    const get = (via) => cliObject(via, "get", objectId);
+    const mutate = (verb, ...flags) => cliObject(transport, verb, objectId, ...(verb === "trash" ? [] : ["--from", xml]), ...flags);
+    const initial = await get(peer);
+    assert.deepEqual(await get(transport), initial);
+    assert.equal(Object.hasOwn(initial, "readToken"), false);
+    assert.match(initial.revision, /^[0-9a-f]{64}$/);
+    const raw = await (await postObject("read", { operation: "get_object", id: objectId })).json();
+    assert.equal(
+      initial.revision,
+      createHash("sha256")
+        .update(JSON.stringify([raw.formUrl, raw.schemaXml, raw.xml]))
+        .digest("hex"),
+    );
+    const before = await audit(objectId);
+    const name = 'Ёж 🧪 / "Линия" \\ строка';
+    await writeFile(xml, nameXml(name));
+    const preview = await mutate("patch", "--dry-run", "--if-match", initial.revision);
+    assert.deepEqual([preview.changed, preview.dryRun, preview.writeStatus], [true, true, "not_attempted"]);
+    assert.deepEqual(await audit(objectId), before);
+    const patched = await mutate("patch", "--if-match", initial.revision);
+    assert.deepEqual([patched.changed, patched.dryRun, patched.writeStatus], [true, false, "saved"]);
+    const saved = await audit(objectId);
+    assert.deepEqual(
+      [saved.name, saved.code, saved.createdBy, saved.createdLogin, saved.editedBy, saved.editedLogin],
+      [name, tag, before.createdBy, before.createdLogin, accountId, other.username],
+    );
+    await verifyReadGrant(transport, objectId);
+    if (transport === "kestrel") {
+      const nul = await postObject("mutate", { byId: true, mode: "patch", id: objectId, xml: nameXml("bad\0value") });
+      assert.equal(nul.status, 400);
+      assert.deepEqual(await audit(objectId), saved);
+    }
+    const unchanged = await mutate("patch");
+    assert.deepEqual([unchanged.changed, unchanged.writeStatus], [false, "not_attempted"]);
+    const fresh = await get(peer);
+    assert.notEqual(fresh.revision, initial.revision);
+    assert.equal((await get(transport)).revision, fresh.revision);
+    const conflict = (e) => e.code === 1 && /Conflict/.test(e.stderr);
+    for (const verb of ["patch", "replace", "trash"]) {
+      await assert.rejects(mutate(verb, "--if-match", initial.revision), conflict);
+      assert.deepEqual(await audit(objectId), saved);
+    }
+    await writeFile(xml, nameXml("replacement"));
+    assert.equal((await mutate("replace", "--if-match", fresh.revision)).writeStatus, "saved");
+    const replaced = await audit(objectId);
+    assert.deepEqual(
+      [replaced.name, replaced.code, replaced.createdBy, replaced.editedBy],
+      ["replacement", "", before.createdBy, accountId],
+    );
+    const after = await get(peer);
+    assert.equal((await mutate("trash", "--if-match", after.revision)).deleteStatus, "deleted");
+    deleted = true;
+    assert.equal(
+      await ev.eval(`return ArrayCount(XQuery("for $c in cost_centers where $c/id = ${objectId} return $c/Fields('id')"));`),
+      0n,
+    );
+    console.log(transport + " object commands verified. Every read and mutation reached HCM once, including conditional conflicts.");
+  } finally {
+    if (!deleted) await ev.eval(`DeleteDoc(UrlFromDocID(Int("${objectId}")));return true;`);
+  }
 }
 
 try {
@@ -110,7 +226,7 @@ try {
     d.TopElem.access.is_arm_admin=true;d.TopElem.access.access_role='read_only';d.Save();return StrInt(d.DocID);`);
   assert.match(accountId, /^[0-9]+$/);
   await config(other);
-  const localName = "Локальная правка";
+  const localName = "Локальная правка 🧪";
   await writeFile(file, nameXml(localName));
   await assert.rejects(() => apply(), /403/);
   assert.deepEqual(await audit(), a);
@@ -186,6 +302,10 @@ try {
   assert.equal(JSON.parse(controlApply.stdout).status, "updated");
   const stock = await audit();
   assert.deepEqual([stock.name, stock.createdBy, stock.editedBy, stock.editedLogin], ["SOAP control", actor, actor, username]);
+  await editRole("admin");
+  await config(other);
+  observeSoap = true;
+  for (const transport of ["soap", "kestrel"]) await verifyMutations(transport);
   console.log(
     paths.length +
       " direct object requests. Local XML created and updated a document. SOAP verified creator and editor, preview, unchanged, validation failures, role revocation and concurrent patch/apply.",

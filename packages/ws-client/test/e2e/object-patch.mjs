@@ -400,6 +400,7 @@ const receipt = await withStand(async (ev, r) => {
   r.files = {};
   for (const path of [
     "resources/object-patch.bs",
+    "resources/object-revision.bs",
     "resources/object-operation.bs",
     "src/hcm/object-xml.ts",
     "src/hcm/objects.ts",
