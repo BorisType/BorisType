@@ -161,6 +161,49 @@ test("fixed ID preview, create with form defaults, partial update, and a second 
   assert.deepEqual(p.saves, [id, id]);
 });
 
+function mssqlNotFound(objectId, operationId = objectId) {
+  return "unibridge error: spxml_err:#2 Object wt_data " + objectId + " not found...\r\noperation: `LoadObjectUrl: " + operationId + "`";
+}
+
+for (const eol of ["\r\n", "\n"]) {
+  test("MSSQL missing fixed ID previews, creates once, and remains unchanged on repeat (" + JSON.stringify(eol) + ")", () => {
+    const p = platform();
+    p.controls.beforeOpen = (url) => {
+      if (!p.records.has(url)) throw mssqlNotFound(url).replace("\r\n", eol);
+    };
+    const apply = (preview) => p.BtApplyStartupObject(xml, "cost_center", id, preview);
+    assert.equal(apply(true).status, "would_create");
+    assert.deepEqual(p.saves, []);
+    assert.equal(apply(false).status, "created");
+    assert.equal(apply(false).status, "unchanged");
+    assert.deepEqual([...p.records.keys()], [id]);
+    assert.deepEqual(p.saves, [id]);
+  });
+}
+
+test("MSSQL read errors require the missing wt_data ID, matching operation and absent URL", () => {
+  for (const [error, exists] of [
+    [mssqlNotFound(id + "0", id), false],
+    [mssqlNotFound(id, id + "0"), false],
+    [mssqlNotFound(id, "1") + "\r\noperation: `LoadObjectUrl: " + id + "`", false],
+    [mssqlNotFound(id).replace("wt_data", "trash"), false],
+    [mssqlNotFound(id).replace("not found...", "not found in form"), false],
+    [mssqlNotFound(id).replace("operation: `LoadObjectUrl", "detail: `LoadObjectUrl"), false],
+    [mssqlNotFound(id), true],
+  ]) {
+    const p = platform();
+    if (exists) p.records.set(id, { id, values: { id, name: "original" } });
+    p.controls.beforeOpen = () => {
+      throw error;
+    };
+    const result = p.BtApplyStartupObject(xml, "cost_center", id, false);
+    assert.equal(result.error, error);
+    assert.equal(result.phase, "read");
+    assert.equal(result.writeStatus, "not_attempted");
+    assert.deepEqual(p.saves, []);
+  }
+});
+
 test("collision, unreadable existing object and optimistic conflict all prevent Save", () => {
   const p = platform();
   const record = { id, url: "x-local://wtv/other.xmd", values: { id, name: "first" } };

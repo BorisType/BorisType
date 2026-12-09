@@ -8,6 +8,8 @@ XML 1.0 читает стандартный `System.Xml.XmlReader` через ш
 
 Создание использует `BindToDb(DefaultDb, Int(id))`. Второй аргумент присутствует в pinned declarations и подтверждён созданием документов на стенде. До обращения к хранилищу загрузчик проверяет обратимость `DocIDFromUrl(UrlFromDocID(Int(id)))`. На этом C-runtime исходный ID `9223372036854775809` превратился в ID `1` уже при построении URL, хотя `StrInt(Int(id))` сохранял исходную строку. Различие формы или необратимое преобразование завершают операцию. Для отсутствующей записи SQL-адаптер этого стенда возвращал `spxml_err:#2 Object not found` с точным ID. Для других ошибок чтения создание не выполняется. [BindToDb в справке](https://wshcm-docs.boristype.dev/news/platform/7144882497600254291.html#bindtodb), [wshcmx/types, lib/xmldocument/index.d.ts](https://github.com/wshcmx/types/blob/1d76d40c87ad6a9c249bd16f1bfea035dd815940/lib/xmldocument/index.d.ts).
 
+При чтении нового ID на MSSQL 2022 Unibridge добавляет в первую строку исключения имя базы `wt_data` и ID. `BtStartupOpen` проверяет ID в сообщении и в следующей строке операции `LoadObjectUrl`. Только после совпадения загрузчик вызывает `UrlExists`. Значение `true` сохраняет исходную ошибку чтения, при `false` загрузчик готовит создание. Формат сообщения относится к наблюдениям провайдера. [Отчёт #103](https://github.com/BorisType/BorisType/issues/103), [UrlExists в справке](https://wshcm-docs.boristype.dev/datex/common/7172076235998782831.html#urlexists), [декларация wshcmx/types](https://github.com/wshcmx/types/blob/1d76d40c87ad6a9c249bd16f1bfea035dd815940/lib/core/index.d.ts#L2160).
+
 ## Приёмка 2026-11-24
 
 Linux C-runtime, образ `websoft/hcm:2025.2.1333`, PostgreSQL, один сервер. Для воспроизведения на изолированной установке выберите два свободных точных ID. Изначально на этом стенде отсутствовали `source/api_ext.xml` и `wt/bt-startup-objects/`. Независимые чтения ниже использовали `OpenDoc(UrlFromDocID(Int(id)))` по SOAP.
@@ -19,6 +21,15 @@ Linux C-runtime, образ `websoft/hcm:2025.2.1333`, PostgreSQL, один се
 5. Удаление всех определений с сохранением `objects/.gitkeep` снимает регистрацию при следующем полном деплое. Существующие записи сохранены. После проверки тестовые записи удалены по ID с проверкой уникального кода, файлы поставки убраны, стенд остановлен.
 
 Локальные CLI-тесты проверяют согласованность сообщений, коллизии, повторы и потерю ответа. Приёмка на одном Linux C/PG не проверяет Windows, MSSQL, файловую БД, иной формат ошибок провайдера и конкурентный запуск нескольких узлов. [Сценарии CLI](../../packages/bt-cli/test/).
+
+## Проверка MSSQL 2026-12-09
+
+На отдельном Linux C-runtime HCM 2025.2.1333 с Unibridge 2.25.10.8 и SQL Server 2022 Developer 16.0.4335.5 проверены две роли. Для пустого стенда использован [скрипт создания WTDB](https://github.com/BorisType/wshcm-docker/blob/2c65233cd4caa42e376e1952e4a7340fc46d0bd4/misc/mssql/create.sql). Для загрузки MSSQL-провайдера потребовалось скопировать поставляемую с образом Unix-версию `Microsoft.Data.SqlClient.dll` из `platform/storage/bin/runtimes/unix/lib/net9.0` в `platform/storage/bin` этого экземпляра HCM.
+
+1. Два свободных ID подтверждены через `UrlExists(UrlFromDocID(Int(id)))` и подсчёт строк каталога `roles` по ID. Для воспроизведения подойдёт XML роли из [#103](https://github.com/BorisType/BorisType/issues/103). Старый загрузчик из `eb9adaf` при `btc objects apply --dry-run` вернул `error/read/not_attempted` и обе строки исключения из отчёта.
+2. После исправления тот же предпросмотр через SOAP вернул `would_create/not_attempted`, в каталоге осталось ноль записей. Применение вернуло `created/saved`, повтор — `unchanged/not_attempted`. Оба раза запрос по ID нашёл ровно одну запись.
+3. Для смешанного выпуска в `objects/role` оставили XML созданной роли и добавили XML второй роли с новым ID. После `btc link --external-runtime` дерево `dist/wt/bt-startup-objects` перенесли в `wt` стенда и выполнили выражение из сгенерированного `OnInit` в серверном контексте. В логах первый вызов дал `unchanged` и `created`, второй — два `unchanged`. По каждому ID найдена одна роль, у первой сохранились код, имя и дата изменения.
+4. На том же стенде через CLI установили Kestrel 2.0.8 и перезапустили HCM. Для третьего свободного ID `btc objects apply --transport kestrel` дал тот же результат. После предпросмотра, записи и повтора таблица `(spxml_objects)` содержала соответственно ноль, одну и одну запись с этим ID.
 
 ## Начальные значения в определении
 
