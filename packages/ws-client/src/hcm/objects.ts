@@ -1,4 +1,5 @@
 import { WshcmDispatchError } from "../exceptions.js";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { TransferFiles, type TransferFile, type TransferLocation } from "./transfer-files.js";
 import { LocalFileError } from "./local-file-access.js";
@@ -6,13 +7,20 @@ import { z } from "zod";
 import type { WshcmEvaluator } from "./types.js";
 import { buildScript } from "./load.js";
 import { inspectObjectPatchXml, inspectObjectXml, objectRequestBytes, objectXmlBytes } from "./object-xml.js";
-import { ObjectReadState } from "./object-state.js";
-import { wshcmSchemas } from "./schemas.js";
+import { ObjectReadState, type ObjectSnapshot } from "./object-state.js";
+import { objectByIdSchemas, wshcmSchemas } from "./schemas.js";
 import { WshcmObjectDeleteError, WshcmObjectError } from "./object-error.js";
 import { listObjectDataTypes, listObjectTypes, type ObjectDataTypesResult, type ObjectTypesResult } from "./object-types.js";
-const template = readFileSync(new URL("../../resources/object-operation.bs", import.meta.url), "utf8");
+const revisionHelper = readFileSync(new URL("../../resources/object-revision.bs", import.meta.url), "utf8") + "\n";
+const template =
+  revisionHelper +
+  readFileSync(new URL("../../resources/object-operation.bs", import.meta.url), "utf8") +
+  "\nreturn EncodeJson(EncodeJson(BtObjectOperation(ParseJson('${request}'))));";
 const patchHelper = readFileSync(new URL("../../resources/object-patch.bs", import.meta.url), "utf8");
-const deleteTemplate = readFileSync(new URL("../../resources/object-delete.bs", import.meta.url), "utf8");
+const deleteTemplate =
+  revisionHelper +
+  readFileSync(new URL("../../resources/object-delete.bs", import.meta.url), "utf8") +
+  "\nreturn EncodeJson(EncodeJson(BtDeleteObject(ParseJson('${request}'))));";
 const { id: objectId } = wshcmSchemas.objects.get.shape;
 const { formUrl } = wshcmSchemas.objects.getForm.shape;
 const boundedXml = z
@@ -72,13 +80,47 @@ function decodeObjectResponse(wire: unknown): unknown {
   return JSON.parse(text) as unknown;
 }
 
+function decodeDirectObject(json: string): unknown {
+  if (Buffer.byteLength(json, "utf8") > 4 * 1048576) throw new Error("Invalid platform object response size");
+  return JSON.parse(json) as unknown;
+}
+
+function snapshotFields({ formUrl, xml, schemaXml }: ObjectSnapshot) {
+  return { formUrl, xml, schemaXml };
+}
+
+function byIdFields<T>(ifMatch: T) {
+  return { byId: true as const, ...(ifMatch === undefined ? {} : { ifMatch }) };
+}
+
+function byIdXmlFields(inspected: ReturnType<typeof inspectObjectXml>, mode: "patch" | "replace", ifMatch?: string) {
+  const hasAudit = inspected.nodes.some(({ path }) => path.length === 1 && path[0] === "doc_info");
+  if (hasAudit && mode === "patch") throw new Error("doc_info is maintained by WebSoft");
+  return {
+    ...byIdFields(ifMatch),
+    ...(inspected.formUrl === undefined ? {} : { formUrl: formUrl.parse(inspected.formUrl) }),
+    ...(hasAudit ? { hasAudit } : {}),
+  };
+}
+
 async function execute(evaluator: WshcmEvaluator, request: Record<string, unknown>): Promise<unknown> {
-  const operation = request.operation === "patch_object" ? patchHelper + "\n" + template : template;
-  const wire = await evaluator.eval(buildScript(operation, { request: encodeRequest(request) }));
-  const result = decodeObjectResponse(wire);
-  if (request.operation === "patch_object") {
+  let result: unknown;
+  if (evaluator.directObjectRead && (request.operation === "get_form" || request.operation === "get_object")) {
+    const json = await evaluator.directObjectRead(request.operation, request);
+    result = decodeDirectObject(json);
+  } else if (evaluator.directPlatformCall && (request.operation === "patch_object" || request.operation === "save_object")) {
+    const { mode, formUrl, id, xml, dryRun, expected } = request;
+    const payload = request.byId
+      ? { ...byIdFields(request.ifMatch), mode, id, xml, ...(mode === "patch" ? { dryRun } : {}) }
+      : { mode, formUrl, id, xml, dryRun, expected };
+    result = decodeDirectObject(await evaluator.directPlatformCall("objects/mutate", payload));
+  } else {
+    const operation = request.operation === "patch_object" ? patchHelper + "\n" + template : template;
+    result = decodeObjectResponse(await evaluator.eval(buildScript(operation, { request: encodeRequest(request) })));
+  }
+  if (request.operation === "patch_object" || request.byId) {
     if (typeof result !== "object" || result === null || !("id" in result) || result.id !== request.id)
-      throw new Error("Object patch response identity mismatch");
+      throw new Error("Object response identity mismatch");
     if (request.dryRun && (!("writeStatus" in result) || result.writeStatus !== "not_attempted"))
       throw new Error("Inconsistent object patch preview response");
   }
@@ -89,6 +131,8 @@ async function execute(evaluator: WshcmEvaluator, request: Record<string, unknow
 }
 
 type Input<K extends keyof typeof wshcmSchemas.objects> = z.input<(typeof wshcmSchemas.objects)[K]>;
+
+type ByIdInput<K extends keyof typeof objectByIdSchemas> = z.input<(typeof objectByIdSchemas)[K]>;
 
 type XmlOptions = { outputMode?: "inline" | "file"; inputPath?: string; outputPath?: string };
 type InlineXml = { xml: string };
@@ -155,55 +199,85 @@ export class WshcmObjects {
 
   async get<I extends Input<"get">>(input: I) {
     const args = wshcmSchemas.objects.get.parse(input);
-    const { id } = args;
     return this.reads.run(async () => {
-      try {
-        const destination = await this.destination(args);
-        const result = await execute(this.evaluator, { operation: "get_object", id });
-        const { ok: _, schemaXml, ...body } = readResponse.parse(result);
-        if (body.id !== id) throw new Error("Object response identity mismatch");
-        return { ...(await this.output(input, body, destination)), readToken: this.reads.record({ ...body, schemaXml }) };
-      } catch (error) {
-        if (error instanceof WshcmObjectError) throw error;
-        throw new WshcmObjectError(
-          {
-            error: { code: error instanceof LocalFileError ? error.code : "ReadError", message: String(error).slice(0, 2000) },
-            id,
-            phase: "read",
-            writeStatus: "not_attempted",
-          },
-          { cause: error },
-        );
-      }
+      const { snapshot, output } = await this.readObject(input, args);
+      return { ...output, readToken: this.reads.record(snapshot) };
     });
   }
 
-  async patch<I extends Input<"patch">>(input: I) {
+  async getById(input: ByIdInput<"get">) {
+    const args = objectByIdSchemas.get.parse(input);
+    return this.reads.run(async () => (await this.readObject(input, args)).output);
+  }
+
+  private async readObject<I>(input: I, args: XmlOptions & { id: string }) {
+    const { id } = args;
+    try {
+      const destination = await this.destination(args);
+      const result = await execute(this.evaluator, { operation: "get_object", id });
+      const { ok: _, schemaXml, ...body } = readResponse.parse(result);
+      if (body.id !== id) throw new Error("Object response identity mismatch");
+      const revision = createHash("sha256")
+        .update(JSON.stringify([body.formUrl, schemaXml, body.xml]))
+        .digest("hex");
+      return { snapshot: { ...body, schemaXml }, output: { ...(await this.output(input, body, destination)), revision } };
+    } catch (error) {
+      if (error instanceof WshcmObjectError) throw error;
+      throw new WshcmObjectError(
+        {
+          error: { code: error instanceof LocalFileError ? error.code : "ReadError", message: String(error).slice(0, 2000) },
+          id,
+          phase: "read",
+          writeStatus: "not_attempted",
+        },
+        { cause: error },
+      );
+    }
+  }
+
+  patch<I extends Input<"patch">>(input: I) {
+    return this.patchObject(input, false);
+  }
+
+  patchById(input: ByIdInput<"patch">) {
+    return this.patchObject(input, true);
+  }
+
+  private async patchObject<I extends Input<"patch"> | ByIdInput<"patch">>(input: I, byId: boolean) {
     return this.reads.run(async () => {
       let phase: "input" | "transport" | "readback" = "input";
       let writeStatus: "not_attempted" | "unknown" | "saved" = "not_attempted";
       let knownId: string | undefined;
       try {
         knownId = objectId.parse(input?.id);
-        const token = wshcmSchemas.objects.patch.shape.readToken.parse(input?.readToken);
-        const expected = this.reads.consume(knownId, token);
-        const args = wshcmSchemas.objects.patch.parse(input);
+        // Consume a grant before parsing the rest of a token-based request, even when its XML is rejected.
+        const expected = byId
+          ? undefined
+          : this.reads.consume(
+              knownId,
+              wshcmSchemas.objects.patch.shape.readToken.parse("readToken" in input ? input.readToken : undefined),
+            );
+        const args: XmlOptions & { id: string; xml?: string; dryRun: boolean; ifMatch?: string } = byId
+          ? objectByIdSchemas.patch.parse(input)
+          : wshcmSchemas.objects.patch.parse(input);
         const destination = await this.destination(args);
         const xml = args.xml ?? (await this.files.readXml(args.inputPath!));
-        const inspected = inspectObjectPatchXml(xml, expected);
+        const inspected = inspectObjectPatchXml(xml, expected ?? { id: args.id });
         const request = {
           operation: "patch_object",
           mode: "patch",
           id: args.id,
-          formUrl: expected.formUrl,
           xml,
           root: inspected.root,
           nodes: inspected.nodes,
           dryRun: args.dryRun,
-          expected: { xml: expected.xml, formUrl: expected.formUrl, schemaXml: expected.schemaXml },
+          ...(expected
+            ? { formUrl: expected.formUrl, expected: snapshotFields(expected) }
+            : byIdXmlFields(inspected, "patch", args.ifMatch)),
         };
         if (Buffer.byteLength(JSON.stringify(request), "utf8") > objectRequestBytes)
           throw new Error("InputLimit: XML and validation metadata exceed 2 MiB");
+        if (byId && !args.dryRun) this.reads.invalidate(args.id);
         phase = "transport";
         writeStatus = args.dryRun ? "not_attempted" : "unknown";
         const result = await execute(this.evaluator, request);
@@ -214,7 +288,7 @@ export class WshcmObjects {
         }
         const { ok: _, ...body } = patchResponse.parse(result);
         if (
-          body.formUrl !== expected.formUrl ||
+          (request.formUrl !== undefined && body.formUrl !== request.formUrl) ||
           body.root !== inspected.root ||
           body.dryRun !== args.dryRun ||
           (body.writeStatus === "saved") !== (body.changed && !args.dryRun)
@@ -249,15 +323,31 @@ export class WshcmObjects {
 
   async delete(input: Input<"delete">) {
     const { id, readToken } = wshcmSchemas.objects.delete.parse(input);
+    return this.trashObject(id, { readToken });
+  }
+
+  async trashById(input: ByIdInput<"trash">) {
+    const { id, ifMatch } = objectByIdSchemas.trash.parse(input);
+    return this.trashObject(id, byIdFields(ifMatch));
+  }
+
+  private async trashObject(id: string, target: { readToken: string } | { byId: true; ifMatch?: string }) {
     return this.reads.run(async () => {
       let phase: "input" | "transport" | "response" = "input";
       try {
-        const { formUrl, xml, schemaXml } = this.reads.consume(id, readToken);
-        const script = buildScript(deleteTemplate, { request: encodeRequest({ id, formUrl, xml, schemaXml }) });
+        const snapshot = "readToken" in target ? snapshotFields(this.reads.consume(id, target.readToken)) : undefined;
+        if (!snapshot) this.reads.invalidate(id);
         phase = "transport";
-        const wire = await this.evaluator.eval(script);
+        const direct = this.evaluator.directPlatformCall;
+        const wire = direct
+          ? await direct("objects/mutate", {
+              mode: "trash",
+              id,
+              ...(snapshot ? { formUrl: snapshot.formUrl, expected: snapshot } : target),
+            })
+          : await this.evaluator.eval(buildScript(deleteTemplate, { request: encodeRequest({ id, ...(snapshot ?? target) }) }));
         phase = "response";
-        const response = decodeObjectResponse(wire);
+        const response = direct ? decodeDirectObject(wire as string) : decodeObjectResponse(wire);
         if (typeof response !== "object" || response === null || !("id" in response) || response.id !== id)
           throw new Error("Object deletion response identity mismatch");
         const failed = deleteFailure.safeParse(response);
@@ -288,29 +378,37 @@ export class WshcmObjects {
   }
 
   async save<I extends Input<"save">>(input: I) {
-    const args = wshcmSchemas.objects.save.parse(input);
+    return this.saveObject(input, wshcmSchemas.objects.save.parse(input));
+  }
+
+  async replaceById(input: ByIdInput<"replace">) {
+    return this.saveObject(input, { ...objectByIdSchemas.replace.parse(input), mode: "replace", byId: true });
+  }
+
+  private async saveObject<I>(input: I, args: z.output<typeof wshcmSchemas.objects.save> & { byId?: true; ifMatch?: string }) {
     return this.reads.run(async () => {
       let phase: "input" | "transport" | "readback" = "input";
       let writeStatus: "not_attempted" | "unknown" | "saved" = "not_attempted";
       let knownId = args.id;
       try {
-        const expected = args.mode === "replace" ? this.reads.consume(args.id!, args.readToken!) : undefined;
-        const selectedForm = expected?.formUrl ?? args.formUrl!;
+        const expected = args.mode === "replace" && !args.byId ? this.reads.consume(args.id!, args.readToken!) : undefined;
+        const selectedForm = expected?.formUrl ?? args.formUrl;
         const destination = await this.destination(args);
         const xml = args.xml ?? (await this.files.readXml(args.inputPath!));
         const inspected = inspectObjectXml(xml, { formUrl: selectedForm, ...(args.id === undefined ? {} : { id: args.id }) });
         const request = {
           operation: "save_object",
           mode: args.mode,
-          formUrl: selectedForm,
           id: args.id ?? "",
           xml,
           root: inspected.root,
           nodes: inspected.nodes,
-          ...(expected ? { expected: { xml: expected.xml, formUrl: expected.formUrl, schemaXml: expected.schemaXml } } : {}),
+          ...(args.byId ? byIdXmlFields(inspected, "replace", args.ifMatch) : { formUrl: selectedForm }),
+          ...(expected ? { expected: snapshotFields(expected) } : {}),
         };
         if (Buffer.byteLength(JSON.stringify(request), "utf8") > objectRequestBytes)
           throw new Error("InputLimit: XML and validation metadata exceed 2 MiB");
+        if (args.byId) this.reads.invalidate(args.id!);
         phase = "transport";
         writeStatus = "unknown";
         const result = await execute(this.evaluator, request);
@@ -322,6 +420,8 @@ export class WshcmObjects {
         }
         const { ok: _, ...body } = saveResponse.parse(result);
         if (args.mode === "replace" && body.id !== args.id) throw new Error("Saved object response identity mismatch");
+        if (args.byId && (body.root !== inspected.root || (request.formUrl !== undefined && request.formUrl !== body.formUrl)))
+          throw new Error("Saved object response form mismatch");
         return await this.output(input, body, destination);
       } catch (error) {
         if (error instanceof WshcmObjectError) throw error;

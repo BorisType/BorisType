@@ -2,7 +2,7 @@
 
 `BorisType.FileSystem` — самостоятельная C# библиотека для физических файлов
 на сервере WebSoft HCM. Девять файловых MCP tools используют
-**BorisType.FileSystem 0.1.0-alpha.4 / API 2** через общий SDK.
+**BorisType.FileSystem 0.1.0-alpha.5 / API 2** через общий SDK.
 API 2 несовместим с alpha.3 / API 1; комплект поставляется автоматически.
 
 Серверный `wshcm_xquery` и XML tools `wshcm_get_form`, `wshcm_get_object`,

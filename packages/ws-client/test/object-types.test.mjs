@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { WshcmDispatchError } from "../build/exceptions.js";
@@ -115,6 +116,36 @@ test("object-kind filtering avoids catalog enumeration and keeps exact qualified
     { kind: "object", name: "app.component.cc_special", isCustom: false },
     { kind: "object", name: "cc_fixture", isCustom: true, formUrl: customForm, supportsCustomFields: false },
   ]);
+});
+
+test("direct registry pages reflect only server-checked URLs, including after the registry changes", async () => {
+  const script = readFileSync(new URL("../resources/object-types.bs", import.meta.url), "utf8");
+  const fetched = [];
+  const objects = [exchange("cost_center", costForm), exchange("cc_fixture", customForm)];
+  const catalogs = [costCatalog];
+  const evaluator = platform({
+    objects,
+    catalogs,
+    fetchForm: (url) => {
+      fetched.push(url);
+      return mappings.get(url);
+    },
+  });
+  const page = JSON.stringify(JSON.stringify({ kind: "", objectType: "", offset: 0, limit: 10 }));
+  const evaluate = async (expression) => JSON.parse(await evaluator.eval(script + "\nreturn " + expression + ";"));
+  assert.deepEqual((await evaluate(`BtRegistryFormUrls(${page})`)).sort(), [costCatalog, customForm, costForm].sort());
+  assert.deepEqual(fetched, []);
+  const checked = JSON.stringify(JSON.stringify({ [costForm]: true, [costCatalog]: true, [customForm]: false }));
+  const read = () => evaluate(`BtReadCheckedRegistryPage(${page}, ${checked})`);
+  objects.push(exchange("another_type", "x-local://wtv/another.xmd"));
+  const result = await read();
+  assert.equal(result.ok, true);
+  assert.equal(result.items.find(({ name }) => name === "cost_center").supportsCustomFields, true);
+  assert.equal(result.items.find(({ name }) => name === "cc_fixture").supportsCustomFields, undefined);
+  assert.deepEqual(fetched, [costCatalog, costForm]);
+  catalogs.unshift(groupCatalog);
+  assert.equal((await read()).error.code, "RegistryError");
+  assert.deepEqual(fetched, [costCatalog, costForm]);
 });
 
 test("catalog associations use only native ObjectName and exact filtering", async () => {

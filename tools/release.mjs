@@ -171,10 +171,34 @@ async function inspectRuntimeBundle(archive, entries, verifyManagedIdentity) {
     }
     if (JSON.stringify(entries.filter((entry) => entry.startsWith(prefix)).sort()) !== JSON.stringify(expected.sort()))
       throw new Error("Unexpected runtime files");
+    await inspectKestrelBundle(entries, read, identityReader);
   } catch (error) {
     throw new Error("Invalid SDK runtime bundle: " + error.message);
   } finally {
     if (identityDirectory) await rm(identityDirectory, { recursive: true, force: true });
+  }
+}
+
+async function inspectKestrelBundle(entries, read, identityReader) {
+  const prefix = "package/resources/kestrel/";
+  const pin = JSON.parse(await readFile(new URL("../packages/dotnet/probes/HttpMapping/Cli/release-inputs.json", import.meta.url)));
+  const text = await read(prefix + "manifest.json", 65536);
+  if (createHash("sha256").update(text).digest("hex") !== pin.manifestSha256) throw new Error("Unrecognized Kestrel release manifest");
+  const manifest = JSON.parse(text);
+  const id = "BorisType.CliTransport.V" + manifest.version;
+  const paths = [prefix + "manifest.json", ...manifest.files.map((file) => prefix + file.path)];
+  if (JSON.stringify(entries.filter((path) => path.startsWith(prefix)).sort()) !== JSON.stringify(paths.sort()))
+    throw new Error("Missing or unexpected Kestrel release files");
+  for (const file of manifest.files) {
+    const bytes = await read(prefix + file.path, 2097152);
+    if (bytes.length !== file.bytes || createHash("sha256").update(bytes).digest("hex") !== file.sha256)
+      throw new Error("Kestrel release artifact hash mismatch: " + file.path);
+    if (identityReader && file.path === "release/" + id + ".dll")
+      await inspectManagedIdentity(
+        bytes,
+        { id, entryAssembly: id + ".dll", version: manifest.version, buildId: manifest.buildId, apiVersion: 2 },
+        identityReader,
+      );
   }
 }
 

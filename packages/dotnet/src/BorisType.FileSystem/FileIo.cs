@@ -6,6 +6,12 @@ namespace BorisType.FileSystem;
 internal sealed record TextSnapshot(byte[] Bytes, string Content, bool Bom)
 {
     internal string Sha256 => Convert.ToHexStringLower(SHA256.HashData(Bytes));
+
+    internal void CheckExpectedHash(string? expectedSha256)
+    {
+        if (expectedSha256 is not null && !string.Equals(Sha256, expectedSha256, StringComparison.OrdinalIgnoreCase))
+            throw new FileProblem("Conflict", "File does not match expectedSha256.");
+    }
 }
 
 internal static class FileIo
@@ -79,7 +85,7 @@ internal static class FileIo
             throw new FileProblem("AccessDenied", "Readonly file cannot be modified.");
     }
 
-    internal static void Replace(string path, byte[] bytes, Action? beforeCommit = null, bool overwrite = true)
+    internal static void Replace(string path, byte[] bytes, TextSnapshot? original)
     {
         Writable(path);
         UnixFileMode? mode = !OperatingSystem.IsWindows() && File.Exists(path) ? File.GetUnixFileMode(path) & (UnixFileMode)0x1ff : null;
@@ -97,9 +103,10 @@ internal static class FileIo
             // Revalidate the path and original snapshot as close to rename as possible.
             PathFor(path, allowMissing: true);
             Writable(path);
-            beforeCommit?.Invoke();
-            try { File.Move(temporary, path, overwrite); }
-            catch (IOException) when (!overwrite && (File.Exists(path) || Directory.Exists(path)))
+            if (original is not null && !original.Bytes.AsSpan().SequenceEqual(Read(path).Bytes))
+                throw new FileProblem("Conflict", "File changed before commit.");
+            try { File.Move(temporary, path, overwrite: original is not null); }
+            catch (IOException) when (original is null && (File.Exists(path) || Directory.Exists(path)))
             { throw new FileProblem("AlreadyExists", "Create does not overwrite an existing destination."); }
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }

@@ -8,6 +8,7 @@ test("SOAP values round-trip on the selected HCM runtime", { timeout: 120000 }, 
   const { WSHCM_HOST: host, WSHCM_USERNAME: username, WSHCM_PASSWORD: password } = process.env;
   assert.ok(host && username && password, "Set WSHCM_HOST, WSHCM_USERNAME and WSHCM_PASSWORD");
   const client = new WshcmClient({
+    transport: process.env.WSHCM_TRANSPORT ?? "soap",
     host,
     username,
     password,

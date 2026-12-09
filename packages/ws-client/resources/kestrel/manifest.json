@@ -1,0 +1,71 @@
+{
+  "version": "2.0.7",
+  "buildId": "cd2fae77-f170-4890-aa7c-02c6685ded87",
+  "files": [
+    {
+      "path": "package.json",
+      "bytes": 257,
+      "sha256": "35527e5a2a9ba2f63f0ae69c92c36b50479bdde183a016e919d29adf46af2a0a"
+    },
+    {
+      "path": "release/BorisType.CliTransport.V2.0.7.dll",
+      "bytes": 213504,
+      "sha256": "91c55cb7b4b7f7abb64642f0b7b2a42c4c66d4c3261c97a3cc8300cf263ea561"
+    },
+    {
+      "path": "release/spxml/access.bs",
+      "bytes": 789,
+      "sha256": "61de346dda3856ab3ac346e7adcd30426602cca0969daab9597b75ea766c95bb"
+    },
+    {
+      "path": "release/spxml/custom-field-definitions.bs",
+      "bytes": 17403,
+      "sha256": "410cd437034eda88ff0698eca8a494b653ec05efc57bcaa58dc14d0b48fc4a1d"
+    },
+    {
+      "path": "release/spxml/object-data-types.bs",
+      "bytes": 1896,
+      "sha256": "78fa2959fb3a162f8c8afd7331fa4f88f3c9563989f0d3205960511a7ec94398"
+    },
+    {
+      "path": "release/spxml/object-types.bs",
+      "bytes": 7819,
+      "sha256": "980a6c84b43b8afcccff17b7e4b240c4c4427135406eab69f6dc6038f3df0a7e"
+    },
+    {
+      "path": "release/spxml/objects.bs",
+      "bytes": 45799,
+      "sha256": "5cfccb784dcfccdf18f25c1f8ea3ce2d50fcb671bb861e115855640403f0a72d"
+    },
+    {
+      "path": "release/spxml/package-operation.bs",
+      "bytes": 24831,
+      "sha256": "799a214406f71d276ff9ac79ba7b3fb6ab414fb6d7ec6884999f72f5f0ef027e"
+    },
+    {
+      "path": "release/spxml/read-form.bs",
+      "bytes": 393,
+      "sha256": "67c060d100cbaf34bf9203f8a59acf27b0251b69756fe65270800ddbad78d3a4"
+    },
+    {
+      "path": "release/spxml/run-agent.bs",
+      "bytes": 3173,
+      "sha256": "0f06ab73b063135f7a583484045a88f5af9a0b07d804e7dc4b9db22e92ddbaf6"
+    },
+    {
+      "path": "release/spxml/xquery.bs",
+      "bytes": 5643,
+      "sha256": "e4bb9a9b224db6285d0d052e0036e3399b6d5534b95932a3775257f863961f3e"
+    },
+    {
+      "path": "spxml/component.js",
+      "bytes": 1014,
+      "sha256": "54d44a2e8b68434e71c4e063847ebb9065b31c3b492b4ed81469bc41a4457df8"
+    },
+    {
+      "path": "spxml/component.xml",
+      "bytes": 163,
+      "sha256": "004ef0ebbe91959b6ab0ce3684952ece4cf30f3fcf53abb19b7d507652db9d29"
+    }
+  ]
+}

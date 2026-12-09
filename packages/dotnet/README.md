@@ -76,9 +76,9 @@ packages/dotnet/
 ```json
 {
   "id": "BorisType.FileSystem",
-  "version": "0.1.0-alpha.4",
+  "version": "0.1.0-alpha.5",
   "apiVersion": 2,
-  "capabilities": ["search", "files", "edit", "read-ranges", "read-preconditions", "mkdir", "info", "move"]
+  "capabilities": ["search", "files", "edit", "read-ranges", "read-preconditions", "mkdir", "info", "move", "text-mutations"]
 }
 ```
 
@@ -100,7 +100,7 @@ Core не ссылается на Datex и не вызывает обратно 
 ## Installation ZIP
 
 `pnpm pack:dotnet` создаёт
-`dist/BorisType.FileSystem-0.1.0-alpha.4.zip` относительно этого workspace.
+`dist/BorisType.FileSystem-0.1.0-alpha.5.zip` относительно этого workspace.
 Для другого output: `node packages/dotnet/tools/pack.mjs --out /absolute/path`.
 На Windows можно передать обычный Windows path как отдельный аргумент.
 
@@ -206,9 +206,8 @@ Windows и другие версии HCM этим запуском не пров
 
 ## Файловое API 2 и учёт чтений в MCP
 
-`BorisType.FileSystem.Files` предоставляет восемь unique string ABI методов:
-ReadJson, WriteJson, ListJson, DeleteJson, EditJson, CreateDirectoryJson, InfoJson,
-MoveJson. Каждый принимает `(string physicalPath, string requestJson)` и возвращает
+`BorisType.FileSystem.Files` предоставляет методы ReadJson, WriteJson, WriteTextJson,
+ListJson, DeleteJson, EditJson, EditTextJson, CreateDirectoryJson, InfoJson и MoveJson. Каждый принимает `(string physicalPath, string requestJson)` и возвращает
 JSON string API 2. Пути абсолютные; links/junctions и их ancestors отвергаются.
 Для MoveJson request.destination — тоже physical path, преобразуемый BS bridge.
 
@@ -217,6 +216,8 @@ ReadJson принимает optional startLine/endLine и возвращает e
 диапазон не позволяет читать oversized file. WriteJson mode=create по умолчанию
 запрещает overwrite. Mode overwrite требует expectedSha256 и повторной проверки
 bytes перед commit. Write добавляет BOM; edit сохраняет BOM и остальные newlines.
+
+WriteTextJson и EditTextJson принимают разовую команду CLI. Для замены или правки можно передать expectedSha256. Сервер сравнивает его с исходными байтами перед изменением.
 
 EditJson требует expectedSha256 и allowedRanges `{start,end}` исходного UTF-16
 текста. Непустые oldText должны быть unique (включая overlapping matches) и целиком

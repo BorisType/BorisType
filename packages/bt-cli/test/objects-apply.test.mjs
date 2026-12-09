@@ -1,3 +1,4 @@
+import { getBundledKestrelIdentity } from "../../ws-client/build/hcm/runtime/kestrel.js";
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -84,4 +85,72 @@ test("apply refuses an inconsistent acknowledgement or dropped response and neve
   }
   assert.equal(writes, 3);
   assert.equal(closes, 3);
+});
+
+test("Kestrel apply sends local UTF-8 XML for preview and save and never redispatches a lost reply", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "btc-apply-direct-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, "cost_center/37.xml");
+  fs.mkdirSync(path.dirname(file));
+  const xml = "<cost_center><name>Центр</name></cost_center>";
+  const bytes = Buffer.from("\uFEFF" + xml);
+  fs.writeFileSync(file, bytes);
+  const identity = await getBundledKestrelIdentity();
+  const calls = [];
+  const server = http.createServer(async (req, res) => {
+    if (req.url === "/api/boristype/v1/status") {
+      res.setHeader("X-BorisType-Transport", "1");
+      return res.end(JSON.stringify({ filesRoot: "x-local://", ...identity }));
+    }
+
+    let text = "";
+    for await (const chunk of req) text += chunk;
+    calls.push({ path: req.url, method: req.method, body: JSON.parse(text) });
+    if (calls.length === 3) return res.destroy();
+    res.setHeader("X-BorisType-Objects", "1");
+    if (calls.length === 4) {
+      res.setHeader("X-BorisType-Dispatch", "not-attempted");
+      return res.writeHead(400).end();
+    }
+    const preview = calls.length === 1;
+    res.end(
+      JSON.stringify({
+        id: "37",
+        objectType: "cost_center",
+        dryRun: preview,
+        ok: true,
+        phase: "done",
+        changed: true,
+        status: preview ? "would_create" : "created",
+        writeStatus: preview ? "not_attempted" : "saved",
+      }),
+    );
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  t.after(() => new Promise((done) => server.close(done)));
+  const apply = (...args) =>
+    promisify(execFile)(
+      process.execPath,
+      [cli, "objects", "apply", file, "--transport", "kestrel", "--host", "127.0.0.1", "--port", String(server.address().port), ...args],
+      { cwd: root },
+    );
+  assert.equal(JSON.parse((await apply("--dry-run")).stdout).status, "would_create");
+  assert.equal(JSON.parse((await apply()).stdout).status, "created");
+  fs.writeFileSync(file, "<cost_center><name>Правка</name></cost_center>");
+  await assert.rejects(() => apply(), /outcome unknown/i);
+
+  assert.deepEqual(
+    calls.map((c) => c.body),
+    [
+      { objectType: "cost_center", id: "37", dryRun: true, xml },
+      { objectType: "cost_center", id: "37", dryRun: false, xml },
+      { objectType: "cost_center", id: "37", dryRun: false, xml: "<cost_center><name>Правка</name></cost_center>" },
+    ],
+  );
+  await assert.rejects(
+    () => apply(),
+    (err) => /HTTP 400/.test(err.stderr) && !/outcome unknown/i.test(err.stderr),
+  );
+  assert.equal(calls.length, 4);
+  assert.ok(calls.every((c) => c.path === "/api/boristype/v1/objects/apply" && c.method === "POST"));
 });

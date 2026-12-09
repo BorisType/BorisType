@@ -41,6 +41,39 @@ test("package schemas preserve exact IDs, defaults, XOR and revision requirement
 });
 
 import { packagePlatform as platform, packageExportPlatform as exportingPlatform } from "./helpers/package-platform.mjs";
+test("Kestrel manages package schemas and receipts through the packages route", async () => {
+  const library = await readFile(new URL("../resources/package-operation.bs", import.meta.url), "utf8");
+  const p = platform({ LdsCurUserID: 42n });
+  const service = new sdk.WshcmPackages({
+    eval: () => assert.fail("Unexpected evaluator fallback"),
+    directPlatformCall: (route, input) => {
+      assert.equal(route, "packages");
+      return p.evaluator.eval(library + "\nreturn BtDirectPackage(" + JSON.stringify(JSON.stringify(input)) + ", false);");
+    },
+  });
+  const {
+    items: [neighbor],
+  } = await service.listSchemas();
+  const created = await service.saveSchema({ name: "own" });
+  assert.equal((await service.getOperation({ operationId: created.operation.operationId })).accountId, "42");
+  const schemaId = created.schemaId;
+  const id = "18446744073709551615";
+  const added = await service.addObjects({ schemaId, revision: created.revision, objectIds: [id] });
+  const { objects } = await service.getSchema({ schemaId });
+  assert.deepEqual(
+    objects.map((object) => object.id),
+    [id],
+  );
+  await assert.rejects(service.deleteSchema({ schemaId, revision: neighbor.revision }), /Conflict/);
+  const removed = await service.removeObjects({ schemaId, revision: added.revision, objectIds: [id] });
+  const renamed = await service.saveSchema({ schemaId, revision: removed.revision, name: "renamed" });
+  await service.deleteSchema({ schemaId, revision: renamed.revision });
+  assert.deepEqual(
+    (await service.listSchemas()).items.map((item) => item.schemaId),
+    [neighbor.schemaId],
+  );
+});
+
 test("native resource retains neighbors, exact IDs and rejects stale common revision", async () => {
   assert.ok(sdk.WshcmPackages);
   const p = platform();
@@ -59,6 +92,39 @@ test("native resource retains neighbors, exact IDs and rejects stale common revi
     /Conflict/,
   );
   assert.equal(p.saves, 2);
+});
+
+test("an unchecked named export records a failed receipt even if the schema snapshot is current again", async () => {
+  const library = await readFile(new URL("../resources/package-operation.bs", import.meta.url), "utf8");
+  let exports = 0;
+  const p = platform({
+    LdsCurUserID: 42n,
+    tools: {
+      create_list_package: () => {
+        exports++;
+        throw Error("Unexpected export");
+      },
+    },
+  });
+  async function call(request) {
+    const result = await p.evaluator.eval(library + "\nreturn BtDirectPackage(" + JSON.stringify(JSON.stringify(request)) + ", false);");
+    return JSON.parse(result);
+  }
+  const schemaId = "baseline";
+  const {
+    body: { snapshot },
+  } = await call({ operation: "get", operationId: randomUUID(), schemaId, offset: 0, limit: 1 });
+  const operationId = randomUUID();
+  const error = await call({ operation: "export", operationId, schemaId, expected: snapshot });
+  assert.equal(exports, 0);
+  assert.equal(error.code, "Conflict");
+  assert.equal(error.status, "not_attempted");
+  const { body: receipt } = await call({ operation: "status", operationId });
+  assert.equal(receipt.accountId, "42");
+  assert.equal(receipt.operationId, operationId);
+  assert.equal(receipt.status, "failed");
+  assert.equal(receipt.phase, error.phase);
+  assert.equal(receipt.error, error.message);
 });
 test("lost native acknowledgement exposes durable receipt identity and never repeats mutation", async () => {
   assert.ok(sdk.WshcmPackages);
@@ -87,6 +153,24 @@ test("lost native acknowledgement exposes durable receipt identity and never rep
   const receipt = await service.getOperation({ operationId: failure.details.operationId });
   assert.equal(receipt.status, "completed");
   assert.equal(p.saves, 1);
+});
+
+test("direct package preflight distinguishes a new mutation from a historical receipt", async () => {
+  const operationId = randomUUID();
+  const service = new sdk.WshcmPackages({
+    directPlatformCall: () => {
+      throw new sdk.WshcmDispatchError("Transport unavailable", false);
+    },
+    eval: () => assert.fail("Unexpected evaluator fallback"),
+  });
+  await assert.rejects(
+    service.saveSchema({ name: "new", operationId }),
+    (error) => error.details.operationId === operationId && error.details.status === "not_attempted",
+  );
+  await assert.rejects(
+    service.getOperation({ operationId }),
+    (error) => error.details.operationId === operationId && error.details.status === "unknown",
+  );
 });
 import { mkdtemp, writeFile, readFile, rm, mkdir, chmod, readdir, link, symlink } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
@@ -187,6 +271,7 @@ test("product transfer preserves binary across exclusive 256 KiB boundaries and 
     const id = randomUUID();
     const artifact = { localPath: path, sizeBytes: data.length, sha256: createHash("sha256").update(data).digest("hex") };
     await uploadPackage(p.evaluator, id, artifact);
+    assert.deepEqual(ranges, []);
     const downloaded = await downloadPackage(p.evaluator, id, data.length, dir);
     assert.deepEqual(await readFile(downloaded), data);
     assert.ok(ranges.every(([a, b]) => b - a <= 262144));
@@ -197,6 +282,97 @@ test("product transfer preserves binary across exclusive 256 KiB boundaries and 
   }
 });
 import { objectPackage, zip } from "./helpers/package-fixtures.mjs";
+test("Kestrel imports fresh or inspected project ZIPs without reading back archive bytes", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "bt-package-file-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const inputPath = "release.zip";
+  const bytes = objectPackage();
+  const requests = [];
+  const operationId = randomUUID();
+  const service = new sdk.WshcmPackages(
+    {
+      directPlatformCall: async (route, request) => {
+        assert.equal(route, "packages");
+        requests.push(request);
+        const receipt = {
+          operationId: request.operationId,
+          accountId: "1",
+          targetId: "target-test-fixture",
+          operation: request.operation === "seal_upload" ? "upload" : request.operation,
+          phase: request.operation === "seal_upload" ? "uploaded" : "finished",
+          status: "completed",
+          verification: "platform_report_only",
+          error: "",
+          reportIds: [],
+          downloadIds: [],
+        };
+        let body = receipt;
+        if (request.operation === "write_chunk") body = { sizeBytes: request.end };
+        if (request.operation === "read_chunk") body = { data: bytes.subarray(request.start, request.end).toString("base64") };
+        if (request.operation === "preview")
+          body = {
+            operation: receipt,
+            serverVersion: "fixture",
+            parts: [
+              {
+                id: "pkg-one",
+                type: "objects",
+                versionMismatch: false,
+                alreadyImported: false,
+                objects: [{ id: "9007199254740993", conflict: false }],
+              },
+            ],
+          };
+        return JSON.stringify({ ok: true, body });
+      },
+    },
+    { projectDirectory: dir, artifactDirectory: join(dir, "artifacts") },
+  );
+  await writeFile(join(dir, inputPath), "invalid");
+  await assert.rejects(
+    () => service.importPackageFile({ inputPath }),
+    (err) => err.details?.code === "InvalidPackage",
+  );
+  await writeFile(join(dir, inputPath), bytes);
+  await assert.rejects(
+    () => service.importPackageFile({ inputPath, objectIds: ["1"] }),
+    (err) => err.details?.code === "InvalidSelection",
+  );
+  assert.deepEqual(requests, []);
+  const result = await service.importPackageFile({
+    inputPath,
+    operationId: operationId.toUpperCase(),
+    packageIds: ["pkg-one"],
+    allowReimport: true,
+  });
+  assert.equal(result.operationId, operationId);
+  assert.equal(result.status, "completed");
+  assert.deepEqual(
+    requests.map((r) => r.operation),
+    ["upload", "write_chunk", "seal_upload", "import"],
+  );
+  assert.deepEqual(Buffer.from(requests[1].data, "base64"), bytes);
+  const imported = requests.at(-1);
+  assert.equal(imported.sourceId, requests[0].operationId);
+  assert.notEqual(imported.sourceId, imported.operationId);
+  assert.equal(imported.sha256, createHash("sha256").update(bytes).digest("hex"));
+  assert.deepEqual(imported.selectedObjects, { "9007199254740993": true });
+  assert.deepEqual(imported.selectedPackages, { "pkg-one": true });
+  assert.equal(imported.allowReimport, true);
+  assert.equal(imported.includeFiles, false);
+  assert.deepEqual(await readdir(dir), [inputPath]);
+
+  requests.length = 0;
+  const { inspectionId } = await service.inspectPackage({ inputPath });
+  await service.importPackage({ inspectionId });
+  assert.deepEqual(
+    requests.map((request) => request.operation),
+    ["upload", "write_chunk", "seal_upload", "preview", "import"],
+  );
+  assert.equal(requests.at(-1).sourceId, inspectionId);
+  assert.equal(requests.at(-1).sha256, imported.sha256);
+});
+
 test("immutable inspection rejects outside selection, repeat/version/type conflicts and returns reports", async () => {
   assert.equal(typeof sdk.WshcmPackages.prototype.inspectPackage, "function");
   const dir = await mkdtemp(join(tmpdir(), "bt-preview-"));
@@ -344,12 +520,18 @@ test("import can reuse an inspection after preflight failure but guards a dispat
   const lostAck = new sdk.WshcmDispatchError("Import response was lost", true);
   let preflightDown = false;
   let loseImportResponse = false;
+  let substituteReceipt;
   const service = new sdk.WshcmPackages(
     {
       eval: async (code) => {
         if (preflightDown && /\\"operation\\":\\"(import|status)\\"/.test(code)) throw unavailable;
         const response = await p.evaluator.eval(code);
         if (loseImportResponse && code.includes('\\"operation\\":\\"import\\"')) throw lostAck;
+        if (substituteReceipt && code.includes('\\"operation\\":\\"' + substituteReceipt.step + '\\"')) {
+          const envelope = JSON.parse(JSON.parse(response));
+          Object.assign(envelope.body, substituteReceipt.fields);
+          return JSON.stringify(JSON.stringify(envelope));
+        }
         return response;
       },
     },
@@ -391,6 +573,28 @@ test("import can reuse an inspection after preflight failure but guards a dispat
   await assert.rejects(service.importPackage({ inspectionId: next.inspectionId }), /Reimport/);
   assert.equal(applied, 2);
   assert.equal((await service.getOperation({ operationId: unknownId })).status, "completed");
+  loseImportResponse = false;
+  for (const [step, fields] of [
+    ["import", { operationId: randomUUID() }],
+    ["import", { operation: "preview" }],
+    ["status", { operationId: randomUUID() }],
+  ]) {
+    await t.test(step + " rejects a receipt with the wrong " + Object.keys(fields)[0], async () => {
+      substituteReceipt = { step, fields };
+      const preview = await service.inspectPackage({ localPath });
+      const expectedId = step === "status" ? unknownId : randomUUID();
+      const lookup = { operationId: expectedId.toUpperCase() };
+      const call =
+        step === "status" ? service.getOperation(lookup) : service.importPackage({ inspectionId: preview.inspectionId, ...lookup });
+      await assert.rejects(
+        call,
+        (error) => error instanceof sdk.WshcmPackageError && error.details.operationId === expectedId && error.details.status === "unknown",
+      );
+      if (step === "import") await assert.rejects(service.importPackage({ inspectionId: preview.inspectionId }), /Reimport/);
+      substituteReceipt = undefined;
+      assert.equal((await service.getOperation(lookup)).operationId, expectedId);
+    });
+  }
 });
 
 test("direct export preserves common schema and retains partial artifact for missing IDs", async () => {
@@ -925,7 +1129,7 @@ test("inspection failures retain the latest acknowledged native receipt", async 
   await writeFile(localPath, objectPackage());
   for (const failedStep of [
     "write_chunk",
-    "read_chunk",
+    "lost seal response",
     "seal_upload",
     "preview",
     "mismatched preview",
@@ -935,7 +1139,7 @@ test("inspection failures retain the latest acknowledged native receipt", async 
   ]) {
     await t.test(failedStep, async () => {
       const operationId = randomUUID();
-      const unavailable = new sdk.WshcmDispatchError("Probe failed", false);
+      const failure = new sdk.WshcmDispatchError("Simulated transport failure", failedStep === "lost seal response");
       const p = platform({
         FileSize: (path) => Buffer.byteLength(p.files.get(path)),
         Base64Encode: (bytes) => Buffer.from(bytes).toString("base64"),
@@ -949,7 +1153,7 @@ test("inspection failures retain the latest acknowledged native receipt", async 
           eval: async (code) => {
             const step = code.match(/\\"operation\\":\\"(\w+)\\"/)?.[1];
             assert.ok(step);
-            if (step === failedStep) throw unavailable;
+            if (step === failedStep) throw failure;
             if (step === "preview") {
               if (failedStep === "preview rejected") {
                 return JSON.stringify(
@@ -967,6 +1171,7 @@ test("inspection failures retain the latest acknowledged native receipt", async 
               );
             }
             const wire = await p.evaluator.eval(code);
+            if (step === "seal_upload" && failedStep === "lost seal response") throw failure;
             if (step === "upload" || step === "seal_upload") acknowledged = JSON.parse(JSON.parse(wire)).body;
             return wire;
           },
@@ -990,10 +1195,11 @@ test("inspection failures retain the latest acknowledged native receipt", async 
           assert.equal(error.cause.name, "ZodError");
         } else {
           assert.equal(error.details.code, "TransportError");
-          assert.equal(error.cause, unavailable);
+          assert.equal(error.cause, failure);
         }
         return true;
       });
+      if (failedStep === "lost seal response") assert.equal((await service.getOperation({ operationId })).phase, "uploaded");
     });
   }
 });

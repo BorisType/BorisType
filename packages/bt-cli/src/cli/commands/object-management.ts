@@ -1,0 +1,145 @@
+import { randomUUID } from "node:crypto";
+import { link, open, unlink } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { Option, type Command } from "commander";
+import { wshcmSchemas, type ObjectDataTypesInput, type ObjectTypesInput } from "@boristype/ws-client";
+import type { PushCommandOptions } from "../../core/pushing/types";
+import { jsonOutput, readUtf8, withPlatformApi } from "./platform";
+
+type Options = PushCommandOptions & { json?: boolean };
+type XmlOptions = Options & { out?: string };
+type MutationOptions = Options & { ifMatch?: string };
+type XmlResult = { root: string; formUrl: string; xml: string; id?: string; revision?: string };
+
+async function printXml(result: XmlResult, options: XmlOptions) {
+  if (options.out === undefined) {
+    if (options.json) console.log(jsonOutput(result));
+    else process.stdout.write(result.xml);
+    return;
+  }
+
+  const { xml, ...metadata } = result;
+  const path = resolve(options.out);
+  const temp = join(dirname(path), ".boristype-" + randomUUID() + ".tmp");
+  const file = await open(temp, "wx", 0o600);
+  try {
+    try {
+      await file.writeFile(xml, "utf8");
+    } finally {
+      await file.close();
+    }
+    await link(temp, path);
+  } finally {
+    await unlink(temp);
+  }
+  console.log(options.json ? jsonOutput({ ...metadata, path }) : path);
+}
+
+function printPage(result: { total: number; offset: number; items: unknown[] }, columns: string[], rows: (string | null | undefined)[][]) {
+  console.log(columns.join("\t"));
+  for (const row of rows) console.log(row.map((cell) => cell ?? "—").join("\t"));
+  console.log(`${result.items.length} of ${result.total} matching entries (offset ${result.offset})`);
+}
+
+function printMutation(result: XmlResult & { id: string; writeStatus: string; changed?: boolean; dryRun?: boolean }, options: Options) {
+  if (options.json) {
+    console.log(jsonOutput(result));
+    return;
+  }
+  const status = result.changed === false ? "no changes" : result.dryRun ? "would change" : result.writeStatus;
+  console.log(`${result.root} ${result.id} — ${status}`);
+  process.stdout.write(result.xml);
+  if (!result.xml.endsWith("\n")) process.stdout.write("\n");
+}
+
+export function registerObjectManagement(objects: Command, remoteOptions: (command: Command) => Command) {
+  const command = (name: string, description: string) =>
+    remoteOptions(objects.command(name).description(description)).option("--json", "Print structured JSON");
+  const pageOptions = (cmd: Command) =>
+    cmd
+      .option("--object-type <name>", "Filter by exact document type")
+      .option("--offset <count>", "Skip matching entries (default 0)", Number)
+      .option("--limit <count>", "Maximum page size (1 to 250, default 100)", Number);
+  const ifMatch = (cmd: Command) =>
+    cmd.option("--if-match <revision>", "Require the document and form revision returned by objects get --json");
+  const xmlInput = (cmd: Command) => cmd.requiredOption("--from <file>", "Read UTF-8 XML from this local file or - for stdin");
+  const xmlOutput = (cmd: Command) => cmd.option("--out <path>", "Write UTF-8 XML to a new local file");
+
+  pageOptions(command("types", "List registered document types and catalogs"))
+    .addOption(new Option("--kind <kind>", "Filter by registry entry kind").choices(["object", "catalog"]))
+    .action(async (options: Options & ObjectTypesInput) => {
+      const { offset, limit, kind, objectType } = options;
+      const args = wshcmSchemas.objects.listTypes.parse({ offset, limit, kind, objectType });
+      const page = await withPlatformApi(options, (api) => api.objects.listTypes(args), "direct");
+      if (options.json) return console.log(jsonOutput(page));
+      printPage(
+        page,
+        ["Kind", "Name", "Document type", "Title", "Form URL"],
+        page.items.map((item) => [item.kind, item.name, item.kind === "object" ? item.name : item.objectType, item.title, item.formUrl]),
+      );
+      if (page.sources.registeredCatalogs === "unavailable") console.log("Registered catalogs are unavailable on this node.");
+    });
+
+  pageOptions(command("data-types", "List object relation definitions, including both document types"))
+    .option("--primary-object-type <name>", "Require this type on the primary side")
+    .option("--secondary-object-type <name>", "Require this type on the secondary side")
+    .action(async (options: Options & ObjectDataTypesInput) => {
+      const { offset, limit, objectType, primaryObjectType, secondaryObjectType } = options;
+      const args = wshcmSchemas.objects.listDataTypes.parse({ offset, limit, objectType, primaryObjectType, secondaryObjectType });
+      const page = await withPlatformApi(options, (api) => api.objects.listDataTypes(args), "direct");
+      if (options.json) return console.log(jsonOutput(page));
+      printPage(
+        page,
+        ["ID", "Code", "Name", "Primary type", "Secondary type"],
+        page.items.map((item) => [item.id, item.code, item.name, item.primaryObjectType, item.secondaryObjectType]),
+      );
+    });
+
+  xmlOutput(command("form <form-url>", "Read the expanded XMD form")).action(async (formUrl: string, options: XmlOptions) => {
+    wshcmSchemas.objects.getForm.parse({ formUrl });
+    const result = await withPlatformApi(options, (api) => api.objects.getForm({ formUrl }), "direct");
+    await printXml(result, options);
+  });
+
+  xmlOutput(command("get <id>", "Read the full XML of a document by decimal ID")).action(async (id: string, options: XmlOptions) => {
+    wshcmSchemas.objects.get.parse({ id });
+    const result = await withPlatformApi(options, (api) => api.objects.getById({ id }), "direct");
+    await printXml(result, options);
+  });
+
+  ifMatch(xmlInput(command("patch <id>", "Merge XML into an existing document, retaining omitted fields")))
+    .option("--dry-run", "Preview the resulting document without saving")
+    .action(async (id: string, options: MutationOptions & { from: string; dryRun?: boolean }) => {
+      wshcmSchemas.objects.get.parse({ id });
+      const xml = await readUtf8(options.from);
+      const result = await withPlatformApi(
+        options,
+        (api) => api.objects.patchById({ id, xml, dryRun: options.dryRun, ifMatch: options.ifMatch }),
+        "platform",
+      );
+      printMutation(result, options);
+    });
+
+  xmlInput(command("create", "Create a document from a form and XML without an ID"))
+    .requiredOption("--form <url>", "Platform XMD form URL")
+    .action(async (options: Options & { form: string; from: string }) => {
+      const xml = await readUtf8(options.from);
+      const result = await withPlatformApi(options, (api) => api.objects.save({ mode: "create", formUrl: options.form, xml }), "platform");
+      printMutation(result, options);
+    });
+
+  ifMatch(xmlInput(command("replace <id>", "Replace a full document from XML. Omitted values may reset."))).action(
+    async (id: string, options: MutationOptions & { from: string }) => {
+      wshcmSchemas.objects.get.parse({ id });
+      const xml = await readUtf8(options.from);
+      const result = await withPlatformApi(options, (api) => api.objects.replaceById({ id, xml, ifMatch: options.ifMatch }), "platform");
+      printMutation(result, options);
+    },
+  );
+
+  ifMatch(command("trash <id>", "Move a document to the WebSoft trash")).action(async (id: string, options: MutationOptions) => {
+    wshcmSchemas.objects.get.parse({ id });
+    const result = await withPlatformApi(options, (api) => api.objects.trashById({ id, ifMatch: options.ifMatch }), "platform");
+    console.log(options.json ? jsonOutput(result) : `Moved object ${result.id} to trash`);
+  });
+}

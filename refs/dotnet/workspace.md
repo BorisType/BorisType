@@ -23,8 +23,8 @@ assembly metadata `BorisType.ApiVersion`; git revision автоматическ�
 [csproj](../../packages/dotnet/src/BorisType.FileSystem/BorisType.FileSystem.csproj)
 и [LibraryInfo](../../packages/dotnet/src/BorisType.FileSystem/LibraryInfo.cs).
 
-Текущий исходный контракт — **0.1.0-alpha.4 / API 2**, capabilities
-`search/files/edit/read-ranges/read-preconditions/mkdir/info/move`.
+Текущий исходный контракт — **0.1.0-alpha.5 / API 2**, capabilities
+`search/files/edit/read-ranges/read-preconditions/mkdir/info/move/text-mutations`.
 Alpha.1/API 1 была metadata-only, alpha.2 добавила search, alpha.3 — files/edit.
 Это промежуточные состояния, а не поддерживаемые альтернативные настройки:
 MCP и DLL при переходе на API 2 обновляются вместе. Версия npm MCP не является

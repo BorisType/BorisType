@@ -117,3 +117,25 @@ test("agent launch does not replay a lost or invalid reply", async () => {
     assert.equal(calls, 1);
   }
 });
+
+test("direct agent launch sends only structured arguments and dispatches once", async () => {
+  let calls = 0;
+  const evaluator = {
+    eval: () => assert.fail("unexpected evaluator dispatch"),
+    async directPlatformCall(route, args) {
+      calls++;
+      assert.equal(route, "agents/run");
+      assert.deepEqual(args, {
+        agentId,
+        mode: "sync",
+        waitTimeoutMs: 5000,
+        params: [{ name: "note", value: "sample" }],
+        objectId: null,
+        objectsIds: "",
+      });
+      return JSON.stringify({ agentId, status: "ended" });
+    },
+  };
+  assert.equal((await runAgent(evaluator, { agentId, mode: "sync", params: { note: "sample" } })).status, "ended");
+  assert.equal(calls, 1);
+});

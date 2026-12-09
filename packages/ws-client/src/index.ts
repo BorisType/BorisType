@@ -34,7 +34,7 @@ export type {
   ListCustomFieldTemplatesInput,
   PatchCustomFieldDefinitionsInput,
 } from "./hcm/custom-fields.js";
-export { wshcmSchemas } from "./hcm/schemas.js";
+export { fileTextSchemas, objectByIdSchemas, wshcmSchemas } from "./hcm/schemas.js";
 export { WshcmObjectDeleteError, WshcmObjectError } from "./hcm/object-error.js";
 export type { WshcmObjectDeleteErrorDetails, WshcmObjectErrorDetails } from "./hcm/object-error.js";
 export type { WshcmEvaluator } from "./hcm/types.js";
@@ -50,3 +50,4 @@ export * from "./hcm/packages/schemas.js";
 export type * from "./hcm/packages/contracts.js";
 export type { PackageArtifact } from "./hcm/packages/artifacts.js";
 export type * from "./hcm/packages/service.js";
+export { provisionKestrelComponent, getBundledKestrelIdentity } from "./hcm/runtime/kestrel.js";

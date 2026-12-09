@@ -89,3 +89,9 @@ test("XML byte, depth and node limits reject whole input", () => {
   assert.throws(() => inspectObjectXml("<a>".repeat(65) + "</a>".repeat(65), options), /depth/i);
   assert.throws(() => inspectObjectXml("<a>" + "<b/>".repeat(8192) + "</a>", options), /element|node/i);
 });
+
+test("full XML saves bound repeated validation paths before serializing their metadata", () => {
+  const name = "n".repeat(8192);
+  const xml = "<cost_center><" + name + ">" + "<row/>".repeat(320) + "</" + name + "></cost_center>";
+  assert.throws(() => inspectObjectXml(xml, options), /2 MiB/);
+});

@@ -96,12 +96,7 @@ async function openOwnedHelperBackend(t) {
       assert.equal(method, "execute");
       assert.equal(url, hcm.installed);
       requests.push(["business", url]);
-      res.end(
-        result(
-          "Object",
-          '<ok VALUE-TYPE="bool">1</ok><value VALUE-TYPE="integer">7</value><output VALUE-TYPE="Array"/><outputTruncated VALUE-TYPE="bool">0</outputTruncated><error VALUE-TYPE="null"/>',
-        ),
-      );
+      res.end(result("Object", '<ok VALUE-TYPE="bool">1</ok><value VALUE-TYPE="integer">7</value>'));
     }
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));

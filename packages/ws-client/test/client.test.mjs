@@ -1,8 +1,9 @@
+import { getBundledKestrelIdentity } from "../build/hcm/runtime/kestrel.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { test } from "node:test";
 import { setTimeout } from "node:timers/promises";
-import { WshcmClient } from "../build/index.js";
+import { WshcmApi, WshcmClient } from "../build/index.js";
 
 test("SOAP response preserves UTF-8 characters split across HTTP chunks", { timeout: 5000 }, async (t) => {
   const expected = "  中👋éЯ\n  ";
@@ -32,7 +33,7 @@ test("SOAP response preserves UTF-8 characters split across HTTP chunks", { time
   assert.equal(await client.callMethod("tools", "fixture"), expected);
 });
 
-async function fixture(t, handler) {
+async function fixture(t, handler, transport) {
   const server = createServer((request, response) => {
     request.resume();
     handler(request, response);
@@ -52,8 +53,33 @@ async function fixture(t, handler) {
     username: "fixture",
     password: "secret",
     requestTimeout: 300,
+    transport,
   });
 }
+
+test("both RPC transports reject invalid XML characters before contacting HCM", async (t) => {
+  for (const transport of ["soap", "kestrel"]) {
+    await t.test(transport, async (t) => {
+      let requests = 0;
+      const client = await fixture(
+        t,
+        (_req, res) => {
+          requests++;
+          res.writeHead(500).end();
+        },
+        transport,
+      );
+      for (const call of [
+        ["lib\0", "method", []],
+        ["lib", "method\ud800", []],
+        ["lib", "method", [{ nested: ["text\uffff"] }]],
+      ]) {
+        await assert.rejects(client.callMethod(...call), /Forbidden XML 1.0 character/);
+      }
+      assert.equal(requests, 0);
+    });
+  }
+});
 
 test("login and SOAP distinguish HTTP service and authentication failures without response disclosure", async (t) => {
   let status;
@@ -81,6 +107,28 @@ test("HTTP 500 SOAP fault keeps the native diagnostic", async (t) => {
     );
   });
   await assert.rejects(client.callMethod("tools", "fixture"), { message: "ERR: (Server) Native failure", name: "WshcmSoapFault" });
+});
+
+test("HTTP 500 recognizes HCM's standalone SOAP fault", async (t) => {
+  const fault = "<Fault><faultcode>Server</faultcode><faultstring>Internal Server Error</faultstring></Fault>";
+  const media = "application/soap+xml; charset=utf-8";
+  let reply;
+  const client = await fixture(t, (_req, res) => res.writeHead(reply.status, { "content-type": reply.type }).end(reply.xml));
+  for (reply of [
+    { type: media, xml: fault, status: 500, native: true },
+    { type: "text/html", xml: fault, status: 500 },
+    { type: media, xml: fault, status: 502 },
+    { type: media, xml: `<page>${fault}</page>`, status: 500 },
+    { type: media, xml: fault.replace("<Fault>", '<Fault xmlns="urn:app">'), status: 500 },
+    { type: media, xml: fault.replace("<faultcode>Server</faultcode>", ""), status: 500 },
+  ]) {
+    await assert.rejects(
+      client.callMethod("tools", "fixture"),
+      reply.native
+        ? { name: "WshcmSoapFault", message: "ERR: (Server) Internal Server Error" }
+        : { kind: "http", message: `HCM returned HTTP ${reply.status}` },
+    );
+  }
 });
 
 test("per-request deadline covers slow streamed login, independent of the next ordinary call", async (t) => {
@@ -181,6 +229,11 @@ test("HTTP 500 trusts SOAP namespaces on the envelope, body and fault", async (t
   });
   const cases = [
     ["inherited alias", `<s:Envelope xmlns:s="${ns}" xmlns:f="${ns}"><f:Body><f:Fault>${diagnostic}</f:Fault></f:Body></s:Envelope>`, true],
+    [
+      "HCM namespace",
+      `<Envelope xmlns="http://www.w3.org/2003/05/soap-envelope/"><Body><Fault>${diagnostic}</Fault></Body></Envelope>`,
+      true,
+    ],
     ["default namespace", `<Envelope xmlns="${ns}"><Body><Fault>${diagnostic}</Fault></Body></Envelope>`, true],
     [
       "alias declared on Fault",
@@ -220,4 +273,172 @@ test("HTTP 500 trusts SOAP namespaces on the envelope, body and fault", async (t
       });
     });
   }
+});
+
+test("Kestrel v1 requires a matching component and never sends session cookies or retries a lost reply", async (t) => {
+  const identity = await getBundledKestrelIdentity();
+  let enabled = false;
+  let calls = 0;
+  const server = createServer(async (req, res) => {
+    assert.equal(req.headers.cookie, undefined);
+    assert.ok(req.headers.authorization?.startsWith("Basic "));
+    res.setHeader("set-cookie", "session=should-not-be-reused");
+    if (enabled) res.setHeader("x-boristype-transport", "1");
+    if (req.method === "GET") {
+      assert.equal(req.url, "/api/boristype/v1/status");
+      return res.end(JSON.stringify({ filesRoot: "x-local://", ...identity }));
+    }
+    assert.equal(req.url, "/api/spxml/CallMethod");
+    assert.equal(req.headers["content-type"], "application/vnd.boristype.call.v1+json");
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const call = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    calls++;
+    if (call.method === "lost") return req.socket.destroy();
+    assert.equal(call.args[0]["@_VALUE-TYPE"], "integer");
+    res.end(JSON.stringify({ result: { "@_VALUE-TYPE": "integer", "#text": "-7" } }));
+  });
+  await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
+  t.after(() => new Promise((done) => server.close(done)));
+  const client = new WshcmClient({
+    host: "127.0.0.1",
+    port: server.address().port,
+    overHttps: false,
+    username: "fixture",
+    password: "test",
+    transport: "kestrel",
+  });
+  await assert.rejects(client.initialize(), /Unexpected Kestrel status/i);
+  assert.equal(calls, 0);
+  enabled = true;
+  await client.initialize();
+  assert.equal(await client.callMethod("fixture", "echo", [-7n]), -7n);
+  await assert.rejects(client.callMethod("fixture", "lost"), { kind: "network" });
+  assert.equal(calls, 2);
+});
+
+test("Kestrel files use the direct endpoint before evaluator setup and never retry via RPC", async (t) => {
+  const identity = await getBundledKestrelIdentity();
+  const requests = [];
+  const server = createServer(async (req, res) => {
+    if (req.url === "/api/boristype/v1/status") {
+      res.setHeader("X-BorisType-Transport", "1");
+      return res.end(JSON.stringify({ filesRoot: "x-local://", ...identity }));
+    }
+
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    requests.push({ path: req.url, method: req.method, body: JSON.parse(Buffer.concat(chunks)) });
+    if (requests.length === 1) res.setHeader("X-BorisType-Files", "1");
+    res.end(JSON.stringify({ apiVersion: 2, created: true }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const client = new WshcmClient({
+    host: "127.0.0.1",
+    port: server.address().port,
+    username: "test",
+    password: "test",
+    overHttps: false,
+    transport: "kestrel",
+  });
+  const files = new WshcmApi(client.createEvaluator()).files;
+  const path = "x-local://data_local/project";
+  assert.equal((await files.mkdir({ path })).created, true);
+  await assert.rejects(files.mkdir({ path }), /direct .NET file API unavailable/i);
+  const request = { path: "/api/boristype/v1/files", method: "POST", body: { method: "CreateDirectoryJson", path, options: {} } };
+  assert.deepEqual(requests, [request, request]);
+});
+
+test("a lost exec reply over the Kestrel admin dispatcher never reruns the local script", async (t) => {
+  const identity = await getBundledKestrelIdentity();
+  const calls = [];
+  const server = createServer(async (req, res) => {
+    if (req.url === "/api/boristype/v1/status") {
+      res.setHeader("X-BorisType-Transport", "1");
+      return res.end(JSON.stringify({ filesRoot: "x-local://", ...identity }));
+    }
+    assert.equal(req.url, "/api/spxml/CallMethod");
+    assert.equal(req.headers["content-type"], "application/vnd.boristype.call.v1+json");
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const call = JSON.parse(Buffer.concat(chunks));
+    calls.push(call.method);
+    if (call.method === "execute") {
+      assert.match(JSON.stringify(call.args), /new-local-script/);
+      return req.socket.destroy();
+    }
+    res.setHeader("X-BorisType-Transport", "1");
+    res.end(JSON.stringify({ result: { "@_VALUE-TYPE": "bool", "#text": "1" } }));
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  t.after(() => new Promise((done) => server.close(done)));
+  const evaluator = new WshcmClient({
+    host: "127.0.0.1",
+    port: server.address().port,
+    overHttps: false,
+    transport: "kestrel",
+    username: "fixture",
+    password: "test",
+  }).createEvaluator();
+  await assert.rejects(
+    new WshcmApi(evaluator).execute({ code: 'return "new-local-script";' }),
+    (e) => e.details?.executionStatus === "unknown",
+  );
+  assert.ok(await evaluator.close());
+  assert.deepEqual(calls, ["put_url_text_server", "execute", "drop_self"]);
+});
+
+test("concurrent initializations share one node check, and probing a missing node is read-only", async (t) => {
+  const identity = await getBundledKestrelIdentity();
+  let state = "absent";
+  const paths = [];
+  const server = createServer(async (req, res) => {
+    paths.push(req.url);
+    if (req.url !== "/api/boristype/v1/status") return res.writeHead(500).end();
+    if (state === "absent") return res.writeHead(404).end();
+    await setTimeout(10);
+    res.setHeader("X-BorisType-Transport", "1");
+    res.end(JSON.stringify({ filesRoot: "x-local://", ...identity }));
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  t.after(() => new Promise((done) => server.close(done)));
+  const client = new WshcmClient({
+    transport: "kestrel",
+    host: "127.0.0.1",
+    port: server.address().port,
+    overHttps: false,
+    username: "test",
+    password: "test",
+  });
+  await assert.rejects(client.getTransportStatus(), { statusCode: 404 });
+  state = "installed";
+  await Promise.all([client.initialize(), client.initialize()]);
+  assert.deepEqual(paths, ["/api/boristype/v1/status", "/api/boristype/v1/status"]);
+});
+
+test("a status denial, unavailable node or unrelated HTTP handler never initiates installation or a write", async (t) => {
+  let status = 0;
+  const paths = [];
+  const server = createServer((req, res) => {
+    paths.push(req.url);
+    res.writeHead(status).end("unavailable");
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  t.after(() => new Promise((done) => server.close(done)));
+  const c = new WshcmClient({
+    transport: "kestrel",
+    host: "127.0.0.1",
+    port: server.address().port,
+    overHttps: false,
+    username: "fixture",
+    password: "test",
+  });
+  for (status of [401, 403, 503, 200]) {
+    await assert.rejects(
+      new WshcmApi(c.createEvaluator()).execute({ code: "return 1;" }),
+      (e) => e.details.executionStatus === "not_started",
+    );
+  }
+  assert.deepEqual(paths, Array(4).fill("/api/boristype/v1/status"));
 });

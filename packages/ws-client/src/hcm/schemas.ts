@@ -8,33 +8,47 @@ import { objectDataTypesInputSchema, objectTypesInputSchema } from "./object-typ
 import { runAgentInputSchema } from "./run-agent.js";
 import { customFieldSchemas } from "./custom-fields.js";
 
-const read = z
+const readToken = z.string().min(1).max(128);
+const expectedSha256 = z
+  .string()
+  .regex(/^[0-9a-fA-F]{64}$/)
+  .optional();
+const readText = z
   .strictObject({
     path: fileUrl,
     startLine: z.number().int().min(1).max(1048577).optional(),
     endLine: z.number().int().min(1).max(1048577).optional(),
-    readToken: z.string().min(1).max(128).optional(),
   })
   .refine((input) => input.endLine === undefined || input.endLine >= (input.startLine ?? 1));
-const write = z
-  .strictObject({
-    path: fileUrl,
-    content: fileText.describe("Exact text to write; UTF-8 BOM is added"),
-    mode: z.enum(["create", "overwrite"]).default("create"),
-    readToken: z.string().min(1).max(128).optional(),
-  })
-  .refine((input) => (input.mode === "overwrite" ? input.readToken !== undefined : input.readToken === undefined));
-const edit = z.strictObject({
+const writeFields = {
   path: fileUrl,
-  readToken: z.string().min(1).max(128),
+  content: fileText.describe("Exact text to write; UTF-8 BOM is added"),
+  mode: z.enum(["create", "overwrite"]).default("create"),
+};
+const editFields = {
+  path: fileUrl,
   edits: z.array(z.strictObject({ oldText: fileText.refine((text) => text.length > 0), newText: fileText })).max(100),
   dryRun: z.boolean().optional().default(false),
-  expectedSha256: z
-    .string()
-    .regex(/^[0-9a-fA-F]{64}$/)
-    .optional()
-    .describe("Optional extra check against the read token's byte hash; never replaces readToken"),
+};
+const read = readText.safeExtend({ readToken: readToken.optional() });
+const write = z
+  .strictObject({ ...writeFields, readToken: readToken.optional() })
+  .refine((input) => (input.mode === "overwrite" ? input.readToken !== undefined : input.readToken === undefined));
+const edit = z.strictObject({
+  ...editFields,
+  readToken,
+  expectedSha256: expectedSha256.describe("Optional extra check against the read token's byte hash; never replaces readToken"),
 });
+
+/** Stateless text file operations for direct SDK and CLI callers. */
+export const fileTextSchemas = {
+  read: readText,
+  write: z
+    .strictObject({ ...writeFields, expectedSha256 })
+    .refine((input) => input.mode === "overwrite" || input.expectedSha256 === undefined, "expectedSha256 requires overwrite mode"),
+  edit: z.strictObject({ ...editFields, expectedSha256 }),
+} as const;
+
 const list = z.strictObject({ path: fileUrl });
 const deleteInput = z.strictObject({ path: fileUrl });
 const mkdir = z.strictObject({ path: fileUrl });
@@ -49,6 +63,23 @@ const boundedXml = z
   .string()
   .max(objectXmlBytes)
   .refine((xml) => xml.isWellFormed() && Buffer.byteLength(xml, "utf8") <= objectXmlBytes);
+const byId = {
+  id: objectId,
+  ifMatch: z
+    .string()
+    .regex(/^[0-9a-fA-F]{64}$/)
+    .toLowerCase()
+    .optional(),
+};
+
+/** Stateless object operations for direct SDK and CLI callers. */
+export const objectByIdSchemas = {
+  get: z.strictObject({ id: objectId }),
+  patch: z.strictObject({ ...byId, xml: boundedXml, dryRun: z.boolean().default(false) }),
+  replace: z.strictObject({ ...byId, xml: boundedXml }),
+  trash: z.strictObject(byId),
+} as const;
+
 const filePath = z.string().min(1).max(4096);
 const outputFields = {
   outputMode: z.enum(["inline", "file"]).optional().describe("Return XML text or a new .xml file. File input defaults to file output."),
@@ -138,7 +169,7 @@ export const wshcmSchemas = {
           Buffer.byteLength(code, "utf8") <= 65536,
       )
       .describe(
-        "Server BorisScript; use return for the result and experimental print(value) for call-local diagnostics; its usefulness is under evaluation. May modify data; no cancellation or rollback guarantee.",
+        "Server BorisScript; use return for the result. XML documents and elements use the XQuery data projection. May modify data; no cancellation or rollback guarantee.",
       ),
   }),
   systemInfo: z.strictObject({

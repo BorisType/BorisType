@@ -26,6 +26,7 @@ function evaluatorFor(items, observe = () => {}) {
           return typeof value;
         },
         ObjectType(value) {
+          if (value instanceof XmlDocument) return "XmDoc";
           return value?.__xml ? "XmElem" : Array.isArray(value) ? "JsArray" : "JsObject";
         },
         GetObjectProperty: (value, name) => value[name],
@@ -37,6 +38,12 @@ function evaluatorFor(items, observe = () => {}) {
       return structuredClone({ ...value, returnedRows: BigInt(value.returnedRows) });
     },
   };
+}
+
+class XmlDocument {
+  constructor(root) {
+    this.TopElem = root;
+  }
 }
 
 function xml(name, type, value, children = [], multi = false) {
@@ -88,6 +95,14 @@ test("public helper projects native typed XML fields and escaped strings", async
     truncated: false,
     limitReason: null,
   });
+});
+
+test("a document projects like its root at any depth; ordinary TopElem fields are preserved", async () => {
+  const root = xml("row", "", undefined, [xml("id", "integer", 9007199254740993n)]);
+  const doc = new XmlDocument(root);
+  const { rows } = await adapter.executeXQuery(evaluatorFor([doc, root, { nested: [doc], TopElem: "user field" }]), "documents");
+  const expected = { id: 9007199254740993n };
+  assert.deepEqual(rows, [expected, expected, { nested: [expected], TopElem: "user field" }]);
 });
 
 test("query reaches XQuery unchanged as data and metadata bounds whole rows", async () => {
@@ -269,4 +284,36 @@ test("decoded JSON size is bounded even when escaping expands text", async () =>
     ),
     /JSON-compatible output exceeds/,
   );
+});
+
+test("direct query sends text as data and decodes exact int64 and tagged special values", async () => {
+  const query = "for $c in cost_centers return $c/Fields('id')";
+  let calls = 0;
+  const results = [
+    {
+      rows: [
+        {
+          entries: [
+            ['"id"', { integer: "9223372036854775807" }],
+            ['"unused"', { special: "undefined" }],
+          ],
+        },
+      ],
+      returnedRows: 1,
+      truncated: false,
+      limitReason: null,
+    },
+    { rows: [], returnedRows: "0", truncated: false, limitReason: null },
+  ];
+  const evaluator = {
+    eval: () => assert.fail("unexpected evaluator dispatch"),
+    async directPlatformCall(route, args) {
+      assert.equal(route, "xquery");
+      assert.deepEqual(args, { query, maxRows: 100 });
+      return JSON.stringify(results[calls++]);
+    },
+  };
+  assert.deepEqual((await adapter.executeXQuery(evaluator, query)).rows, [{ id: 9223372036854775807n, unused: undefined }]);
+  await assert.rejects(adapter.executeXQuery(evaluator, query), /row count/);
+  assert.equal(calls, 2);
 });

@@ -1,0 +1,931 @@
+// Build the typed source against the opened object's actual form. The strict XML
+// reader supplies decoded text and exact decimal/clock spellings. Native LoadData
+// alone silently defaults invalid scalars and ignores numeric UTC offsets.
+function BtPatchNewChild(parent, field) {
+    var item = CreateElemByFormElem(field);
+    parent.AddChildElem(item);
+    return item;
+}
+
+function BtPatchLoadSource(top, nodes) {
+    top.Clear();
+    var elems = [top];
+    var i; var node; var parent; var field; var elem; var type; var value; var text; var yearWidth;
+    for (i = 1; i < ArrayCount(nodes); i++) {
+        node = nodes[i];
+        parent = elems[node.parentIndex];
+        field = parent.FormElem.Child(node.name);
+        type = field.Type;
+        if (!field.IsMultiple && (node.mode == 'remove' || node.mode == 'replace-array')) throw 'Array-only mode on singleton field';
+        if (field.IsMethod || field.IsTemp || field.SubType == 'binary') throw 'Unsupported non-persistent, method or binary field';
+        elem = field.IsMultiple ? BtPatchNewChild(parent, field) : parent.Child(node.name);
+        elems.push(elem);
+        if (type == '') continue;
+        if (type != 'integer' && type != 'bool' && type != 'real' && type != 'date' && type != 'string')
+            throw 'Unsupported scalar XML type';
+        if (node.mode == 'clear') continue;
+        if (type == 'string') {
+            elem.Value = node.text;
+            // A file reopen may trim trailing spaces. Normalize only this source
+            // scalar through the same native XML reader before the snapshot diff.
+            elem.LoadData(elem.Xml);
+            if (String(elem.Value) == '' && field.DefaultValue != '') elem.AssignElem(CreateElemByFormElem(field));
+            continue;
+        }
+        if (!node.hasText) {
+            elem.Clear();
+            if (field.DefaultValue != '') elem.AssignElem(CreateElemByFormElem(field));
+            continue;
+        }
+        text = Trim(node.text);
+        if (type == 'integer') {
+            if (!node.integerValid) throw 'Invalid integer XML value';
+            value = Int(node.integer);
+            if (StrInt(value) != node.integer && StrSignedInt(value) != node.integer) throw 'Integer XML conversion lost precision';
+        }
+        else if (type == 'bool') {
+            if (text != '0' && text != '1' && text != 'false' && text != 'true') throw 'Invalid bool XML value';
+            value = text == '1' || text == 'true';
+        }
+        else if (type == 'real') {
+            if (!node.realValid) throw 'Invalid real XML value';
+            value = Real(text);
+            if (value - value != 0) throw 'Non-finite real XML value';
+        }
+        else {
+            if (node.date == '') throw 'Invalid XML date: use a valid whole-second clock with absent or zero offset';
+            value = OptDate(node.date);
+            if (DataType(value) != 'date') throw 'Unsupported native XML date range';
+        }
+        elem.Value = value;
+        if (type == 'date') {
+            text = StrXmlDate(elem.Value, true, true);
+            yearWidth = StrOptSubStrPos(text, '-');
+            if (yearWidth > 0 && yearWidth < 4) text = StrLeftCharRange('000', 4 - yearWidth) + text;
+            if (StrLeftCharRange(text, 19) != node.date) throw 'Native XML date conversion changed clock components';
+        }
+    }
+}
+
+// Keyed/group lookups always use prefixed strings and native canonical field
+// XML. Arbitrary field names and key text never become native method names.
+function BtPatchLookup(table, key) {
+    try { return table['$' + key]; } catch (missing) { return undefined; }
+}
+
+function BtPatchDataGroups(parent, wanted) {
+    var groups = {}; var i; var item; var name; var group;
+    for (i = 0; i < ArrayCount(parent); i++) {
+        item = parent.Child(i);
+        name = item.Name;
+        if (BtPatchLookup(wanted, name) == undefined) continue;
+        group = BtPatchLookup(groups, name);
+        if (group == undefined) { group = []; groups['$' + name] = group; }
+        group.push(item);
+    }
+    return groups;
+}
+
+function BtApplyObjectPatch(targetTopElem, sourceTopElem, nodes) {
+    BtPatchDocument(targetTopElem, sourceTopElem, nodes, false, false);
+}
+
+function BtPatchDocument(targetTopElem, sourceTopElem, nodes, creatingDocument, verifying) {
+    // Each plan parent owns its groups. Numeric plan indices distinguish two
+    // occurrences of the same ancestor path, including nested MULTIPLE.
+    var children = []; var i; var node; var parent; var group;
+    for (i = 0; i < ArrayCount(nodes); i++) {
+        children.push({names:[],groups:{}});
+        node = nodes[i];
+        if (i == 0) continue;
+        parent = children[node.parentIndex];
+        group = BtPatchLookup(parent.groups, node.name);
+        if (group == undefined) {
+            group = [];
+            parent.groups['$' + node.name] = group;
+            parent.names.push(node.name);
+        }
+        group.push(i);
+    }
+    function applyElem(target, source, index, owner) {
+        var n = nodes[index]; var form = source.FormElem;
+        if (n.mode == 'default') {
+            // Only the startup reader emits this mode. Reuse the originally selected
+            // scalar XML at readback: a newly inserted keyed row now appears to exist.
+            if (owner == 'replaced') throw 'Scalar default under a replaced structure or array: ' + n.name;
+            if (verifying) {
+                if (target.Xml != n.expectedXml) throw 'Readback differs from scalar default decision: ' + n.name;
+            }
+            else {
+                if (owner == 'new') target.Value = source.Value;
+                n.expectedXml = target.Xml;
+            }
+            return;
+        }
+        if (n.mode == 'clear') {
+            // Explicit clear has the same durable value as a fresh form field
+            // after reopening. Restore native defaults without parsing arbitrary XML.
+            target.Clear();
+            if (form.DefaultValue != '' || form.Type == '') target.AssignElem(CreateElemByFormElem(form));
+            return;
+        }
+        if (form.Type != '') {
+            target.Value = source.Value;
+            return;
+        }
+        if (n.mode == 'replace') target.AssignElem(CreateElemByFormElem(form));
+        applyChildren(target, source, index, n.mode == 'replace' ? 'replaced' : owner);
+    }
+    function applyGroup(target, sources, existing, indices, field, owner) {
+        var key = field.PrimaryKeyName;
+        var first = nodes[indices[0]];
+        var clear = first.mode == 'clear';
+        var replaceAll = first.mode == 'replace-array' || key == '';
+        var keyed = {}; var seen = {}; var keys = [];
+        var j; var idx; var n; var k; var keyNodes; var keyField; var match; var item; var itemOwner;
+        if (clear && ArrayCount(indices) != 1) throw 'Array clear requires a sole empty placeholder';
+        if (key != '' && !clear) {
+            keyField = field.OptChild(key);
+            if (keyField == undefined || keyField.Type == '' || keyField.IsMultiple || keyField.IsMethod ||
+                keyField.IsTemp || keyField.SubType == 'binary') throw 'Unsupported array primary key';
+        }
+        for (j = 0; j < ArrayCount(indices); j++) {
+            idx = indices[j]; n = nodes[idx];
+            if (j > 0 && (n.mode == 'replace-array' || n.mode == 'clear' || (first.mode == 'replace-array' && n.mode != 'auto')))
+                throw 'Mixed array controls';
+            if (key == '' && (n.mode == 'merge' || n.mode == 'remove')) throw 'Unkeyed array cannot merge or remove an item';
+            if (clear || key == '') continue;
+            keyNodes = BtPatchLookup(children[idx].groups, key);
+            if (keyNodes == undefined || ArrayCount(keyNodes) != 1 || !nodes[keyNodes[0]].hasText ||
+                nodes[keyNodes[0]].mode == 'clear') throw 'Array primary key must be explicitly non-empty';
+            if (n.mode == 'remove' && ArrayCount(children[idx].names) != 1) throw 'Remove accepts only the primary key';
+            if (keyField.Type == 'string' && String(sources[j].Child(key).Value) == '') throw 'Empty native array primary key';
+            k = sources[j].Child(key).Xml;
+            if (BtPatchLookup(seen, k) != undefined) throw 'Duplicate input array primary key';
+            seen['$' + k] = true; keys.push(k);
+        }
+        if (!clear && !replaceAll) {
+            for (j = 0; j < ArrayCount(existing); j++) {
+                k = existing[j].Child(key).Xml;
+                if (BtPatchLookup(seen, k) == undefined) continue;
+                if (BtPatchLookup(keyed, k) != undefined) throw 'Ambiguous target array primary key';
+                keyed['$' + k] = existing[j];
+            }
+        }
+        if (clear || replaceAll) {
+            for (j = ArrayCount(existing) - 1; j >= (clear ? 0 : ArrayCount(indices)); j--) existing[j].Delete();
+        }
+        if (clear) return;
+        for (j = 0; j < ArrayCount(indices); j++) {
+            idx = indices[j]; n = nodes[idx];
+            match = undefined;
+            if (!replaceAll) match = BtPatchLookup(keyed, keys[j]);
+            else if (j < ArrayCount(existing)) {
+                // Reuse this occurrence's position among unrelated sibling groups.
+                match = existing[j];
+                if (field.Type == '') match.AssignElem(CreateElemByFormElem(field));
+            }
+            if (n.mode == 'remove') {
+                if (match != undefined) match.Delete();
+                continue;
+            }
+            item = match == undefined ? BtPatchNewChild(target, field) : match;
+            itemOwner = owner;
+            if (replaceAll) itemOwner = 'replaced';
+            else if (owner != 'replaced' && match == undefined) itemOwner = 'new';
+            applyElem(item, sources[j], idx, itemOwner);
+        }
+    }
+    function applyChildren(target, source, index, owner) {
+        var plan = children[index]; var j; var name; var indices; var n; var field; var existing;
+        var src; var dst;
+        for (j = 0; j < ArrayCount(plan.names); j++) {
+            name = plan.names[j]; indices = plan.groups['$' + name];
+            n = nodes[indices[0]]; field = source.FormElem.Child(name);
+            if (index == 0 && name == 'id') continue;
+            if (!field.IsMultiple) {
+                if (n.mode == 'remove' || n.mode == 'replace-array') throw 'Array-only mode on singleton field';
+                applyElem(target.Child(name), source.Child(name), indices[0], owner);
+            }
+            else {
+                if (src == undefined) {
+                    src = BtPatchDataGroups(source, plan.groups);
+                    dst = BtPatchDataGroups(target, plan.groups);
+                }
+                existing = BtPatchLookup(dst, name);
+                if (existing == undefined) existing = [];
+                applyGroup(target, src['$' + name], existing, indices, field, owner);
+            }
+        }
+    }
+    applyChildren(targetTopElem, sourceTopElem, 0, creatingDocument ? 'new' : 'existing');
+}
+
+// XmlReader reads plain XML from memory. Its default DTD policy is Prohibit.
+// Passing the base URI selects the Stream overload in the HCM .NET bridge.
+function BtReadStartupXml(xmlText, objectType, idDecimalString) {
+    return BtReadDocumentXml(xmlText, objectType, idDecimalString, 'startup');
+}
+
+function BtReadDocumentXml(xmlText, objectType, idDecimalString, mode) {
+    var size = StrLen(xmlText);
+    if (size == 0 || size > 262144) throw 'Startup XML exceeds the 1-262144 byte range';
+    // UTF-16/32 markup contains NUL bytes. XmlReader otherwise auto-detects those encodings even without a declaration.
+    if (StrOptSubStrPosB(xmlText, DataFromHex('00')) != undefined) throw 'Startup XML must be UTF-8 without NUL bytes';
+    var core = tools.dotnet_host.Object.GetAssembly('mscorlib.dll');
+    var xml = tools.dotnet_host.Object.GetAssembly('System.Xml.dll');
+    var stream = core.CreateClassObject('System.IO.MemoryStream');
+    var reader;
+    try {
+        stream.Write(xmlText, 0, size);
+        stream.Position = 0;
+        var settings = xml.CreateClassObject('System.Xml.XmlReaderSettings');
+        reader = xml.CallClassStaticMethod('System.Xml.XmlReader', 'Create', [stream, settings, '']);
+        return BtStartupXmlPlan(reader, objectType, idDecimalString, mode);
+    }
+    catch (xmlError) { throw xmlError; }
+    finally {
+        if (reader != undefined) reader.Close();
+        stream.Close();
+    }
+}
+
+// Static CLR matches keep concurrent startup calls independent of the cached HCM RegExp object.
+function BtStartupXmlMatches(assembly, pattern, text) {
+    return assembly.CallClassStaticMethod('System.Text.RegularExpressions.Regex', 'IsMatch', [text, pattern]);
+}
+
+function BtStartupXmlInteger(text) {
+    var first = StrRangePos(text, 0, 1);
+    var hexadecimal = StrBegins(text, '0x') || StrBegins(text, '0X');
+    var pos = hexadecimal ? 2 : ((first == '+' || first == '-') ? 1 : 0);
+    var end = StrLen(text);
+    while (pos + 1 < end && StrRangePos(text, pos, pos + 1) == '0') pos++;
+    var width = end - pos;
+    if (width > (hexadecimal ? 16 : 20)) return '';
+    var digits = StrRangePos(text, pos, end);
+    if (hexadecimal) return StrInt(Int('0x' + digits));
+    var decimal = first == '-' && digits != '0' ? '-' + digits : digits;
+    try {
+        var value = Int(decimal);
+        if (decimal == StrInt(value) || decimal == StrSignedInt(value)) return decimal;
+    }
+    catch (overflow) {}
+    return '';
+}
+
+// Match the SDK whole-second wall-clock contract, including native short-year output.
+function BtStartupXmlDate(assembly, text, datePattern) {
+    var match = assembly.CallClassStaticMethod('System.Text.RegularExpressions.Regex', 'Match', [text, datePattern]);
+    if (!match.Success) return '';
+    var groups = match.Groups;
+    var year = groups.get_Item(1).Value; var month = groups.get_Item(2).Value; var day = groups.get_Item(3).Value;
+    var hour = groups.get_Item(4).Value; var minute = groups.get_Item(5).Value; var second = groups.get_Item(6).Value;
+    var width = StrLen(year);
+    if (width < 4) {
+        if (StrBegins(year, '0') || groups.get_Item(7).Value != '' || groups.get_Item(8).Value != '+00:00') return '';
+        year = StrRangePos('000', 0, 4 - width) + year;
+    }
+    var y = Int(year); var mo = Int(month); var d = Int(day);
+    var days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)) days[1] = 29;
+    if (y == 0 || mo < 1 || mo > 12 || d < 1 || d > days[mo - 1]) return '';
+    if (hour == '') return year + '-' + month + '-' + day + 'T00:00:00';
+    if (Int(hour) > 23 || Int(minute) > 59 || Int(second) > 59) return '';
+    return year + '-' + month + '-' + day + 'T' + hour + ':' + minute + ':' + second;
+}
+
+function BtStartupXmlPlan(reader, objectType, idDecimalString, documentMode) {
+    var plan = {root:'', formUrl:'', nodes:[]};
+    var frames = []; var siblingGroups = [];
+    var idSeen = false;
+    var expressions = tools.dotnet_host.Object.GetAssembly('System.Text.RegularExpressions.dll');
+    var integerPattern = '^(?:[+-]?[0-9]+|0[xX][0-9a-fA-F]+)$';
+    var realPattern = '^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$';
+    var datePattern = '^([0-9]{1,4})-([0-9]{2})-([0-9]{2})(?:T([0-9]{2}):([0-9]{2}):([0-9]{2})(\\.0+)?(Z|[+-]00:00)?)?$';
+    var formPattern = '^x-(?:local|app)://[A-Za-z0-9._~!$&()+,@%/-]+\\.xmd$';
+    var kind; var depth; var frame; var parent; var node; var name; var index; var group; var key;
+    var attr; var value; var mode; var initialOnly; var text; var i; var encoding;
+    while (reader.Read()) {
+        kind = reader.NodeType.ToString();
+        depth = reader.Depth;
+        if (kind == 'XmlDeclaration') {
+            encoding = reader.GetAttribute('encoding');
+            if (reader.GetAttribute('version') != '1.0' || (encoding != undefined && StrLowerCase(encoding) != 'utf-8'))
+                throw 'Expected an XML 1.0 UTF-8 declaration';
+            continue;
+        }
+        if (kind == 'Comment') continue;
+        if (kind == 'Text' || kind == 'CDATA' || kind == 'Whitespace' || kind == 'SignificantWhitespace') {
+            if (depth > 0) frames[depth - 1].chunks.push(reader.Value);
+            continue;
+        }
+        if (kind == 'Element') {
+            index = ArrayCount(plan.nodes);
+            if (depth >= 64 || index >= 8192) throw 'Startup XML exceeds the depth or element limit';
+            name = reader.Name;
+            mode = 'auto'; initialOnly = false;
+            if (reader.MoveToFirstAttribute()) {
+                do {
+                    attr = reader.Name; value = reader.Value;
+                    if (attr == 'bt-mode' && documentMode != 'create' && documentMode != 'replace') {
+                        if (value != 'merge' && value != 'replace' && value != 'replace-array' && value != 'clear' && value != 'remove')
+                            throw 'Unknown XML bt-mode';
+                        if ((depth == 0 && value != 'merge') || (depth == 1 && name == 'id')) throw 'Invalid mode on root or identity';
+                        mode = value;
+                    }
+                    else if (attr == 'default' && documentMode == 'startup') {
+                        if (value != 'true' && value != 'false') throw 'Expected default="true" or default="false"';
+                        initialOnly = value == 'true';
+                    }
+                    else if (depth == 0 && attr == 'SPXML-FORM') {
+                        if (StrLen(value) > 2048 || Trim(value) != value || !BtStartupXmlMatches(expressions, formPattern, value))
+                            throw 'Expected a local XMD form URL';
+                        plan.formUrl = value;
+                    }
+                    else throw 'Unsupported startup XML attribute: ' + attr;
+                } while (reader.MoveToNextAttribute());
+                reader.MoveToElement();
+            }
+            if (initialOnly) {
+                if (depth == 0 || (depth == 1 && name == 'id') || mode != 'auto')
+                    throw 'default="true" requires a scalar field without an identity or bt-mode control: ' + name;
+                mode = 'default';
+            }
+            node = {name:name, mode:mode, parentIndex:-1, ordinal:0, count:1, hasElements:false,
+                hasText:false, text:'', integerValid:true, integer:'', realValid:false, date:''};
+            if (depth == 0) {
+                if (name != objectType) throw 'Startup XML root must match object type directory';
+                plan.root = name;
+                group = {count:1};
+            }
+            else {
+                parent = frames[depth - 1];
+                parent.node.hasElements = true;
+                node.parentIndex = parent.index;
+                key = '$' + name;
+                try { group = parent.groups[key]; } catch (missing) { group = undefined; }
+                if (group == undefined) { group = {count:0}; parent.groups[key] = group; }
+                node.ordinal = group.count;
+                group.count++;
+            }
+            plan.nodes.push(node);
+            siblingGroups.push(group);
+            frame = {index:index,node:node,groups:{},chunks:[]};
+            if (depth == ArrayCount(frames)) frames.push(frame);
+            else frames[depth] = frame;
+            if (!reader.IsEmptyElement) continue;
+        }
+        else if (kind == 'EndElement') {
+            frame = frames[depth];
+            node = frame.node;
+        }
+        else throw 'Unsupported startup XML node: ' + kind;
+
+        node.text = frame.chunks.join('');
+        text = Trim(node.text);
+        node.hasText = text != '';
+        if (node.hasText) {
+            if (BtStartupXmlMatches(expressions, integerPattern, text)) node.integer = BtStartupXmlInteger(text);
+            node.integerValid = node.integer != '';
+            node.realValid = BtStartupXmlMatches(expressions, realPattern, text);
+            node.date = BtStartupXmlDate(expressions, text, datePattern);
+        }
+        if (node.mode == 'clear' && (node.hasElements || node.text != '')) throw 'XML clear requires an empty placeholder';
+        if (depth == 1 && node.name == 'id') {
+            if (documentMode == 'create' || idSeen || node.hasElements || node.integer != idDecimalString) throw 'Startup XML id must match its filename';
+            idSeen = true;
+        }
+    }
+    if (plan.root == '') throw 'Startup XML requires a root element';
+    for (i = 0; i < ArrayCount(plan.nodes); i++) plan.nodes[i].count = siblingGroups[i].count;
+    return plan;
+}
+
+// Fixed-ID project objects. Input XML and native merge semantics are provided by
+// startup-xml.bs and the SDK's object-patch.bs in the same code library.
+function BtStartupCheckKey(objectType, id) {
+    var letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_';
+    var allowed = letters;
+    var i; var count = StrCharCount(objectType);
+    if (count == 0) throw 'Empty object type';
+    for (i = 0; i < count; i++) {
+        if (i == 1) allowed = letters + '0123456789';
+        if (!StrContains(allowed, StrCharRangePos(objectType, i, i + 1)))
+            throw 'Invalid object type: ' + objectType;
+    }
+    if (DataType(id) != 'string' || StrLen(id) == 0 || StrLen(id) > 20 || id == '0' || StrInt(Int(id)) != id)
+        throw 'Expected a canonical positive decimal object ID: ' + id;
+}
+
+function BtStartupOpen(id, url) {
+    try { return OpenDoc(url); }
+    catch (openError) {
+        var message = String(openError);
+        // SQL storage reports the missing object ID. Physical storage reports
+        // the missing file. An unreadable document or form must never be replaced.
+        var missing = StrBegins(message, 'unibridge error: spxml_err:#2 Object not found') &&
+            StrContains(message, 'LoadObjectUrl: ' + id + '`');
+        if (!missing && !DefaultDb.UseSqlStorage)
+            missing = StrBegins(message, 'File not found\r\n') || StrBegins(message, 'Файл не найден\r\n');
+        if (!missing || UrlExists(url)) throw openError;
+        return undefined;
+    }
+}
+
+function BtStartupCheckDoc(doc, id, objectType, formUrl) {
+    if (StrInt(doc.DocID) != id || StrInt(doc.TopElem.Child('id').Value) != id)
+        throw 'Object identity differs from the requested ID';
+    if (doc.TopElem.Name != objectType || FetchForm(doc.FormUrl).Url != formUrl)
+        throw 'Object ID belongs to a different form';
+}
+
+function BtStartupCheckFields(form, nodes) {
+    var fields = [form.TopElem]; var field; var node; var i;
+    field = fields[0].OptChild('id');
+    if (field == undefined || field.Type != 'integer' || field.IsMultiple || field.IsMethod || field.IsTemp)
+        throw 'Selected form has no persistent integer object identity';
+    for (i = 0; i < ArrayCount(nodes); i++) {
+        node = nodes[i];
+        if (i > 0) {
+            field = fields[node.parentIndex].OptChild(node.name);
+            if (field == undefined) throw 'Unknown XML field: ' + node.name;
+            if (node.mode == 'default') {
+                if (field.Type == '' || field.IsMultiple) throw 'Scalar default requires a singleton scalar field: ' + node.name;
+                if (fields[node.parentIndex].IsMultiple && fields[node.parentIndex].PrimaryKeyName == node.name)
+                    throw 'Scalar default cannot be applied to a primary key: ' + node.name;
+            }
+            fields.push(field);
+        }
+        else field = fields[0];
+        if (field.Type == '' && node.hasText) throw 'Structure XML field contains text: ' + node.name;
+        if (field.Type != '' && node.hasElements) throw 'Scalar XML field contains elements: ' + node.name;
+        if (!field.IsMultiple && node.count > 1) throw 'Repeated singleton XML field: ' + node.name;
+    }
+}
+
+function BtStartupRegisteredForm(objectType) {
+    if (DefaultDb.UseObjectTypes) return DefaultDb.GetObjectFormUrl(objectType);
+    var entry = common.exchange_object_types.GetOptChildByKey(objectType);
+    if (entry == undefined) throw 'Unregistered object type: ' + objectType;
+    var url = String(entry.form_url.Value);
+    if (url == '') url = tools.get_object_form_url(objectType, false);
+    return url;
+}
+
+function BtStartupPrepare(xmlText, result) {
+    var id = result.id; var objectType = result.objectType;
+    BtStartupCheckKey(objectType, id);
+    var input = BtReadStartupXml(xmlText, objectType, id);
+    var formUrl = BtStartupRegisteredForm(objectType);
+    var form = FetchForm(formUrl);
+    if (input.formUrl != '' && input.formUrl != formUrl && input.formUrl != form.Url)
+        throw 'SPXML-FORM does not match the registered object form';
+    if (input.root != objectType || form.TopElem.Name != objectType || form.IsCatalog)
+        throw 'XML root, object directory and object form must agree';
+    BtStartupCheckFields(form, input.nodes);
+    var source = CreateElemByFormElem(form.TopElem);
+    BtPatchLoadSource(source, input.nodes);
+    result.phase = 'read';
+    var url = UrlFromDocID(Int(id));
+    // Some native providers mask off bit 63 when producing an object URL.
+    if (StrInt(DocIDFromUrl(url)) != id) throw 'Native object URL cannot represent this object ID';
+    var candidate = BtStartupOpen(id, url);
+    var exists = candidate != undefined;
+    var original = '';
+    if (exists) {
+        BtStartupCheckDoc(candidate, id, objectType, form.Url);
+        original = candidate.TopElem.Xml;
+    }
+    else candidate = OpenNewDoc(form.Url);
+    result.phase = 'patch';
+    BtPatchDocument(candidate.TopElem, source, input.nodes, !exists, false);
+    result.changed = !exists || candidate.TopElem.Xml != original;
+    return {url:url,formUrl:form.Url,schema:form.TopElem.Xml,source:source,nodes:input.nodes,
+        exists:exists,original:original,candidate:candidate};
+}
+
+function BtStartupRecheck(plan, result) {
+    var id = result.id; var objectType = result.objectType;
+    if (!plan.exists && !result.dryRun) {
+        result.phase = 'bind';
+        plan.candidate.BindToDb(DefaultDb, Int(id));
+        BtStartupCheckDoc(plan.candidate, id, objectType, plan.formUrl);
+    }
+    result.phase = 'recheck';
+    var fresh = BtStartupOpen(id, plan.url);
+    if (plan.exists != (fresh != undefined) || FetchForm(plan.formUrl).TopElem.Xml != plan.schema)
+        throw 'Object existence or form changed before Save';
+    if (plan.exists) {
+        BtStartupCheckDoc(fresh, id, objectType, plan.formUrl);
+        if (fresh.TopElem.Xml != plan.original) throw 'Object changed before Save';
+    }
+}
+
+function BtStartupReadback(plan, result) {
+    result.phase = 'readback';
+    var fresh = OpenDoc(plan.url);
+    BtStartupCheckDoc(fresh, result.id, result.objectType, plan.formUrl);
+    var savedXml = fresh.TopElem.Xml;
+    BtPatchDocument(fresh.TopElem, plan.source, plan.nodes, false, true);
+    if (fresh.TopElem.Xml != savedXml) throw 'Readback differs from the requested patch';
+}
+
+function BtStartupFinish(plan, result) {
+    BtStartupRecheck(plan, result);
+    if (!result.changed) result.status = 'unchanged';
+    else if (result.dryRun) result.status = plan.exists ? 'would_update' : 'would_create';
+    else {
+        result.phase = 'save';
+        result.writeStatus = 'unknown';
+        plan.candidate.Save();
+        result.writeStatus = 'saved';
+        BtStartupReadback(plan, result);
+        result.status = plan.exists ? 'updated' : 'created';
+    }
+    result.ok = true;
+    result.phase = 'done';
+    return result;
+}
+
+function BtStartupResult(objectType, id, dryRun) {
+    return {ok:false,id:id,objectType:objectType,status:'error',phase:'validate',changed:false,
+        dryRun:dryRun,writeStatus:'not_attempted'};
+}
+
+function BtApplyStartupObject(xmlText, objectType, id, dryRun) {
+    var result = BtStartupResult(objectType, id, dryRun);
+    try { return BtStartupFinish(BtStartupPrepare(xmlText, result), result); }
+    catch (err) { result.error = StrLeftCharRange(String(err), 2000); return result; }
+}
+
+function BtStartupFiles(directoryUrls) {
+    var files = []; var i; var j; var k; var base; var entries; var typeDir; var children; var path;
+    var objectType; var name; var id;
+    for (i = 0; i < ArrayCount(directoryUrls); i++) {
+        base = UrlToFilePath(directoryUrls[i]);
+        if (!IsDirectory(base)) throw 'Missing deployed objects directory: ' + base;
+        entries = ArraySort(ReadDirectoryByPath(base), 'This', '+');
+        for (j = 0; j < ArrayCount(entries); j++) {
+            typeDir = entries[j];
+            if (!IsDirectory(typeDir)) {
+                if (StrEnds(typeDir, '.xml', true)) throw 'Missing object type directory: ' + typeDir;
+                continue;
+            }
+            objectType = FileName(typeDir);
+            children = ArraySort(ReadDirectoryByPath(typeDir), 'This', '+');
+            for (k = 0; k < ArrayCount(children); k++) {
+                path = children[k]; name = FileName(path);
+                if (IsDirectory(path)) throw 'Unexpected nested object directory: ' + path;
+                if (!StrEnds(name, '.xml', true)) continue;
+                if (!StrEnds(name, '.xml')) throw 'Expected .xml object filename: ' + path;
+                id = StrLeftCharRange(name, StrCharCount(name) - 4);
+                try { BtStartupCheckKey(objectType, id); }
+                catch (invalidKey) { throw 'Invalid startup object path ' + path + ': ' + String(invalidKey); }
+                files.push({path:path,objectType:objectType,id:id});
+            }
+        }
+    }
+    return ArraySort(files, 'This.path', '+');
+}
+
+function BtLoadStartupObjects(directoryUrls) {
+    var files; var seen = {}; var plans = []; var results = []; var i; var file; var result; var message;
+    try {
+        files = BtStartupFiles(directoryUrls);
+        for (i = 0; i < ArrayCount(files); i++) {
+            file = files[i];
+            if (BtPatchLookup(seen, file.id) != undefined)
+                throw 'Duplicate startup object ID ' + file.id + ' in ' + seen['$' + file.id] + ' and ' + file.path;
+            seen['$' + file.id] = file.path;
+        }
+        // Keep the prepared documents and snapshots through preflight. A malformed
+        // later XML or a form conflict is reported before any object is saved.
+        for (i = 0; i < ArrayCount(files); i++) {
+            file = files[i]; result = BtStartupResult(file.objectType, file.id, false);
+            // One byte beyond the XML size limit lets the reader reject an oversized
+            // file without allocating an unbounded physical read.
+            plans.push(BtStartupPrepare(LoadFileDataRange(file.path, 0, 262145), result));
+            results.push(result);
+        }
+        for (i = 0; i < ArrayCount(plans); i++) {
+            file = files[i]; result = results[i];
+            BtStartupFinish(plans[i], result);
+            alert('BorisType objects ' + file.path + ': ' + result.status);
+        }
+    }
+    catch (err) {
+        message = 'BorisType objects';
+        if (result != undefined)
+            message += ' ' + file.path + ' ID ' + file.id + ' (' + result.phase + ', ' + result.writeStatus + ')';
+        message += ': ' + StrLeftCharRange(String(err), 2000);
+        alert(message);
+        throw message;
+    }
+    return results;
+}
+
+// Compiled into the component's private code library alongside the startup patcher.
+function BtCliPrepare(xml, objectType, id, dryRun) {
+    var result = BtStartupResult(objectType, id, dryRun);
+    var state = {result:result, needsSave:false};
+    try {
+        var plan = BtStartupPrepare(xml, result);
+        var node;
+        for (node in plan.nodes) {
+            if (node.parentIndex == 0 && node.name == 'doc_info') throw 'doc_info is maintained by WebSoft';
+        }
+        BtStartupRecheck(plan, result);
+        if (result.changed && !dryRun) {
+            state.plan = plan;
+            state.candidate = plan.candidate;
+            state.needsSave = true;
+        } else {
+            result.status = !result.changed ? 'unchanged' : (plan.exists ? 'would_update' : 'would_create');
+            result.phase = 'done';
+            result.ok = true;
+        }
+    }
+    catch (err) { result.error = StrLeftCharRange(String(err), 2000); }
+    state.receipt = EncodeJson(result);
+    return state;
+}
+
+function BtCliReadback(state) {
+    var result = state.result;
+    result.writeStatus = 'saved';
+    try {
+        BtStartupReadback(state.plan, result);
+        result.status = state.plan.exists ? 'updated' : 'created';
+        result.phase = 'done';
+        result.ok = true;
+    }
+    catch (err) { result.error = StrLeftCharRange(String(err), 2000); }
+    return EncodeJson(result);
+}
+
+// Native JSON objects can throw when an optional property is absent.
+function BtObjectOption(req, key) {
+    try { return req[key]; } catch (missing) { return undefined; }
+}
+
+// Same XMD URLs accepted by the SDK's object reads.
+function BtObjectFormUrlAllowed(url) {
+    var start = StrBegins(url, 'x-local://') ? 10 : StrBegins(url, 'x-app://') ? 8 : 0;
+    var length = StrLen(url);
+    if (start == 0 || length > 2048 || length <= start + 4 || !StrEnds(url, '.xmd')) return false;
+    var allowed = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~!$&()+,@%/-';
+    var i;
+    for (i = start; i < length - 4; i++)
+        if (!StrContains(allowed, StrRangePos(url, i, i + 1))) return false;
+    return true;
+}
+
+function BtCheckObjectRevision(req, formUrl, schemaXml, xml) {
+    var expected = BtObjectOption(req, 'ifMatch');
+    if (expected == undefined) return;
+    var encoded = EncodeJson([formUrl, schemaXml, xml]);
+    if (StrLowerCase(HexData(SHA256(encoded))) != expected) throw 'Object revision mismatch';
+}
+
+// XML stays data. A by-ID mutation captures its baseline on this node.
+function BtObjectOperation(_obReq) {
+    return BtPrepareOrSaveObject(_obReq, false);
+}
+
+function BtPrepareOrSaveObject(_obReq, prepareOnly) {
+    var _obPhase = 'read';
+    var _obWriteStatus = 'not_attempted';
+    var _obCode = 'PlatformError';
+    var _obId = '';
+    var _obDoc;
+    var _obForm;
+    var _obFormUrl;
+    var _obSchema;
+    var _obXml;
+    var _obNode;
+    var _obField;
+    var _obSegment;
+    var _obIndex;
+    var _obPathIndex;
+    var fields = [];
+    var _obCandidate;
+    var _obMessage;
+    var _obPatch = _obReq.operation == 'patch_object';
+    var _obSource; var _obChanged;
+    var byId = BtObjectOption(_obReq, 'byId') == true;
+    var expected;
+    try {
+        if (_obReq.operation == 'get_form') {
+            _obForm = FetchForm(_obReq.formUrl);
+            _obSchema = _obForm.TopElem.Xml;
+            _obCode = 'OutputLimit';
+            if (StrCharCount(_obSchema) > 262144) throw 'Form XML exceeds the output limit';
+            return {ok:true,formUrl:_obForm.Url,root:_obForm.TopElem.Name,xml:_obSchema};
+        }
+        if (_obReq.operation == 'get_object' || _obReq.mode == 'replace' || _obPatch) {
+            _obId = _obReq.id;
+            _obDoc = OpenDoc(UrlFromDocID(Int(_obId)));
+            _obFormUrl = _obDoc.FormUrl;
+        }
+        else _obFormUrl = _obReq.formUrl;
+        if (byId && !BtObjectFormUrlAllowed(_obFormUrl)) throw 'Expected a local document form';
+        if (prepareOnly && _obFormUrl != _obReq.formUrl) throw 'Object form differs from the admitted form';
+        _obForm = FetchForm(_obFormUrl);
+        _obSchema = _obForm.TopElem.Xml;
+        _obCode = 'OutputLimit';
+        if ((_obPatch || byId ? StrLen(_obSchema) : StrCharCount(_obSchema)) > 262144) throw 'Form XML exceeds the output limit';
+        if (_obReq.operation == 'get_object') {
+            _obXml = _obDoc.TopElem.Xml;
+            if (StrCharCount(_obXml) > 262144) throw 'Object XML exceeds the output limit';
+            return {ok:true,id:StrInt(_obDoc.DocID),formUrl:_obFormUrl,root:_obDoc.TopElem.Name,xml:_obXml,schemaXml:_obSchema};
+        }
+        _obPhase = 'validate';
+        if (_obReq.mode == 'replace' || _obPatch) {
+            _obCode = 'Conflict';
+            if (byId) {
+                var declaredForm = BtObjectOption(_obReq, 'formUrl');
+                if (StrInt(_obDoc.DocID) != _obId || _obDoc.TopElem.Name != _obForm.TopElem.Name ||
+                    (declaredForm != undefined && declaredForm != _obFormUrl))
+                    throw 'Document identity or form mismatch';
+                expected = {xml:_obDoc.TopElem.Xml, formUrl:_obFormUrl, schemaXml:_obSchema};
+                _obCode = 'OutputLimit';
+                if (StrLen(expected.xml) > 262144) throw 'Object XML exceeds the output limit';
+                _obCode = 'Conflict';
+                BtCheckObjectRevision(_obReq, _obFormUrl, _obSchema, expected.xml);
+            }
+            else {
+                expected = _obReq.expected;
+                if (_obDoc.TopElem.Xml != expected.xml || _obFormUrl != expected.formUrl || _obSchema != expected.schemaXml)
+                    throw 'Object or form changed since the full read';
+            }
+        }
+        _obCode = 'InvalidXml';
+        if (_obReq.root != _obForm.TopElem.Name) throw 'Input XML root does not match the selected form';
+        if (_obForm.TopElem.OptChild('id') == undefined) throw 'Selected form has no object identity field';
+        for (_obIndex = 0; _obIndex < ArrayCount(_obReq.nodes); _obIndex++) {
+            _obNode = _obReq.nodes[_obIndex];
+            _obField = _obForm.TopElem;
+            if (prepareOnly) {
+                if (_obIndex > 0) _obField = fields[_obNode.parentIndex].OptChild(_obNode.name);
+                if (_obField == undefined) throw 'Unknown XML field in input';
+                fields.push(_obField);
+                if (_obIndex > 0 && (_obField.IsTemp || _obField.SubType == 'binary')) throw 'Unsupported temporary or binary field';
+            } else {
+                for (_obPathIndex = 0; _obPathIndex < ArrayCount(_obNode.path); _obPathIndex++) {
+                    _obSegment = _obNode.path[_obPathIndex];
+                    _obField = _obField.OptChild(_obSegment);
+                    if (_obField == undefined) throw 'Unknown XML field in input';
+                }
+            }
+            if (_obPatch && _obField.Type == '' && _obNode.hasText) throw 'Structure XML field contains text';
+            if (_obField.IsMethod) throw 'XML input contains a method/property';
+            if (_obNode.count > 1 && !_obField.IsMultiple) throw 'Repeated singleton XML field';
+            if (_obNode.hasElements && ArrayCount(_obField) == 0) throw 'Scalar XML field contains elements';
+            if (ArrayCount(_obField) != 0 && _obNode.hasText) throw 'Structure XML field contains text';
+            if (_obField.Type == 'integer' && !_obNode.integerValid) throw 'Invalid integer XML value';
+        }
+        _obCode = 'PlatformError';
+        _obPhase = 'load';
+        if (_obPatch) {
+            _obSource = CreateElemByFormElem(_obForm.TopElem);
+            _obCode = 'InvalidXml';
+            BtPatchLoadSource(_obSource, _obReq.nodes);
+            _obCandidate = _obDoc;
+            BtApplyObjectPatch(_obCandidate.TopElem, _obSource, _obReq.nodes);
+            _obXml = _obCandidate.TopElem.Xml;
+            _obCode = 'OutputLimit';
+            if (StrLen(_obXml) > 262144) throw 'Candidate XML exceeds the output limit';
+            _obChanged = _obXml != expected.xml;
+        }
+        else if (_obReq.mode == 'create') {
+            _obCandidate = OpenNewDoc(_obFormUrl);
+            _obCandidate.TopElem.LoadData(_obReq.xml);
+        }
+        else _obCandidate = OpenDocFromStr(_obReq.xml, 'form=' + _obFormUrl);
+        if (!_obPatch) {
+            _obPhase = 'bind';
+            if (_obReq.mode == 'create') _obCandidate.BindToDb(DefaultDb);
+            else _obCandidate.BindToDb(DefaultDb, Int(_obId));
+            _obId = StrInt(_obCandidate.DocID);
+        }
+        if (_obReq.mode == 'replace' || _obPatch) {
+            // Check again after load/bind, immediately before Save. Still not an atomic CAS.
+            _obPhase = 'validate';
+            _obCode = 'Conflict';
+            _obDoc = OpenDoc(UrlFromDocID(Int(_obId)));
+            if (_obDoc.TopElem.Xml != expected.xml || _obDoc.FormUrl != expected.formUrl || FetchForm(_obDoc.FormUrl).TopElem.Xml != expected.schemaXml)
+                throw 'Object or form changed before Save';
+        }
+        if (_obPatch && (_obReq.dryRun || !_obChanged))
+            return {ok:true,id:_obId,formUrl:_obFormUrl,root:_obReq.root,xml:_obXml,changed:_obChanged,dryRun:_obReq.dryRun,writeStatus:'not_attempted'};
+        // Full replacement may round-trip the original platform audit data.
+        if ((prepareOnly || byId) && _obReq.mode == 'replace' && _obForm.TopElem.OptChild('doc_info') != undefined) {
+            if (BtObjectOption(_obReq, 'hasAudit') && _obCandidate.TopElem.doc_info.Xml != _obDoc.TopElem.doc_info.Xml)
+                throw 'doc_info is maintained by WebSoft';
+            _obCandidate.TopElem.doc_info.AssignElem(_obDoc.TopElem.doc_info);
+        }
+        if (prepareOnly) return {candidate:_obCandidate, id:_obId};
+        _obPhase = 'save';
+        _obCode = 'PlatformError';
+        _obWriteStatus = 'unknown';
+        _obCandidate.Save();
+        _obWriteStatus = 'saved';
+        _obPhase = 'readback';
+        _obDoc = OpenDoc(UrlFromDocID(Int(_obId)));
+        _obXml = _obDoc.TopElem.Xml;
+        _obCode = 'OutputLimit';
+        if ((_obPatch || byId ? StrLen(_obXml) : StrCharCount(_obXml)) > 262144) throw 'Saved object XML exceeds the output limit; reread independently';
+        if (_obPatch) return {ok:true,id:_obId,formUrl:_obDoc.FormUrl,root:_obDoc.TopElem.Name,xml:_obXml,changed:_obChanged,dryRun:false,writeStatus:'saved'};
+        return {ok:true,id:_obId,formUrl:_obDoc.FormUrl,root:_obDoc.TopElem.Name,xml:_obXml,writeStatus:'saved'};
+    }
+    catch (_obError) {
+        _obMessage = String(_obError);
+        if (StrCharCount(_obMessage) > 2000) _obMessage = StrLeftCharRange(_obMessage, 2000);
+        return {ok:false,id:_obId,phase:_obPhase,writeStatus:_obWriteStatus,error:{code:_obCode,message:_obMessage}};
+    }
+}
+
+function BtDeleteObject(req) {
+    return BtDeleteObjectOfType(req, null);
+}
+
+function BtDeleteObjectOfType(req, root) {
+    var phase = 'read';
+    var code = 'PlatformError';
+    var status = 'not_attempted';
+    var url;
+    var doc;
+    var message;
+    try {
+        url = UrlFromDocID(Int(req.id));
+        doc = OpenDoc(url);
+        phase = 'validate';
+        code = 'Conflict';
+        if (StrInt(doc.DocID) != req.id || (root != null && doc.TopElem.Name != root))
+            throw 'Document identity or form mismatch';
+        if (BtObjectOption(req, 'byId') == true) {
+            var admittedForm = BtObjectOption(req, 'formUrl');
+            if (!BtObjectFormUrlAllowed(doc.FormUrl) || (admittedForm != undefined && doc.FormUrl != admittedForm))
+                throw 'Expected a local document form';
+            var form = FetchForm(doc.FormUrl);
+            if (form.TopElem.Name != doc.TopElem.Name) throw 'Document form mismatch';
+            var schema = form.TopElem.Xml;
+            var xml = doc.TopElem.Xml;
+            code = 'OutputLimit';
+            if (StrLen(xml) > 262144 || StrLen(schema) > 262144) throw 'Object or form XML exceeds the output limit';
+            code = 'Conflict';
+            BtCheckObjectRevision(req, doc.FormUrl, schema, xml);
+        }
+        else if (doc.FormUrl != req.formUrl || doc.TopElem.Xml != req.xml || FetchForm(doc.FormUrl).TopElem.Xml != req.schemaXml)
+            throw 'Object or form changed since the full read';
+
+        phase = 'delete';
+        code = 'PlatformError';
+        status = 'unknown';
+        DeleteDoc(url, false);
+        return {ok:true,id:req.id,mode:'trash',deleteStatus:'deleted'};
+    }
+    catch (error) {
+        message = String(error);
+        if (StrCharCount(message) > 2000) message = StrLeftCharRange(message, 2000);
+        return {ok:false,id:req.id,phase:phase,deleteStatus:status,error:{code:code,message:message}};
+    }
+}
+
+// The component admits the form and supplies its native root. Rebuild the XML
+// plan here for both snapshot and by-ID requests.
+function BtPrepareHttpMutation(metadata, root, xml, expectedXml, expectedSchema) {
+    var req = ParseJson(metadata);
+    req.xml = xml;
+    if (!req.HasProperty('byId') && req.mode != 'create')
+        req.expected = {formUrl:req.formUrl, xml:expectedXml, schemaXml:expectedSchema};
+    try {
+        var plan = BtReadDocumentXml(req.xml, root, req.id, req.mode);
+        if (plan.formUrl != '' && plan.formUrl != req.formUrl) throw 'XML form does not match admitted form';
+        req.nodes = plan.nodes;
+        req.root = root;
+        req.operation = req.mode == 'patch' ? 'patch_object' : 'save_object';
+        req.hasAudit = false;
+        var node;
+        for (node in req.nodes) {
+            if (node.parentIndex == 0 && node.name == 'doc_info') {
+                if (req.mode != 'replace') throw 'doc_info is maintained by WebSoft';
+                req.hasAudit = true;
+            }
+        }
+        var prepared = BtPrepareOrSaveObject(req, true);
+        if (prepared.HasProperty('candidate')) return {needsSave:true,candidate:prepared.candidate,id:prepared.id};
+        return {needsSave:false,receipt:EncodeJson(prepared)};
+    } catch (err) {
+        return {needsSave:false,receipt:EncodeJson({ok:false,id:req.id,phase:'validate',writeStatus:'not_attempted',
+            error:{code:'InvalidXml',message:StrLeftCharRange(String(err),2000)}})};
+    }
+}
+
+function BtTrashHttpObject(metadata, root, expectedXml, expectedSchema) {
+    var req = ParseJson(metadata);
+    req.xml = expectedXml;
+    req.schemaXml = expectedSchema;
+    return EncodeJson(BtDeleteObjectOfType(req, root));
+}

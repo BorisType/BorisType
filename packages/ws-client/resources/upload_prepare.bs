@@ -1,4 +1,4 @@
-var dest_path = '{{destination}}';
+var dest_path = '${destination}';
 try {
     dest_path = UrlToFilePath(dest_path);
 } catch (err) {}

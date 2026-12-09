@@ -15,7 +15,11 @@ for (var btRuntimeIndex = 0; btRuntimeIndex < ArrayCount(btRuntimeRequest.files)
     try {
         if (!FilePathExists(btRuntimeDestination)) {
             PutFileData(btRuntimeTemporary, Base64Decode(btRuntimeFile.base64));
-            if (!FilePathExists(btRuntimeDestination)) MoveFile(btRuntimeTemporary, btRuntimeDestination);
+            try {
+                if (!FilePathExists(btRuntimeDestination)) MoveFile(btRuntimeTemporary, btRuntimeDestination);
+            } catch (btRuntimeMoveError) {
+                if (!FilePathExists(btRuntimeDestination)) throw btRuntimeMoveError;
+            }
         }
         btRuntimeResult[btRuntimeFile.path] = Base64Encode(LoadFileData(btRuntimeDestination));
     } catch (btRuntimeError) {

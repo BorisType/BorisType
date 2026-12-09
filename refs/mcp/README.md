@@ -26,7 +26,7 @@ immutable артефакты и точные границы native acceptance; �
 | Как работают partial XML, повторы без Save и Date wall time               | [XML patch](xml-object-patch.md)                        | [Native SDK receipt](../research/mcp/object-patch/acceptance.json), [native stdio receipt](../research/mcp/object-patch/stdio-acceptance.json) |
 | Что Save делает относительно XMD/XMS/UI/claims                            | [Object model/lifecycle](../platform/object-model.md)   | [XMS source audit](../research/mcp/10-object-model/xms-and-business-logic.md)                                                                  |
 
-Серверный BorisScript: [execution, диагностика и неизвестный исход](execution.md),
+Серверный BorisScript: [исполнение, фазы ошибок и неизвестный исход](execution.md),
 [native timeout acceptance](execution.md#native-проверка-2026-11-17) и
 [запуск существующего агента](execution.md#запуск-существующего-серверного-агента).
 [Штатные точки входа](executable-objects.md) для выборок, удалённых действий,

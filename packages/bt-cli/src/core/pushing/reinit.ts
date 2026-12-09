@@ -62,7 +62,7 @@ export async function reinitModules(evaluator: Evaluator, distPath: string): Pro
       await evaluator.evalCode(script.code + "\nreturn;");
       logger.info(`✅ Successfully executed init for ${script.name}`);
     } catch (error) {
-      logger.error(`❌ Error executing init for ${script.name}: ${(error as Error).message}`);
+      throw new Error(`Error executing init for ${script.name}: ${(error as Error).message}`, { cause: error });
     }
   }
 }

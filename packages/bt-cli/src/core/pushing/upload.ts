@@ -23,17 +23,16 @@ export async function uploadDist(evaluator: Evaluator, distPath: string, onProgr
     evaluator,
     path: distPath + "/*",
     destination: "x-local://",
+    rejectSpecialEntries: Boolean(evaluator.directFileCall),
   });
-
   await uploader.prepare();
-  await uploader.upload(
-    onProgress ??
-      ((uploaded: number, total: number) => {
-        logger.info(`📦 Progress: ${((uploaded / total) * 100).toFixed(2)}%`);
-      }),
-  );
-  const urls = await uploader.finish();
-
-  logger.info(`✅ Uploaded ${urls.length} file(s)`);
-  return urls;
+  try {
+    await uploader.upload(onProgress ?? ((uploaded, total) => logger.info(`📦 Progress: ${((uploaded / total) * 100).toFixed(2)}%`)));
+    const urls = await uploader.finish();
+    logger.info(`✅ Uploaded ${urls.length} file(s)`);
+    return urls;
+  } catch (error) {
+    await uploader.cancel().catch(() => {});
+    throw error;
+  }
 }

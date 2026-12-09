@@ -1,0 +1,36 @@
+// The component admits the form and supplies its native root. Rebuild the XML
+// plan here for both snapshot and by-ID requests.
+function BtPrepareHttpMutation(metadata, root, xml, expectedXml, expectedSchema) {
+    var req = ParseJson(metadata);
+    req.xml = xml;
+    if (!req.HasProperty('byId') && req.mode != 'create')
+        req.expected = {formUrl:req.formUrl, xml:expectedXml, schemaXml:expectedSchema};
+    try {
+        var plan = BtReadDocumentXml(req.xml, root, req.id, req.mode);
+        if (plan.formUrl != '' && plan.formUrl != req.formUrl) throw 'XML form does not match admitted form';
+        req.nodes = plan.nodes;
+        req.root = root;
+        req.operation = req.mode == 'patch' ? 'patch_object' : 'save_object';
+        req.hasAudit = false;
+        var node;
+        for (node in req.nodes) {
+            if (node.parentIndex == 0 && node.name == 'doc_info') {
+                if (req.mode != 'replace') throw 'doc_info is maintained by WebSoft';
+                req.hasAudit = true;
+            }
+        }
+        var prepared = BtPrepareOrSaveObject(req, true);
+        if (prepared.HasProperty('candidate')) return {needsSave:true,candidate:prepared.candidate,id:prepared.id};
+        return {needsSave:false,receipt:EncodeJson(prepared)};
+    } catch (err) {
+        return {needsSave:false,receipt:EncodeJson({ok:false,id:req.id,phase:'validate',writeStatus:'not_attempted',
+            error:{code:'InvalidXml',message:StrLeftCharRange(String(err),2000)}})};
+    }
+}
+
+function BtTrashHttpObject(metadata, root, expectedXml, expectedSchema) {
+    var req = ParseJson(metadata);
+    req.xml = expectedXml;
+    req.schemaXml = expectedSchema;
+    return EncodeJson(BtDeleteObjectOfType(req, root));
+}

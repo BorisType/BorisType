@@ -28,19 +28,19 @@ export async function hashRemotePackage(e: WshcmEvaluator, operationId: string, 
 export async function uploadPackage(
   e: WshcmEvaluator,
   operationId: string,
-  artifact: Pick<PackageArtifact, "localPath" | "sizeBytes" | "sha256">,
+  source: Pick<PackageArtifact, "localPath" | "sizeBytes" | "sha256"> | { bytes: Buffer; sha256: string },
 ): Promise<PackageOperation> {
   let lastKnownOperation: PackageOperation | undefined;
   const uploadReceipt = operationResult.extend({ operationId: z.literal(operationId), operation: z.literal("upload") });
   try {
     lastKnownOperation = await packageNative(e, { operation: "upload", operationId }, uploadReceipt);
-    const file = await open(artifact.localPath, "r");
+    const sizeBytes = "bytes" in source ? source.bytes.length : source.sizeBytes;
+    const file = "localPath" in source ? await open(source.localPath, "r") : undefined;
     try {
-      for (let start = 0; start < artifact.sizeBytes; start += chunkBytes) {
-        const end = Math.min(start + chunkBytes, artifact.sizeBytes);
-        const data = Buffer.alloc(end - start);
-        const { bytesRead } = await file.read(data, 0, data.length, start);
-        if (bytesRead !== data.length) throw new Error("Package source changed");
+      for (let start = 0; start < sizeBytes; start += chunkBytes) {
+        const end = Math.min(start + chunkBytes, sizeBytes);
+        const data = "bytes" in source ? source.bytes.subarray(start, end) : Buffer.alloc(end - start);
+        if (file && (await file.read(data, 0, data.length, start)).bytesRead !== data.length) throw new Error("Package source changed");
         const result = await packageNative(
           e,
           { operation: "write_chunk", operationId, start, end, data: data.toString("base64") },
@@ -49,12 +49,11 @@ export async function uploadPackage(
         if (result.sizeBytes !== end) throw new Error("Package upload size mismatch");
       }
     } finally {
-      await file.close();
+      await file?.close();
     }
-    if ((await hashRemotePackage(e, operationId, artifact.sizeBytes)) !== artifact.sha256) throw new Error("Package upload hash mismatch");
     return await packageNative(
       e,
-      { operation: "seal_upload", operationId, sizeBytes: artifact.sizeBytes, sha256: artifact.sha256 },
+      { operation: "seal_upload", operationId, sizeBytes, sha256: source.sha256 },
       uploadReceipt.extend({ accountId: z.literal(lastKnownOperation.accountId), targetId: z.literal(lastKnownOperation.targetId) }),
     );
   } catch (error) {

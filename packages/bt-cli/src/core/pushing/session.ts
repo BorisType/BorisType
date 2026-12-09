@@ -59,6 +59,7 @@ export class DeploySession {
    */
   async initialize(): Promise<void> {
     this.client = new WshcmClient({
+      transport: this.connectionOptions.transport,
       overHttps: this.connectionOptions.https,
       host: this.connectionOptions.host,
       port: this.connectionOptions.port,
@@ -66,10 +67,8 @@ export class DeploySession {
       password: this.connectionOptions.password,
     });
     await this.client.initialize();
-
     this.evaluator = this.client.createEvaluator();
-    await this.evaluator.initialize();
-
+    if (this.connectionOptions.transport !== "kestrel") await this.evaluator.initialize();
     this.initialized = true;
   }
 
@@ -88,7 +87,7 @@ export class DeploySession {
     try {
       await this.executePush(distPath);
     } catch (error) {
-      if (this.isNetworkError(error)) {
+      if (this.connectionOptions.transport !== "kestrel" && this.isNetworkError(error)) {
         logger.warning("⚠️ Network error during push, attempting reconnect...");
         try {
           await this.reconnect();
@@ -123,7 +122,11 @@ export class DeploySession {
    */
   private async executePush(distPath: string): Promise<void> {
     await uploadDist(this.evaluator!, distPath);
-    await reinitModules(this.evaluator!, distPath);
+    try {
+      await reinitModules(this.evaluator!, distPath);
+    } catch (cause) {
+      throw new Error("Files uploaded, activation failed. Check the stand before retrying: " + (cause as Error).message, { cause });
+    }
   }
 
   /**
@@ -142,6 +145,7 @@ export class DeploySession {
 
     // Пересоздаём клиент и evaluator
     this.client = new WshcmClient({
+      transport: this.connectionOptions.transport,
       overHttps: this.connectionOptions.https,
       host: this.connectionOptions.host,
       port: this.connectionOptions.port,

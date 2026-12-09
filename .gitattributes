@@ -38,3 +38,7 @@ refs/research/ws-client-runtime/observed/** -text
 
 # MCP connection recovery acceptance receipt.
 refs/research/mcp/connection-recovery/acceptance.json -text
+
+# The startup loader and packaged component are verified byte-for-byte on Windows and Linux.
+packages/ws-client/resources/kestrel/** -text
+packages/dotnet/probes/HttpMapping/Cli/release-inputs.json text eol=lf

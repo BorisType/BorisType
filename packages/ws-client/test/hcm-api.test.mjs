@@ -34,6 +34,111 @@ test("SDK rejects a read token issued by a different API instance", async () => 
   await assert.rejects(second.files.write({ path, mode: "overwrite", content: "new", readToken }), /ReadRequired/);
 });
 
+const edits = [{ oldText: "a", newText: "x" }];
+const preview = { apiVersion: 2, status: "dry_run", editsCount: 1, previousSha256: hash, sha256: "b".repeat(64), content: "xb" };
+const applied = { apiVersion: 2, status: "applied", editsCount: 1, previousSha256: hash, sha256: "b".repeat(64) };
+const written = { apiVersion: 2, bytesWritten: 5, sha256: "b".repeat(64) };
+
+test("SDK readText returns raw text metadata and preserves an existing partial grant", async () => {
+  let readCount = 0;
+  const { files } = new sdk.WshcmApi({
+    async directFileCall(method, url, options) {
+      assert.equal(method, "ReadJson");
+      assert.equal(url, path);
+      if (++readCount === 1) return slice(true);
+      assert.deepEqual(options, { startLine: 1, endLine: 1 });
+      return slice();
+    },
+  });
+  const { readToken } = await files.read({ path });
+  assert.deepEqual(await files.readText({ path, startLine: 1, endLine: 1 }), slice());
+  await assert.rejects(files.write({ path, readToken, mode: "overwrite", content: "x" }), /ReadRequired: Read the entire file/);
+  assert.equal(readCount, 2);
+});
+
+test("SDK text edit previews and commits in one managed call each", async () => {
+  const calls = [];
+  const { files } = new sdk.WshcmApi({
+    async directFileCall(method, url, options) {
+      calls.push([method, url, options]);
+      return options.dryRun ? preview : applied;
+    },
+  });
+  assert.deepEqual(await files.editText({ path, edits, expectedSha256: hash, dryRun: true }), preview);
+  assert.deepEqual(await files.editText({ path, edits }), applied);
+  assert.deepEqual(calls, [
+    ["EditTextJson", path, { edits, expectedSha256: hash, dryRun: true }],
+    ["EditTextJson", path, { edits, dryRun: false }],
+  ]);
+});
+
+test("SDK text writes create and overwrite with an optional original-byte hash", async () => {
+  const calls = [];
+  const { files } = new sdk.WshcmApi({
+    async directFileCall(method, url, options) {
+      calls.push([method, url, options]);
+      return written;
+    },
+  });
+  assert.deepEqual(await files.writeText({ path, content: "x" }), written);
+  assert.deepEqual(await files.writeText({ path, mode: "overwrite", content: "x" }), written);
+  assert.deepEqual(await files.writeText({ path, mode: "overwrite", content: "x", expectedSha256: hash }), written);
+  assert.deepEqual(calls, [
+    ["WriteTextJson", path, { mode: "create", content: "x" }],
+    ["WriteTextJson", path, { mode: "overwrite", content: "x" }],
+    ["WriteTextJson", path, { mode: "overwrite", content: "x", expectedSha256: hash }],
+  ]);
+});
+
+test("SDK queued text read observes the preceding write on the same API", async () => {
+  let content = "ab";
+  const { files } = new sdk.WshcmApi({
+    async directFileCall(method, url, options) {
+      if (method === "ReadJson") return { ...slice(), content };
+      await Promise.resolve();
+      content = options.content;
+      return written;
+    },
+  });
+  const [, result] = await Promise.all([files.writeText({ path, content: "xy", mode: "overwrite" }), files.readText({ path })]);
+  assert.equal(result.content, "xy");
+});
+
+test("SDK text inputs reject grants, bad hashes and hash preconditions for create", () => {
+  const schemas = sdk.fileTextSchemas;
+  assert.equal(schemas.read.safeParse({ path, readToken: "guess" }).success, false);
+  assert.equal(schemas.read.safeParse({ path, startLine: 3, endLine: 1 }).success, false);
+  assert.equal(schemas.write.safeParse({ path, content: "", expectedSha256: hash }).success, false);
+  assert.equal(schemas.write.safeParse({ path, content: "", mode: "overwrite", readToken: "guess" }).success, false);
+  assert.equal(schemas.edit.safeParse({ path, edits, expectedSha256: "bad" }).success, false);
+  assert.equal(schemas.edit.safeParse({ path, edits, allowedRanges: [] }).success, false);
+  assert.equal(schemas.edit.safeParse({ path, edits, readToken: "guess" }).success, false);
+});
+
+for (const [operation, input] of [
+  ["writeText", { path, mode: "overwrite", content: "x" }],
+  ["editText", { path, edits }],
+]) {
+  test(`SDK ${operation} invalidates the strict read grant on lost mutation responses`, async () => {
+    const { files } = new sdk.WshcmApi({
+      async directFileCall(method, url, options) {
+        if (method === "ReadJson") return slice();
+        if (method === "EditTextJson" && options.dryRun) return preview;
+        if (method === "EditJson" && options.dryRun) {
+          assert.deepEqual(options, { edits, expectedSha256: hash, allowedRanges: [{ start: 0, end: 2 }], dryRun: true });
+          return preview;
+        }
+        throw new Error("response lost");
+      },
+    });
+    const { readToken } = await files.read({ path });
+    await files.editText({ path, edits, dryRun: true });
+    await files.edit({ path, edits, readToken, dryRun: true });
+    await assert.rejects(files[operation](input), /response lost/);
+    await assert.rejects(files.edit({ path, edits, readToken }), /ReadRequired/);
+  });
+}
+
 for (const [method, input] of [
   ["read", { path: "file:///tmp" }],
   ["write", { path, content: "\0" }],

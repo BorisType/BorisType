@@ -1,0 +1,23 @@
+// Native JSON objects can throw when an optional property is absent.
+function BtObjectOption(req, key) {
+    try { return req[key]; } catch (missing) { return undefined; }
+}
+
+// Same XMD URLs accepted by the SDK's object reads.
+function BtObjectFormUrlAllowed(url) {
+    var start = StrBegins(url, 'x-local://') ? 10 : StrBegins(url, 'x-app://') ? 8 : 0;
+    var length = StrLen(url);
+    if (start == 0 || length > 2048 || length <= start + 4 || !StrEnds(url, '.xmd')) return false;
+    var allowed = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~!$&()+,@%/-';
+    var i;
+    for (i = start; i < length - 4; i++)
+        if (!StrContains(allowed, StrRangePos(url, i, i + 1))) return false;
+    return true;
+}
+
+function BtCheckObjectRevision(req, formUrl, schemaXml, xml) {
+    var expected = BtObjectOption(req, 'ifMatch');
+    if (expected == undefined) return;
+    var encoded = EncodeJson([formUrl, schemaXml, xml]);
+    if (StrLowerCase(HexData(SHA256(encoded))) != expected) throw 'Object revision mismatch';
+}

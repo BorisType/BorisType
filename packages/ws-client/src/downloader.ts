@@ -93,6 +93,11 @@ export class WshcmDownloader {
   }
 
   private async call(parts: string[], operation: "info" | "read", range?: { start: number; end: number }): Promise<unknown> {
+    if (this.options.evaluator.directFileCall)
+      return this.options.evaluator.directFileCall(operation === "info" ? "DownloadInfo" : "DownloadChunk", this.options.path, {
+        parts,
+        ...range,
+      });
     const request = JSON.stringify({
       source: this.options.path,
       moduleUrl: this.options.evaluator.moduleUrl ?? "",

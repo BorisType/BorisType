@@ -278,7 +278,11 @@ export class WshcmCustomFieldDefinitions {
     const maySave = request.operation === "patch" && !request.dryRun;
     let wire: unknown;
     try {
-      wire = await this.evaluator.eval(buildScript(template, { request: json }));
+      wire = this.evaluator.directPlatformCall
+        ? await this.evaluator.directPlatformCall("custom-fields", request)
+        : await this.evaluator.eval(
+            buildScript(template + "\nreturn EncodeJson(EncodeJson(BtCustomFields(ParseJson('${request}'))));", { request: json }),
+          );
     } catch (cause) {
       const unsent = cause instanceof WshcmDispatchError && !cause.dispatched;
       throw failure("TransportError", "Custom field request failed", "transport", maySave && !unsent ? "unknown" : "not_attempted", cause);
@@ -287,7 +291,7 @@ export class WshcmCustomFieldDefinitions {
     try {
       const maxDecoded = request.operation === "list" ? definitionBytes : (registryBytes + definitionBytes) * 2;
       if (typeof wire !== "string" || Buffer.byteLength(wire, "utf8") > maxDecoded * 6 + 2) throw new Error("Invalid native carrier");
-      const payload: unknown = JSON.parse(wire);
+      const payload: unknown = this.evaluator.directPlatformCall ? wire : JSON.parse(wire);
       if (typeof payload !== "string" || !payload.isWellFormed() || Buffer.byteLength(payload, "utf8") > maxDecoded)
         throw new Error("Invalid native envelope");
       const value: unknown = JSON.parse(payload);

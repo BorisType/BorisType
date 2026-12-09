@@ -19,7 +19,7 @@ acceptance новой ревизии после переноса Markdown.
 - [Websoft.Code и варианты OmniCode](../research/ws-client-runtime/websoft-code.md):
   поставляемый backend редактора/консоли, его side effects и отличие от provisioning.
 
-Текущая FileSystem — **0.1.0-alpha.4/API 2**. Alpha.1 metadata-only,
+Текущая FileSystem — **0.1.0-alpha.5/API 2**. Alpha.1 metadata-only,
 alpha.2 search/API 1 и alpha.3 files/edit/API 1 — завершённые промежуточные этапы.
 Общий SDK ws-client включает production DLL и автоматически подготавливает их
 для MCP/будущего CLI. [Managed runtime](managed-runtime.md) описывает lifecycle,

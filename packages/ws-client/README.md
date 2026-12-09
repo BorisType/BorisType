@@ -1,8 +1,9 @@
 # @boristype/ws-client
 
-Node.js SOAP-клиент и HCM SDK для WebSoft HCM. Используется CLI и MCP BorisType;
-не требует установки компилятора. Node.js 24 или новее. DLL для файлового API
-включены в npm-пакет и автоматически подготавливаются на HCM.
+SDK для WebSoft HCM на Node.js 24 и новее. CLI и MCP BorisType используют его через SOAP по умолчанию.
+В SDK можно выбрать `new WshcmClient({ ...options, transport: "kestrel" })`, в CLI — `--transport kestrel`.
+При первом обращении SDK проверяет версию компонента .NET. Если нужна установка или обновление, SDK выполняет её через административный SOAP и просит перезапустить web-ноду.
+DLL для файлового API также входят в npm-пакет.
 
 ```sh
 npm install @boristype/ws-client@next
@@ -113,9 +114,14 @@ SDK сохраняет бинарные данные и пустые катал�
   серверные файлы. `read` возвращает content/hash/координаты и readToken;
   `edit` требует прочитанные диапазоны, overwrite — полное чтение. Token другого
   экземпляра API не принимается. Ограничения совпадают с файловыми MCP tools.
+- `files.readText/writeText/editText(input)` обслуживают разовые файловые команды CLI. Для `editText` и `writeText` в режиме `overwrite` можно передать `expectedSha256` исходных байтов.
 - `objects.getForm/get/save/patch(input)` — раскрытая XMD и XML объектов. ID
   передаётся строкой, replace и patch требуют token полного чтения. `.details` у `WshcmObjectError`
   сохраняет phase/writeStatus/id, включая неизвестный исход Save.
+- Для разовых команд `objects.getById({id})` возвращает XML и `revision`.
+  `patchById({id,xml,dryRun?,ifMatch?})`, `replaceById({id,xml,ifMatch?})` и
+  `trashById({id,ifMatch?})` обращаются к ноде по ID за один вызов. При переданном
+  `ifMatch` нода сверяет ревизию документа и его формы до изменения.
 - `objects.listTypes({kind?,objectType?,offset?,limit?})` — реестр типов
   и каталогов с нативной связью между ними. Для поиска настраиваемых полей
   и шаблонов используйте `customFields.list`.
@@ -131,14 +137,14 @@ SDK сохраняет бинарные данные и пустые катал�
   При `wait_timeout` поток может продолжать работу.
 - `xquery({query,maxRows?})` возвращает typed `XQueryResult`: integer как bigint,
   real как number, XML-поля проецируются на сервере. SQL префикс передаётся без
-  read-only проверки. XML/XQuery не требуют подготовки DLL.
+  read-only проверки. Через SOAP запросы работают без подготовки DLL.
 - `systemInfo({includeReport?})` возвращает `SystemInfoResult`: сводку версий
   и настроек стенда, при `includeReport: true` — также полный штатный отчёт.
-  Параметр по умолчанию `{}`, DLL не требуется. Контракт описан ниже.
+  Параметр по умолчанию `{}`. Контракт описан ниже.
 - `execute({code})` выполняет серверный BorisScript один раз. Возвращает
-  `ExecutionResult` с результатом, сообщениями `print(value)` и native ошибкой.
-  DLL не требуется; выполнение имеет права подключённого аккаунта.
-- `packages.listSchemas/getSchema/saveSchema/deleteSchema/addObjects/removeObjects/exportPackage/inspectPackage/importPackage/getOperation(input)` — штатные схемы, ZIP-артефакты, preview/import и серверные receipts, без DLL. Контракт и примеры — ниже.
+  `ExecutionResult` со значением или ошибкой выполнения скрипта либо преобразования результата.
+  Выполнение имеет права подключённого аккаунта.
+- `packages.listSchemas/getSchema/saveSchema/deleteSchema/addObjects/removeObjects/exportPackage/inspectPackage/importPackage/importPackageFile/getOperation(input)` — штатные схемы, ZIP-артефакты, preview/import и серверные квитанции. Контракт и примеры — ниже.
 - `runtime.ensure()` автоматически подготавливает зависимости и возвращает
   статус; локальная ошибка или потеря transport-ответа выбрасывает
   `WshcmRuntimeError` с `.status`. `runtime.requireReady()` дополнительно
@@ -162,6 +168,8 @@ const preview = await api.objects.patch({ id, readToken, xml, dryRun: true });
 const current = await api.objects.get({ id });
 const applied = await api.objects.patch({ id, readToken: current.readToken, xml });
 ```
+
+При чтении документа `api.objects.get({ id })` возвращает также `revision` — SHA-256 от JSON-массива с URL формы, XML схемы и XML документа. При выборе Kestrel `get`, `getForm`, `listTypes` и `listDataTypes` используют прямой обработчик чтения компонента. Для последующей записи SDK использует снимок текущего экземпляра API. Операции изменения документов, XQuery, запуск агентов, определения полей, схемы пакетов и перенос ZIP при выборе Kestrel используют именованные HTTP-маршруты. Для записи используется доступная локальная форма документа. [Поддерживаемые запросы, форматы ZIP и маршруты](https://boristype.github.io/BorisType/reference/hcm-cli#маршруты-kestrel)
 
 Каждая попытка patch с действующим token расходует его, включая invalid XML,
 preview и no-op. `dryRun` по умолчанию `false`. Пропущенные поля сохраняются.
@@ -251,6 +259,8 @@ try {
 }
 ```
 
+В режиме Kestrel все методы `api.packages` обращаются к `/api/boristype/v1/packages`. SOAP и Kestrel работают с одним документом схем в HCM. Оба транспорта возвращают ревизию при чтении и позволяют проверить квитанцию по `operationId` под той же учётной записью.
+
 `packageSchemas` — экспортируемые strict Zod input schemas. Методы используют один
 контракт с десятью MCP tools (`wshcm_list_package_schemas`, `wshcm_get_package_schema`,
 `wshcm_save_package_schema`, `wshcm_delete_package_schema`, `wshcm_add_package_objects`,
@@ -291,12 +301,14 @@ const options = { projectDirectory: "/work/app", sharedDirectory: "/srv/shared" 
 const source = new WshcmApi(sourceEvaluator, {}, options);
 const target = new WshcmApi(targetEvaluator, {}, options);
 const exported = await source.packages.exportPackage({ objectIds: ["9007199254740993"], outputPath: "agents.zip" });
-const inspected = await target.packages.inspectPackage({ inputPath: exported.file.path });
+const applied = await target.packages.importPackageFile({ inputPath: exported.file.path });
 ```
 
 Те же настройки действуют для XML. В `objects.get` и `objects.getForm` укажите `outputMode: "file"` для временного XML или `outputPath` для конкретного нового файла. `objects.patch` и `objects.save` принимают ровно один из `xml` и `inputPath`. Файловый вход по умолчанию возвращает файловый результат. После редактирования используйте исходный `readToken` в том же экземпляре SDK.
 
 Относительные пути разрешаются при одном корне проекта. `projectDirectory` служит запасным корнем, если `projectRoots` не вернул локальных корней. Подпапки проекта должны существовать. SDK публикует файл только под свободным именем. Для `storage: "shared"` ответ содержит `expiresAt` через 24 часа и предупреждение. Stdio MCP периодически вызывает `cleanExpiredSharedFiles(sharedDirectory)`. При прямом встраивании SDK эту функцию планирует вызывающее приложение. Проектные файлы остаются под управлением проекта.
+
+Для разового импорта `importPackageFile({inputPath})` загружает исходный ZIP и вызывает штатный импорт. Для предварительного просмотра доступен `inspectPackage`.
 
 Inspect создаёт неизменяемую копию ZIP и native preview. `inspectionId` связывает
 весь состав; default import выбирает все его объекты, независимо от страниц.
@@ -345,6 +357,12 @@ const { report } = await api.systemInfo({ includeReport: true });
 `runMode` (строки или `null`) и `cluster`, `fullTextIndex`, `personalData`
 (boolean или `null`). Отсутствующие поля и неизвестные значения флагов — `null`.
 Сводка извлекается только из заголовка, до первой секции конфигурации.
+При `transport: "kestrel"` SDK проверяет версию компонента при первом обращении и получает штатный отчёт запросом к
+`/api/boristype/v1/system/info` и может работать сразу после `createEvaluator()`.
+Компонент проверяет полный административный доступ на каждом запросе.
+Оба транспорта используют один разборщик сводки в SDK.
+При отсутствующем или устаревшем компоненте `initialize()` и первая операция SDK подготавливают поставку, затем сообщают `restart_required`. Перезапустите web-ноду и повторите операцию. Для проверки без установки вызовите `client.getTransportStatus()`. Локальные BS и инициализаторы выполняются через штатный RPC с временным evaluator. Закрывайте его в `finally` через `await evaluator.close()`.
+
 Типы `SystemInfoSummary` и `SystemInfoResult` экспортируются из пакета.
 
 По умолчанию `report` отсутствует. При `includeReport: true` он содержит исходный
@@ -363,49 +381,20 @@ DLL не подготавливается, автоматических повт
 
 ```js
 const result = await api.execute({
-  code: 'print("Checking version"); return tools.get_version("wtv", false);',
+  code: 'return OpenDocFromStr("<root><name>hello</name></root>");',
 });
-// { ok: true, value: "2025.2.1333", output: ["Checking version"], outputTruncated: false }
+// { ok: true, value: { name: "hello" } }
 ```
 
-Передаётся именно серверный BorisScript, без компиляции TypeScript/JavaScript.
-Используйте `return` для результата; переменные и вспомогательные функции можно
-объявлять внутри скрипта. `print(value)` добавляет сообщение в вывод этого вызова
-и возвращает свой аргумент. Строки сохраняются точно, остальные значения
-форматируются штатным `EncodeJson` (`undefined` — текстом `undefined`).
-Штатные `alert`/логи вызываемых библиотек остаются в журнале HCM; перехвата нет.
+Передайте серверный BorisScript и используйте `return` для результата. Документ проецируется по `TopElem`, в том числе внутри массива или объекта. Как и в XQuery, скалярное XML-поле даёт своё значение, вложенные элементы — объект, повторяющиеся — массив. Имя корня, атрибуты и смешанный текст теряются при такой проекции. Чтобы получить XML-текст, верните `doc.TopElem.GetXml()`. Эта обработка относится к `api.execute`. У низкоуровневого `evaluator.eval` свой контракт RPC.
 
-`print(value)` — экспериментальный кандидат: его практическую полезность ещё
-предстоит оценить относительно возврата результата и чтения штатных логов.
-По результатам оценки он может быть изменён или удалён.
+Успешный ответ имеет поля `{ok:true,value}`. В Node.js integer сохраняется как `bigint`, real как `number`, дата как ISO-строка. Строки сохраняют CRLF, CR и LF. SDK различает `null` и `undefined`. Штатные сообщения скрипта остаются в журнале HCM.
 
-Успех: `{ok:true,value,output,outputTruncated}`. Значение проецируется тем же
-кодом, что XQuery: integer → bigint, real → number, XML → records/arrays,
-date → ISO string; строки сохраняют CRLF/CR/LF. Поддерживаемые обычные значения
-сохраняют null/undefined. Идентичность объектов и XML API не сохраняются.
-Неподдерживаемый SOAP carrier даёт ошибку.
+При ошибке HCM возвращается `{ok:false,error:{phase,message}}`. Фаза `execution` означает ошибку разбора или исполнения скрипта. При `result` скрипт уже завершился, а ошибка возникла при преобразовании возвращённого значения. Текст ошибки ограничен 2000 символами.
 
-При native ошибке возвращается `{ok:false,error:{phase,message},output,outputTruncated}`:
-`execution` — разбор/выполнение, `result` — преобразование уже полученного
-результата. Сохраняются сообщения, записанные до ошибки, и native контекст
-исключения (до 2000 символов). Это не подтверждение отсутствия побочных эффектов.
-Transport/невалидный ответ вместо результата выбрасывает экспортируемый
-`WshcmExecutionError`: `.details.phase` = `transport`/`response`,
-`.details.executionStatus` = `unknown`. Вывод при потерянном ответе не гарантирован.
-Невалидный input отклоняется до обращения к evaluator.
+Код ограничен 64 KiB UTF-8. Для результата действуют глубина 32, до 10 000 значений, до 48 000 символов внутреннего представления и до 256 KiB UTF-8 итогового ответа SDK. Ограничения размера применяются после выполнения скрипта.
 
-Код — до 64 KiB UTF-8; проекция результата — depth 32, 10000 значений и
-48000 символов внутреннего carrier. Диагностика сохраняет целые сообщения
-до 256 сообщений/16000 символов JSON-кодированного текста, затем выставляет
-`outputTruncated: true` и пропускает последующие сообщения, продолжая скрипт.
-Итоговый ответ ограничен 256 KiB UTF-8. Лимиты проверяются после формирования
-значения/сообщения, не ограничивают работу или память пользовательского кода.
-
-Выполнение не изолировано от серверных API и не ограничено политикой файловых
-readToken. DLL не подготавливается. Нет rollback, server cancellation и retry:
-**timeout клиента не означает остановку кода**. Перед повтором неизвестного
-исхода нужно установить фактические эффекты. Возврат ошибки результата также
-не отменяет уже выполненные изменения.
+Скрипт работает с правами подключённой учётной записи. Ошибки транспорта или ответа выбрасывают `WshcmExecutionError`. При подтверждённом отказе до запуска `.details.executionStatus` равен `not_started`. При потере ответа он равен `unknown`. После таймаута скрипт может продолжать работу. Перед повтором проверьте состояние на сервере.
 
 ## Автоматическая подготовка DLL
 

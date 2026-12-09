@@ -115,7 +115,7 @@ internal sealed class ArtifactStore(string root)
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 
-    private static void RejectAncestors(string path)
+    internal static void RejectAncestors(string path)
     {
         for (string? current = Path.GetFullPath(path); current is not null; current = Path.GetDirectoryName(current)) RejectLink(current);
     }
