@@ -45,7 +45,7 @@ npx btc build --compile-mode bare
 | `btc push`                             | Загрузить готовый dist и выполнить initialization на HCM     |
 | `btc dev --no-push`                    | Watch/build/link локально; без этого флага auto-push включён |
 
-Для CI/CD положите определения в `objects/<тип>/<ID>.xml`. Линковщик добавит в поставку серверный загрузчик, который применяет их при старте HCM. [Пример и правила обновления](https://boristype.github.io/BorisType/guides/startup-objects).
+Для CI/CD положите определения в `objects/<тип>/<ID>.xml`. Для `ws:package: component` загрузчик и XML поставляются в `components/<ws:name>/` и применяются при инициализации этого компонента. Для standalone и проектов из одних XML используется общий startup. [Пример и правила обновления](https://boristype.github.io/BorisType/guides/startup-objects).
 
 Команды `link`, `dev` и `push` работают с готовыми пакетами.
 Инициализация пакета зависит от формата выходных файлов и его метаданных.

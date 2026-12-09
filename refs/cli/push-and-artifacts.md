@@ -11,16 +11,11 @@ ZIP и online push — два независимых потребителя го
 `evaluator.eval(upload_code)` и ресурсов `btc/resources/upload_prepare.bs`
 не является текущим кодом.
 
-Для поставки [служебных объектов](startup-objects.md) reinit сначала применяет серверный загрузчик. При ошибке сообщает диагностику, прерывает push и подавляет автоматический повтор. Для одной этой регистрации сброс кеша не требуется.
+Сначала push применяет глобальную регистрацию служебных объектов из `api_ext.xml`, если она есть. Затем сбрасывает кеш `bt.require` и вызывает инициализаторы компонентов (кроме `bt-runtime`) в порядке обхода каталогов, затем standalone OnInit в порядке XML. Для одной глобальной регистрации сброс кеша пропускается. Если все последующие вызовы относятся к компонентам с собственными объектами, сброс выполняется только при наличии `bt` на сервере. [Код reinit](../../packages/bt-cli/src/core/pushing/reinit.ts)
 
-[Reinit](../../packages/bt-cli/src/core/pushing/reinit.ts) собирает component
-`<dirname>.init()` (кроме bt-runtime), затем standalone OnInit expressions из
-`api_ext.xml`, вызывает `bt.init_require()` и выполняет каждую. Если init нет,
-cache reset пропускается. Component order следует обходу директорий, standalone
-— XML; dependency-topological order не гарантируется.
-Имя каталога компонента интерполируется как identifier expression, поэтому
-имена с дефисом/другим JS синтаксисом требуют исправления генерации вызова:
-`my-component.init()` читается не как обращение по строковому имени.
+Для компонента с `bt-startup-objects/active.txt` push проверяет `tools_component.is_init(name)` и вызывает `GetSharedDoc(name).BtInitWithStartupObjects()` один раз. Этот метод вызывает штатный `init()` компонента с его полями и методами. Литеральное имя поддерживает дефисы. Отключённый или ещё не загруженный компонент завершает push с диагностикой. Для обычных компонентов сохраняется вызов `<dirname>.init()`, которому требуется имя, допустимое как идентификатор. [Сбор вызовов](../../packages/bt-cli/src/core/pushing/init-scripts.ts)
+
+На Linux HCM 2025.2.1333 C-runtime после замены JS на диске `GetSharedDoc(name)` возвращал прежний загруженный экземпляр. При первом добавлении XML в существующий компонент требуется перезапуск HCM для загрузки нового метода. Дальнейшие поставки XML используют его и читают текущий `active.txt`. На этом стенде вызов по строковому имени подтверждён для именованной и универсальной форм SPXML, а также для имени с дефисом. В поставке HCM `tools_component.is_init` проверяет состояние инициализации в PackageManager. В сверенной ревизии деклараций отсутствуют и этот метод, и `GetSharedDoc`. [Описание кеша компонента в WebSoft](https://wshcm-docs.boristype.dev/news/platform/7117675939760107984.html), [декларации tools_component](https://github.com/wshcmx/types/blob/1d76d40c87ad6a9c249bd16f1bfea035dd815940/lib/tools_component/index.d.ts), [декларации core](https://github.com/wshcmx/types/blob/1d76d40c87ad6a9c249bd16f1bfea035dd815940/lib/core/index.d.ts), [приёмка объектов](startup-objects.md).
 
 Ошибка init завершает push с указанием причины. Повторная отправка после начала активации отключена. Kestrel также не повторяет загрузку после потери ответа. Для сетевой ошибки при загрузке SOAP сохраняет существующую попытку reconnect. Частичные эффекты initialization возможны до потери ответа. Транзакция deploy
 и удаление серверных orphan files этим кодом не обещаются.

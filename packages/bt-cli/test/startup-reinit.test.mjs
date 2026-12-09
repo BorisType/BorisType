@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import { reinitModules } from "../build/core/pushing/reinit.js";
 import { WshcmRequestError } from "@boristype/ws-client";
 
@@ -64,4 +65,79 @@ test("a native diagnostic reaches CI and an incomplete startup entry fails local
   );
   fs.unlinkSync(path.join(root, "wt/bt-startup-objects/init.xml"));
   await assert.rejects(reinitModules({}, root), /startup.*init.xml/i);
+});
+
+function componentDist(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "btc-component-reinit-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const startup = path.join(root, "components/sample-addon/bt-startup-objects");
+  fs.mkdirSync(startup, { recursive: true });
+  fs.writeFileSync(path.join(startup, "active.txt"), "a".repeat(64));
+  return root;
+}
+
+function componentEvaluator(component, runtime, initialized = true) {
+  const context = {
+    GetSharedDoc: (name) => (name === "sample-addon" ? component : undefined),
+    tools_component: { is_init: (name) => name === "sample-addon" && initialized },
+    StrLeftCharRange: (s, n) => s.slice(0, n),
+    ...(runtime && { bt: runtime }),
+  };
+  // Model the remote evaluator's result boundary, including opaque SOAP faults.
+  const execute = async (code) => {
+    try {
+      return runInNewContext(`(function () { ${code} })()`, context);
+    } catch {
+      throw Error("SOAP fault");
+    }
+  };
+  return { eval: execute, evalCode: execute };
+}
+
+test("push calls a hyphenated component once and resets an installed runtime before init", async (t) => {
+  const root = componentDist(t);
+  for (const runtimeInstalled of [false, true]) {
+    const calls = [];
+    const runtime = runtimeInstalled ? { init_require: () => calls.push("reset") } : undefined;
+    const component = { BtInitWithStartupObjects: () => calls.push("init") };
+    await reinitModules(componentEvaluator(component, runtime), root);
+    assert.deepEqual(calls, runtimeInstalled ? ["reset", "init"] : ["init"]);
+  }
+});
+
+test("component push reports the object diagnostic and dispatches init once", async (t) => {
+  let inits = 0;
+  const component = {
+    BtInitWithStartupObjects() {
+      inits++;
+      throw "cost_center/42.xml (validate, not_attempted): unknown field";
+    },
+  };
+  const runtime = { init_require() {} };
+  await assert.rejects(
+    reinitModules(componentEvaluator(component, runtime), componentDist(t)),
+    /sample.*cost_center\/42.xml.*unknown field/,
+  );
+  assert.equal(inits, 1);
+});
+
+test("component push reports an inactive component without invoking its initializer", async (t) => {
+  let inits = 0;
+  const runtime = { init_require() {} };
+  const evaluator = componentEvaluator({ BtInitWithStartupObjects: () => inits++ }, runtime, false);
+  await assert.rejects(reinitModules(evaluator, componentDist(t)), /sample.*(active|initialized)/i);
+  assert.equal(inits, 0);
+});
+
+test("a cached component from before the first object release fails before application init", async (t) => {
+  let inits = 0;
+  const component = {
+    init: () => inits++,
+    BtInitWithStartupObjects() {
+      throw "Unknown method: BtInitWithStartupObjects()\n(BtInitWithStartupObjects(), Unknown source, line 1)";
+    },
+  };
+  const evaluator = componentEvaluator(component, { init_require() {} });
+  await assert.rejects(reinitModules(evaluator, componentDist(t)), /sample.*restart HCM.*Unknown method: BtInitWithStartupObjects/is);
+  assert.equal(inits, 0);
 });

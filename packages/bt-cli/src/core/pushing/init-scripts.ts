@@ -9,14 +9,19 @@
 import * as path from "path";
 import * as fs from "fs";
 import { xmlParser } from "../utils/xml";
-import { startupObjectApiName, startupObjectInitUrl } from "../startup-object-library";
+import {
+  componentStartupActivePath,
+  componentStartupInitMethod,
+  startupObjectApiName,
+  startupObjectInitUrl,
+} from "../startup-object-library";
 import { logger } from "../logger";
 import type { InitScript } from "./types";
 
 /**
  * Собирает init-скрипты из компонентов (директории в dist/components/)
  *
- * Для каждой поддиректории генерируется вызов `<componentName>.init()`.
+ * Для поставки объектов вызывается startup-метод уже инициализированного компонента.
  *
  * @param distPath - путь к папке dist
  * @returns массив init-скриптов компонентов
@@ -34,8 +39,15 @@ export function collectComponentInitScripts(distPath: string): InitScript[] {
     .map((dirent) => dirent.name);
 
   for (const componentName of componentDirs) {
-    const initCode = `${componentName}.init()`;
-    result.push({ type: "component", name: componentName, code: initCode });
+    const startupObjects = fs.existsSync(path.join(componentsPath, componentName, componentStartupActivePath));
+    let code = `${componentName}.init()`;
+    if (startupObjects) {
+      const name = JSON.stringify(componentName);
+      code =
+        `if (!tools_component.is_init(${name})) throw "Component is not active. Check its settings and restart HCM.";\n` +
+        `GetSharedDoc(${name}).${componentStartupInitMethod}()`;
+    }
+    result.push({ type: "component", name: componentName, code, ...(startupObjects && { startupObjects }) });
   }
 
   return result;

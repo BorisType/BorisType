@@ -8,10 +8,26 @@
 
 import { Evaluator } from "@boristype/ws-client";
 import { logger } from "../logger";
+import { componentStartupInitMethod } from "../startup-object-library";
 import { collectComponentInitScripts, collectStandaloneInitScripts } from "./init-scripts";
 import type { InitScript } from "./types";
 
-/** The native object loader must finish before any application init can observe its objects. */
+/** SOAP can discard a thrown platform diagnostic. Return it in the evaluator result. */
+async function executeStartupInit(evaluator: Evaluator, script: InitScript): Promise<void> {
+  const result = await evaluator.eval(
+    "var outcome = 'ok'; try {\n" +
+      script.code +
+      "\n} catch (err) { outcome = 'error: ' + StrLeftCharRange(String(err), 4000); } return outcome;",
+  );
+  if (
+    script.type === "component" &&
+    typeof result === "string" &&
+    result.startsWith(`error: Unknown method: ${componentStartupInitMethod}()`)
+  )
+    throw new Error("HCM has an older component initializer. Restart HCM to load the uploaded code. " + result);
+  if (result !== "ok") throw new Error(typeof result === "string" ? result : "Invalid startup response");
+}
+
 export async function reinitModules(evaluator: Evaluator, distPath: string): Promise<void> {
   logger.info("🔄 Collecting init scripts...");
   const standaloneScripts = collectStandaloneInitScripts(distPath);
@@ -24,14 +40,15 @@ export async function reinitModules(evaluator: Evaluator, distPath: string): Pro
   try {
     if (startup) {
       logger.info("Applying startup objects...");
-      const result = await evaluator.eval(
-        "var outcome = 'ok'; try {\n" +
-          startup.code +
-          "\n} catch (err) { outcome = 'error: ' + StrLeftCharRange(String(err), 4000); } return outcome;",
-      );
-      if (result !== "ok") throw new Error(typeof result === "string" ? result : "Invalid startup response");
+      await executeStartupInit(evaluator, startup);
     }
-    if (initScripts.length) await evaluator.evalCode("bt.init_require();\nreturn;");
+    if (initScripts.length) {
+      const optionalRuntime = initScripts.every((script) => script.startupObjects);
+      const reset = optionalRuntime
+        ? "var runtime; try { runtime = bt; } catch (err) {} if (runtime != undefined) bt.init_require();"
+        : "bt.init_require();";
+      await evaluator.evalCode(reset + "\nreturn;");
+    }
   } catch (error) {
     // A network error after dispatch must not trigger DeploySession's full upload + reinit retry.
     if (startup)
@@ -59,7 +76,8 @@ export async function reinitModules(evaluator: Evaluator, distPath: string): Pro
   for (const script of initScripts) {
     logger.info(`⚙️ Executing init for [${script.type}] ${script.name}...`);
     try {
-      await evaluator.evalCode(script.code + "\nreturn;");
+      if (script.startupObjects) await executeStartupInit(evaluator, script);
+      else await evaluator.evalCode(script.code + "\nreturn;");
       logger.info(`✅ Successfully executed init for ${script.name}`);
     } catch (error) {
       throw new Error(`Error executing init for ${script.name}: ${(error as Error).message}`, { cause: error });

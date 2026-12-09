@@ -36,6 +36,7 @@ export type ApiExtEntry = {
 export type PackageInfo = {
   /** Исходный DependencyNode (если есть) */
   dependencyNode?: DependencyNode;
+  componentObjects?: { files: Map<string, string>; previous?: string };
   /** Содержимое package.json */
   packageJson: Record<string, any>;
   /** Тип пакета */

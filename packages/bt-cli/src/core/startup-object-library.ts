@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import * as path from "node:path";
 import { wshcmSchemas } from "@boristype/ws-client";
 
+export const componentStartupInitMethod = "BtInitWithStartupObjects";
+export const componentStartupActivePath = "bt-startup-objects/active.txt";
 export const startupObjectApiName = "module:bt-startup-objects";
 export const startupObjectInitUrl = "x-local://wt/bt-startup-objects/init.xml";
 
