@@ -126,6 +126,23 @@ test("object tools expose XML transport and honest mutation annotations", async 
   assert.match(save.description, /replace|omitted/);
 });
 
+test("copy_object accepts one source ID and returns the saved copy ID as a string", async (t) => {
+  const newId = "9007199254740997";
+  let calls = 0;
+  const client = await connect(t, () => {
+    calls++;
+    return JSON.stringify(JSON.stringify({ ok: true, id: newId, writeStatus: "saved" }));
+  });
+  const { tools } = await client.listTools();
+  const tool = tools.find(({ name }) => name === "wshcm_copy_object");
+  assert.ok(tool);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties), ["id"]);
+  assert.equal(tool.annotations.readOnlyHint, false);
+  assert.equal(tool.annotations.idempotentHint, false);
+  assert.deepEqual(await call(client, "copy_object", { id }), { id: newId });
+  assert.equal(calls, 1);
+});
+
 test("list_object_types exposes separate object and catalog entries with registry coverage", async (t) => {
   const page = {
     total: 2,

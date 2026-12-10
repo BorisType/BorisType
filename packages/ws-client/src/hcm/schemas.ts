@@ -151,6 +151,7 @@ export const wshcmSchemas = {
     listDataTypes: objectDataTypesInputSchema,
     getForm: z.strictObject({ formUrl, ...outputFields }).refine(validOutput, outputMessage),
     get: z.strictObject({ id: objectId, ...outputFields }).refine(validOutput, outputMessage),
+    copy: z.strictObject({ id: objectId }),
     save: saveInput,
     patch: patchInput,
     delete: z.strictObject({ id: objectId, readToken: z.uuid() }),

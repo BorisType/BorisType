@@ -34,3 +34,7 @@ function BtTrashHttpObject(metadata, root, expectedXml, expectedSchema) {
     req.schemaXml = expectedSchema;
     return EncodeJson(BtDeleteObjectOfType(req, root));
 }
+
+function BtCopyHttpObject(id) {
+    return EncodeJson(BtCopyObject(id));
+}
