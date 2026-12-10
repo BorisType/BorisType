@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Xml;
 using Datex.Core;
 using Datex.Global;
 using Datex.Global.refs.xhttp;
@@ -21,11 +22,22 @@ internal static class ObjectMutationEndpoint
     private sealed record Snapshot(string FormUrl, string Xml, string SchemaXml);
     private sealed record Request(string Mode, string Id, string? FormUrl, string? Xml, bool? DryRun, Snapshot? Expected,
         bool? ById, string? IfMatch);
+    private sealed record PageTypeCopy(string Mode, string Id, string Code, string? Name);
 
     // Client-supplied XML paths, validated nodes, user IDs or native method names
     // are deliberately absent. The native reader rebuilds its plan from the XML.
     internal static string Run(DatexGlobal scope, JsonElement input)
     {
+        if (input.TryGetProperty("mode", out var mode) && mode.ValueKind == JsonValueKind.String && mode.ValueEquals("copy_page_type"))
+        {
+            var copy = input.Deserialize<PageTypeCopy>(Json) ?? throw new InvalidDataException();
+            if (!CanonicalId(copy.Id) || string.IsNullOrEmpty(copy.Code) ||
+                !copy.Code.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '-') ||
+                (input.TryGetProperty("name", out _) && !ValidPageTypeName(copy.Name)))
+                throw new InvalidDataException("Invalid page type copy request");
+            return (string)scope.Invoke(BmCallType.Method, "CallCodeUrlFunction",
+                [Library, "BtCopyHttpPageType", copy.Id, copy.Code, copy.Name ?? ""], typeof(string));
+        }
         var req = ParseRequest(input);
         if (req.Mode == "copy")
             return (string)scope.Invoke(BmCallType.Method, "CallCodeUrlFunction",
@@ -140,8 +152,10 @@ internal static class ObjectMutationEndpoint
     private static bool CanonicalRevision(string? revision) =>
         revision is { Length: 64 } && revision.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
 
-    private static bool CanonicalId(string? id) => id is { Length: > 0 and <= 20 } && id[0] != '0' &&
-        ulong.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out _);
+    private static bool ValidPageTypeName(string? name) => name is { Length: > 0 } &&
+        name.EnumerateRunes().All(rune => !rune.IsBmp || XmlConvert.IsXmlChar((char)rune.Value));
+
+    private static bool CanonicalId(string? id) => id is { Length: > 0 and <= 20 } && PackageArguments.CanonicalId(id);
 
     private static bool BoundedXml(string? xml) => !string.IsNullOrEmpty(xml) && !xml.Contains('\0') && Encoding.UTF8.GetByteCount(xml) <= XmlBytes;
 
