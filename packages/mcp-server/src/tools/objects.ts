@@ -105,6 +105,16 @@ export function registerObjectTools(server: McpServer, api: WshcmApi): void {
     (input) => objectResult(() => api.objects.copy(input)),
   );
   server.registerTool(
+    "wshcm_copy_page_type",
+    {
+      description:
+        "Copy an LPE page type (web_mode) and its template elements to a new, unused code. Pass the source decimal ID and optionally a new name. LPE remaps links between the copied elements and keeps shared templates. Returns {id} with the new page ID as a decimal string. If the outcome is unknown, inspect the destination code and its elements before retrying.",
+      inputSchema: wshcmSchemas.pageTypes.copy,
+      annotations: { ...writeAnnotations, destructiveHint: false },
+    },
+    (input) => objectResult(() => api.pageTypes.copy(input)),
+  );
+  server.registerTool(
     "wshcm_save_object",
     {
       description:

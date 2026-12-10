@@ -4,7 +4,7 @@ import type { z } from "zod";
 import { WshcmFiles } from "./files.js";
 import { WshcmPackages, type WshcmPackageOptions } from "./packages/service.js";
 import { TransferFiles } from "./transfer-files.js";
-import { WshcmObjects } from "./objects.js";
+import { WshcmObjects, WshcmPageTypes } from "./objects.js";
 import { WshcmCustomFieldDefinitions } from "./custom-fields.js";
 import { executeXQuery } from "./xquery.js";
 import { getSystemInfo, type SystemInfoResult } from "./system-info.js";
@@ -18,6 +18,7 @@ import type { WshcmEvaluator } from "./types.js";
 export class WshcmApi {
   readonly files: WshcmFiles;
   readonly objects: WshcmObjects;
+  readonly pageTypes: WshcmPageTypes;
   readonly customFields: WshcmCustomFieldDefinitions;
   readonly packages: WshcmPackages;
   readonly runtime: WshcmRuntime;
@@ -39,6 +40,7 @@ export class WshcmApi {
       },
     });
     this.objects = new WshcmObjects(evaluator, new TransferFiles(localOptions));
+    this.pageTypes = new WshcmPageTypes(evaluator);
     this.customFields = new WshcmCustomFieldDefinitions(evaluator);
     this.packages = new WshcmPackages(evaluator, localOptions);
   }

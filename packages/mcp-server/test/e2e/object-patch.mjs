@@ -100,7 +100,7 @@ test("partial XML patch through built CLI, stdio and native SOAP", { timeout: 18
       assert.deepEqual(await owned(), []);
       await client.connect(transport, { timeout: 35_000 });
       const { tools } = await client.listTools();
-      assert.equal(tools.length, 34);
+      assert.equal(tools.length, 35);
       assert.ok(tools.some(({ name }) => name === "wshcm_patch_object"));
       record.protocol = {
         carrier: "built CLI / JSON-RPC stdio / SP-XML SOAP / Linux C-runtime",

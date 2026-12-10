@@ -16,6 +16,9 @@ const template =
   revisionHelper +
   readFileSync(new URL("../../resources/object-operation.bs", import.meta.url), "utf8") +
   "\nreturn EncodeJson(EncodeJson(BtObjectOperation(ParseJson('${request}'))));";
+const pageCopyTemplate =
+  readFileSync(new URL("../../resources/page-type-copy.bs", import.meta.url), "utf8") +
+  "\nvar request = ParseJson('${request}');\nreturn EncodeJson(EncodeJson(BtCopyPageType(request.id, request.code, request.GetOptProperty('name', ''), false)));";
 const patchHelper = readFileSync(new URL("../../resources/object-patch.bs", import.meta.url), "utf8");
 const deleteTemplate =
   revisionHelper +
@@ -109,14 +112,19 @@ async function execute(evaluator: WshcmEvaluator, request: Record<string, unknow
   if (evaluator.directObjectRead && (request.operation === "get_form" || request.operation === "get_object")) {
     const json = await evaluator.directObjectRead(request.operation, request);
     result = decodeDirectObject(json);
-  } else if (evaluator.directPlatformCall && request.operation === "copy_object") {
-    result = decodeDirectObject(await evaluator.directPlatformCall("objects/mutate", { mode: "copy", id: request.id }));
+  } else if (evaluator.directPlatformCall && (request.operation === "copy_object" || request.operation === "copy_page_type")) {
+    const { operation, ...fields } = request;
+    result = decodeDirectObject(
+      await evaluator.directPlatformCall("objects/mutate", { mode: operation === "copy_object" ? "copy" : operation, ...fields }),
+    );
   } else if (evaluator.directPlatformCall && (request.operation === "patch_object" || request.operation === "save_object")) {
     const { mode, formUrl, id, xml, dryRun, expected } = request;
     const payload = request.byId
       ? { ...byIdFields(request.ifMatch), mode, id, xml, ...(mode === "patch" ? { dryRun } : {}) }
       : { mode, formUrl, id, xml, dryRun, expected };
     result = decodeDirectObject(await evaluator.directPlatformCall("objects/mutate", payload));
+  } else if (request.operation === "copy_page_type") {
+    result = decodeObjectResponse(await evaluator.eval(buildScript(pageCopyTemplate, { request: JSON.stringify(request) })));
   } else {
     const operation = request.operation === "patch_object" ? patchHelper + "\n" + template : template;
     result = decodeObjectResponse(await evaluator.eval(buildScript(operation, { request: encodeRequest(request) })));
@@ -131,6 +139,41 @@ async function execute(evaluator: WshcmEvaluator, request: Record<string, unknow
   if (failed.success)
     throw new WshcmObjectError({ ...failed.data, error: { ...failed.data.error, message: failed.data.error.message.slice(0, 2000) } });
   return result;
+}
+
+type PageTypeCopyInput = z.input<typeof wshcmSchemas.pageTypes.copy>;
+type CopyRequest = { operation: "copy_object"; id: string } | ({ operation: "copy_page_type" } & PageTypeCopyInput);
+
+async function copyObject(evaluator: WshcmEvaluator, request: CopyRequest): Promise<{ id: string }> {
+  try {
+    const result = await execute(evaluator, request);
+    const receipt = copyResponse.parse(result);
+    if (receipt.id === request.id) throw new Error("Copy response returned the source object ID");
+    return { id: receipt.id };
+  } catch (error) {
+    if (error instanceof WshcmObjectError) {
+      const { id: candidateId, ...details } = error.details;
+      if (!candidateId) throw new WshcmObjectError(details, { cause: error });
+      if (candidateId !== request.id && objectId.safeParse(candidateId).success) throw error;
+    }
+    const notAttempted = error instanceof UnauthorizedError || (error instanceof WshcmDispatchError && !error.dispatched);
+    throw new WshcmObjectError(
+      {
+        phase: "transport",
+        writeStatus: notAttempted ? "not_attempted" : "unknown",
+        error: { code: "TransportError", message: String(error).slice(0, 2000) },
+      },
+      { cause: error },
+    );
+  }
+}
+
+export class WshcmPageTypes {
+  constructor(private readonly evaluator: WshcmEvaluator) {}
+
+  async copy(input: PageTypeCopyInput): Promise<{ id: string }> {
+    return copyObject(this.evaluator, { operation: "copy_page_type", ...wshcmSchemas.pageTypes.copy.parse(input) });
+  }
 }
 
 type Input<K extends keyof typeof wshcmSchemas.objects> = z.input<(typeof wshcmSchemas.objects)[K]>;
@@ -381,28 +424,7 @@ export class WshcmObjects {
   }
 
   async copy(input: Input<"copy">): Promise<{ id: string }> {
-    const { id } = wshcmSchemas.objects.copy.parse(input);
-    try {
-      const result = await execute(this.evaluator, { operation: "copy_object", id });
-      const receipt = copyResponse.parse(result);
-      if (receipt.id === id) throw new Error("Copy response returned the source object ID");
-      return { id: receipt.id };
-    } catch (error) {
-      if (error instanceof WshcmObjectError) {
-        const { id: candidateId, ...details } = error.details;
-        if (!candidateId) throw new WshcmObjectError(details, { cause: error });
-        if (candidateId !== id && objectId.safeParse(candidateId).success) throw error;
-      }
-      const notAttempted = error instanceof UnauthorizedError || (error instanceof WshcmDispatchError && !error.dispatched);
-      throw new WshcmObjectError(
-        {
-          phase: "transport",
-          writeStatus: notAttempted ? "not_attempted" : "unknown",
-          error: { code: "TransportError", message: String(error).slice(0, 2000) },
-        },
-        { cause: error },
-      );
-    }
+    return copyObject(this.evaluator, { operation: "copy_object", ...wshcmSchemas.objects.copy.parse(input) });
   }
 
   async save<I extends Input<"save">>(input: I) {
