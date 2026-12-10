@@ -52,11 +52,12 @@ async function primed(t, evaluate, content = "abc") {
   return { client, readToken: JSON.parse(result.content[0].text).readToken };
 }
 
-test("MCP advertises all 33 tools", async (t) => {
+test("MCP advertises its implemented tools", async (t) => {
   const client = await connect(t);
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(({ name }) => name).sort(), [
     "wshcm_add_package_objects",
+    "wshcm_copy_object",
     "wshcm_create_directory",
     "wshcm_delete_file",
     "wshcm_delete_object",
@@ -111,6 +112,7 @@ test("MCP advertises all 33 tools", async (t) => {
       tool.inputSchema.required.includes(
         {
           wshcm_get_form: "formUrl",
+          wshcm_copy_object: "id",
           wshcm_delete_object: "id",
           wshcm_get_object: "id",
           wshcm_patch_object: "readToken",

@@ -115,6 +115,7 @@ SDK сохраняет бинарные данные и пустые катал�
   `edit` требует прочитанные диапазоны, overwrite — полное чтение. Token другого
   экземпляра API не принимается. Ограничения совпадают с файловыми MCP tools.
 - `files.readText/writeText/editText(input)` обслуживают разовые файловые команды CLI. Для `editText` и `writeText` в режиме `overwrite` можно передать `expectedSha256` исходных байтов.
+- `objects.copy({id})` копирует документ штатным способом и возвращает `{id}` с новым десятичным ID. Копирование поддерживают SOAP и Kestrel.
 - `objects.getForm/get/save/patch(input)` — раскрытая XMD и XML объектов. ID
   передаётся строкой, replace и patch требуют token полного чтения. `.details` у `WshcmObjectError`
   сохраняет phase/writeStatus/id, включая неизвестный исход Save.

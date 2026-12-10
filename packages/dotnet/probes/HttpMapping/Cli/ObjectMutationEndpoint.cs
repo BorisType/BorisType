@@ -27,6 +27,9 @@ internal static class ObjectMutationEndpoint
     internal static string Run(DatexGlobal scope, JsonElement input)
     {
         var req = ParseRequest(input);
+        if (req.Mode == "copy")
+            return (string)scope.Invoke(BmCallType.Method, "CallCodeUrlFunction",
+                [Library, "BtCopyHttpObject", req.Id], typeof(string));
         string formUrl;
         string? documentRoot = null;
         if (req.ById == true)
@@ -103,6 +106,12 @@ internal static class ObjectMutationEndpoint
     private static Request ParseRequest(JsonElement input)
     {
         var req = input.Deserialize<Request>(Json) ?? throw new InvalidDataException();
+        if (req.Mode == "copy")
+        {
+            if (!CanonicalId(req.Id) || input.EnumerateObject().Any(property => property.Name is not ("mode" or "id")))
+                throw new InvalidDataException("Copy expects only a source ID");
+            return req;
+        }
         if (req.Mode is not ("create" or "replace" or "patch" or "trash") ||
             (req.Mode == "create" ? req.Id != "" : !CanonicalId(req.Id)) ||
             (req.Mode == "trash" ? req.Xml != null : !BoundedXml(req.Xml)))

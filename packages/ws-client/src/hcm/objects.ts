@@ -1,4 +1,4 @@
-import { WshcmDispatchError } from "../exceptions.js";
+import { UnauthorizedError, WshcmDispatchError } from "../exceptions.js";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { TransferFiles, type TransferFile, type TransferLocation } from "./transfer-files.js";
@@ -44,6 +44,7 @@ const saveResponse = z.strictObject({
   xml: boundedXml,
   writeStatus: z.literal("saved"),
 });
+const copyResponse = saveResponse.pick({ ok: true, id: true, writeStatus: true });
 const patchResponse = saveResponse.extend({ changed: z.boolean(), dryRun: z.boolean(), writeStatus: z.enum(["saved", "not_attempted"]) });
 const patchAck = patchResponse.pick({ ok: true, id: true, writeStatus: true }).strip();
 const failure = z.strictObject({
@@ -108,6 +109,8 @@ async function execute(evaluator: WshcmEvaluator, request: Record<string, unknow
   if (evaluator.directObjectRead && (request.operation === "get_form" || request.operation === "get_object")) {
     const json = await evaluator.directObjectRead(request.operation, request);
     result = decodeDirectObject(json);
+  } else if (evaluator.directPlatformCall && request.operation === "copy_object") {
+    result = decodeDirectObject(await evaluator.directPlatformCall("objects/mutate", { mode: "copy", id: request.id }));
   } else if (evaluator.directPlatformCall && (request.operation === "patch_object" || request.operation === "save_object")) {
     const { mode, formUrl, id, xml, dryRun, expected } = request;
     const payload = request.byId
@@ -375,6 +378,31 @@ export class WshcmObjects {
         );
       }
     });
+  }
+
+  async copy(input: Input<"copy">): Promise<{ id: string }> {
+    const { id } = wshcmSchemas.objects.copy.parse(input);
+    try {
+      const result = await execute(this.evaluator, { operation: "copy_object", id });
+      const receipt = copyResponse.parse(result);
+      if (receipt.id === id) throw new Error("Copy response returned the source object ID");
+      return { id: receipt.id };
+    } catch (error) {
+      if (error instanceof WshcmObjectError) {
+        const { id: candidateId, ...details } = error.details;
+        if (!candidateId) throw new WshcmObjectError(details, { cause: error });
+        if (candidateId !== id && objectId.safeParse(candidateId).success) throw error;
+      }
+      const notAttempted = error instanceof UnauthorizedError || (error instanceof WshcmDispatchError && !error.dispatched);
+      throw new WshcmObjectError(
+        {
+          phase: "transport",
+          writeStatus: notAttempted ? "not_attempted" : "unknown",
+          error: { code: "TransportError", message: String(error).slice(0, 2000) },
+        },
+        { cause: error },
+      );
+    }
   }
 
   async save<I extends Input<"save">>(input: I) {

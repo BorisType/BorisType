@@ -95,6 +95,16 @@ export function registerObjectTools(server: McpServer, api: WshcmApi): void {
     (input) => objectResult(() => api.objects.get(input)),
   );
   server.registerTool(
+    "wshcm_copy_object",
+    {
+      description:
+        "Copy one HCM document by its decimal id using the Administrator's main-screen paste behavior. Returns {id} with the new decimal ID as a string. Names, codes and reference IDs are copied as stored. The copy has is_std=false when the field exists. Each call creates a new document. If the outcome is unknown, check HCM before retrying.",
+      inputSchema: wshcmSchemas.objects.copy,
+      annotations: { ...writeAnnotations, destructiveHint: false },
+    },
+    (input) => objectResult(() => api.objects.copy(input)),
+  );
+  server.registerTool(
     "wshcm_save_object",
     {
       description:
