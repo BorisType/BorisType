@@ -897,7 +897,6 @@ function BtCopyPageType(sourceId, newCode, newName, direct) {
         var employee = OpenDoc(UrlFromDocID(userId));
         if (employee.DocID != userId || employee.TopElem.Name != 'collaborator') throw 'Invalid authenticated employee';
         var user = employee.TopElem;
-        if (!tools_lp.check_access_lpe(user)) throw 'Page editor access is required';
 
         phase = 'read';
         code = 'PlatformError';

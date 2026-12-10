@@ -8,7 +8,7 @@ const newId = "9007199254741003";
 const code = "copy.en_1-A";
 const name = "  Новый 'тип' 🌍  ";
 
-function platform({ canEdit = true, canRead = true, type = "web_mode", sourceId = id, occupied, queryFails, helperFails, saveFails } = {}) {
+function platform({ canRead = true, type = "web_mode", sourceId = id, occupied, queryFails, helperFails, saveFails } = {}) {
   const user = { Name: "collaborator", id: { Value: 7n } };
   const source = { Name: type, code: { Value: "source" }, name: { Value: name } };
   const calls = [];
@@ -80,11 +80,6 @@ function platform({ canEdit = true, canRead = true, type = "web_mode", sourceId 
       },
     },
     tools_lp: {
-      check_access_lpe(employee) {
-        assert.equal(employee, user);
-        calls.push("LPE access");
-        return canEdit;
-      },
       copy_web_mode(elem, fields) {
         assert.equal(elem, source);
         calls.push({ ...fields });
@@ -97,7 +92,7 @@ function platform({ canEdit = true, canRead = true, type = "web_mode", sourceId 
   return { api, calls };
 }
 
-test("SOAP page copy uses LPE access and the native graph copy, fills the manager and saves the changed page", async () => {
+test("SOAP page copy checks the source and copies it without requiring access to the LPE editor", async () => {
   for (const args of [
     { id, code },
     { id, code, name: "Копия 🌍" },
@@ -105,13 +100,12 @@ test("SOAP page copy uses LPE access and the native graph copy, fills the manage
     const { api, calls } = platform();
     assert.deepEqual(await api.pageTypes.copy(args), { id: newId });
     assert.deepEqual(calls.slice(-3), [{ code, name: args.name ?? name }, "manager", "save"]);
-    assert.ok(calls.includes("source access") && calls.includes("LPE access"));
+    assert.ok(calls.includes("source access"));
   }
 });
 
 test("page copy rejects denied access, invalid source and occupied codes before calling the native helper", async () => {
   for (const [cfg, destCode, errorCode] of [
-    [{ canEdit: false }, code, "AccessDenied"],
     [{ canRead: false }, code, "AccessDenied"],
     [{ type: "resource" }, code, "InvalidSource"],
     [{ queryFails: true }, code, "PlatformError"],
