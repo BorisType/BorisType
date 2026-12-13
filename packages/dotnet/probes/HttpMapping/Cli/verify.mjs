@@ -11,7 +11,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
-import { WshcmApi, WshcmClient, WshcmSoapFault } from "../../../../ws-client/build/index.js";
+import { getBundledKestrelIdentity, WshcmApi, WshcmClient, WshcmSoapFault } from "../../../../ws-client/build/index.js";
+
+const transportPath = "/api/boristype/v" + (await getBundledKestrelIdentity()).version;
 
 const { WSHCM_HOST: host, WSHCM_USERNAME: username, WSHCM_PASSWORD: password } = process.env;
 assert.ok(host && username && password, "Set WSHCM_HOST, WSHCM_USERNAME and WSHCM_PASSWORD");
@@ -33,12 +35,12 @@ const unexpectedPaths = [];
 const proxy = createServer((req, res) => {
   const allowed =
     req.method === "GET"
-      ? ["/api/boristype/v1/status", "/api/boristype/v1/system/info"].includes(req.url)
+      ? [transportPath + "/status", transportPath + "/system/info"].includes(req.url)
       : req.method === "POST" &&
-        (req.url === "/api/boristype/v1/files" ||
-          req.url === "/api/boristype/v1/objects/read" ||
-          req.url === "/api/boristype/v1/objects/mutate" ||
-          req.url === "/api/boristype/v1/objects/apply" ||
+        (req.url === transportPath + "/files" ||
+          req.url === transportPath + "/objects/read" ||
+          req.url === transportPath + "/objects/mutate" ||
+          req.url === transportPath + "/objects/apply" ||
           (req.url === "/api/spxml/CallMethod" && req.headers["content-type"] === "application/vnd.boristype.call.v1+json"));
   if (!allowed) {
     unexpectedPaths.push(req.url);

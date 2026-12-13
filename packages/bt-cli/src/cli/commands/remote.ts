@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { wshcmSchemas, WshcmApi, WshcmClient, WshcmUploader, type Evaluator } from "@boristype/ws-client";
-import { resolvePushConnectionOptions } from "../../core/pushing/config";
+import { resolvePushConnectionOptions, warnTemporaryRegistration } from "../../core/pushing/config";
 import type { PushCommandOptions } from "../../core/pushing/types";
 
 export async function withEvaluator<T>(
@@ -9,7 +9,7 @@ export async function withEvaluator<T>(
   direct?: "directFileCall" | "directSystemReport" | "directObjectRead" | "directPlatformCall",
 ): Promise<T> {
   const { https, ...connection } = resolvePushConnectionOptions(process.cwd(), options);
-  const client = new WshcmClient({ overHttps: https, ...connection });
+  const client = new WshcmClient({ overHttps: https, ...connection, onRestartRecommended: warnTemporaryRegistration });
   const evaluator = client.createEvaluator();
   if (direct && evaluator[direct]) return action(evaluator);
   await client.initialize();

@@ -10,7 +10,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { WshcmApi, WshcmClient } from "../../../../ws-client/build/index.js";
+import { getBundledKestrelIdentity, WshcmApi, WshcmClient } from "../../../../ws-client/build/index.js";
+
+const transportPath = "/api/boristype/v" + (await getBundledKestrelIdentity()).version;
 
 const { WSHCM_HOST: host, WSHCM_USERNAME: username, WSHCM_PASSWORD: password } = process.env;
 assert.ok(host && username && password, "Provide the disposable node and its full administrator");
@@ -35,7 +37,7 @@ const paths = [];
 const soapMethods = [];
 let observeSoap = false;
 const proxy = createServer((req, res) => {
-  const status = req.method === "GET" && req.url === "/api/boristype/v1/status";
+  const status = req.method === "GET" && req.url === transportPath + "/status";
   const soap = observeSoap && req.method === "POST" && req.url === "/api/spxml/CallMethod";
   const soapLogin = observeSoap && req.method === "GET" && req.url === "/spxml_web/main.htm";
   if (soap) {
@@ -48,7 +50,7 @@ const proxy = createServer((req, res) => {
     !status &&
     !soap &&
     !soapLogin &&
-    (req.method !== "POST" || !["apply", "mutate", "read"].some((op) => req.url === "/api/boristype/v1/objects/" + op))
+    (req.method !== "POST" || !["apply", "mutate", "read"].some((op) => req.url === transportPath + "/objects/" + op))
   ) {
     res.writeHead(404).end();
     return;
@@ -82,7 +84,7 @@ async function apply(...opts) {
   return JSON.parse(stdout).status;
 }
 async function postObject(operation, body) {
-  return fetch("http://127.0.0.1:" + proxy.address().port + "/api/boristype/v1/objects/" + operation, {
+  return fetch("http://127.0.0.1:" + proxy.address().port + transportPath + "/objects/" + operation, {
     method: "POST",
     headers: { "content-type": "application/json", Authorization: "Basic " + Buffer.from(username + ":" + password).toString("base64") },
     body: JSON.stringify(body),
@@ -105,7 +107,7 @@ async function cliObject(transport, verb, ...args) {
   try {
     return JSON.parse((await run("objects", verb, ...args, "--transport", transport, "--json")).stdout);
   } finally {
-    const expectedRoute = "/api/boristype/v1/objects/" + (verb === "get" ? "read" : "mutate");
+    const expectedRoute = transportPath + "/objects/" + (verb === "get" ? "read" : "mutate");
     assert.deepEqual(paths.slice(calls), transport === "soap" ? [] : [["POST", expectedRoute]], transport + " " + verb);
     assert.deepEqual(
       soapMethods.slice(methods),
@@ -293,7 +295,7 @@ try {
   assert.equal(await apply(), "unchanged");
   assert.deepEqual(await audit(), b);
   assert.ok(paths.length > 8);
-  assert.ok(paths.every(([method, url]) => method === "POST" && url === "/api/boristype/v1/objects/apply"));
+  assert.ok(paths.every(([method, url]) => method === "POST" && url === transportPath + "/objects/apply"));
   // A patch saved first must survive apply. A patch arriving second must report a stale snapshot.
   const snapshot = await (await postObject("read", { operation: "get_object", id })).json();
   assert.equal(snapshot.ok, true);

@@ -22,20 +22,28 @@ public sealed class Mapping : IDatexHttpMapping
 
     public (bool, Exception?) Initialize(IApplicationBuilder app, IEndpointRouteBuilder endpoints, Dictionary<string, object> settings, clog log)
     {
-        app.Use(Handle);
+        app.Use((HttpContext context, RequestDelegate next) => Handle(context, next, null));
         return (true, null);
     }
 
-    private static async Task Handle(HttpContext context, RequestDelegate next)
+    public static Func<HttpContext, RequestDelegate, Task> CreateHandler(
+        Func<string, int, SemaphoreSlim> gate, Func<object> diagnostics)
+    {
+        TransportRelease.Gate = gate;
+        return (context, next) => Handle(context, next, diagnostics);
+    }
+
+    private static async Task Handle(HttpContext context, RequestDelegate next, Func<object>? diagnostics)
     {
         var request = context.Request;
         var response = context.Response;
-        if (request.Path == "/api/boristype/v1/system/info")
+        var route = request.Path.StartsWithSegments(TransportRelease.Prefix, out var suffix) ? suffix : PathString.Empty;
+        if (route == "/system/info")
         {
             await SystemInfoEndpoint.Handle(context);
             return;
         }
-        if (request.Path == "/api/boristype/v1/status")
+        if (route == "/status")
         {
             response.Headers[VersionHeader] = "1";
             response.Headers.CacheControl = "no-store";
@@ -50,25 +58,33 @@ public sealed class Mapping : IDatexHttpMapping
                 response.StatusCode = status;
                 return;
             }
-            await response.WriteAsJsonAsync(new { filesRoot = FileEndpoint.RootUrl, version = TransportRelease.Version, buildId = TransportRelease.BuildId }, context.RequestAborted);
+            var filesRoot = FileEndpoint.RootUrl;
+            var version = TransportRelease.Version;
+            var buildId = TransportRelease.BuildId;
+            // Released v1 clients compare a dotted package version. Keep their three-field response.
+            response.Headers.Vary = "Accept";
+            if (version == 1 && request.Headers.Accept != "application/vnd.boristype.status+json")
+                await response.WriteAsJsonAsync(new { filesRoot, version = "2.0.12", buildId }, context.RequestAborted);
+            else
+                await response.WriteAsJsonAsync(new { filesRoot, version, buildId, runtime = diagnostics?.Invoke() }, context.RequestAborted);
             return;
         }
-        if (request.Path == "/api/boristype/v1/objects/apply")
+        if (route == "/objects/apply")
         {
             await ObjectEndpoint.Handle(context);
             return;
         }
-        if (request.Path == "/api/boristype/v1/objects/read")
+        if (route == "/objects/read")
         {
             await ObjectReadEndpoint.Handle(context);
             return;
         }
-        if (request.Path == "/api/boristype/v1/files")
+        if (route == "/files")
         {
             await FileEndpoint.Handle(context);
             return;
         }
-        if (PlatformEndpoint.Find(request.Path) is { } operation)
+        if (PlatformEndpoint.Find(route) is { } operation)
         {
             await PlatformEndpoint.Handle(context, operation);
             return;

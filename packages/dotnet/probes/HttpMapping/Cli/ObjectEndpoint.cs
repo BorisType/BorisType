@@ -13,10 +13,11 @@ namespace BorisType.CliTransport;
 internal static class ObjectEndpoint
 {
     private static readonly string Library = TransportRelease.LibraryRoot + "objects.bs";
+    static ObjectEndpoint() { }
     private const int XmlLimit = 256 * 1024;
     private static readonly UTF8Encoding Utf8 = new(false, true);
     // Apply and mutate both prepare a whole document and save it after checking its snapshot.
-    internal static readonly SemaphoreSlim Writes = new(1, 1);
+    internal static readonly SemaphoreSlim Writes = TransportRelease.Gate("objects", 1);
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     private sealed record ApplyCall(

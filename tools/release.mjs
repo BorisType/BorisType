@@ -185,6 +185,7 @@ async function inspectKestrelBundle(entries, read, identityReader) {
   const text = await read(prefix + "manifest.json", 65536);
   if (createHash("sha256").update(text).digest("hex") !== pin.manifestSha256) throw new Error("Unrecognized Kestrel release manifest");
   const manifest = JSON.parse(text);
+  const loaderId = "BorisType.CliLoader.V" + manifest.loaderRevision;
   const id = "BorisType.CliTransport.V" + manifest.version;
   const paths = [prefix + "manifest.json", ...manifest.files.map((file) => prefix + file.path)];
   if (JSON.stringify(entries.filter((path) => path.startsWith(prefix)).sort()) !== JSON.stringify(paths.sort()))
@@ -193,10 +194,22 @@ async function inspectKestrelBundle(entries, read, identityReader) {
     const bytes = await read(prefix + file.path, 2097152);
     if (bytes.length !== file.bytes || createHash("sha256").update(bytes).digest("hex") !== file.sha256)
       throw new Error("Kestrel release artifact hash mismatch: " + file.path);
+    if (identityReader && file.path === loaderId + ".dll")
+      await inspectManagedIdentity(
+        bytes,
+        {
+          id: loaderId,
+          entryAssembly: file.path,
+          version: manifest.loaderRevision + ".0.0",
+          buildId: manifest.loaderBuildId,
+          apiVersion: 1,
+        },
+        identityReader,
+      );
     if (identityReader && file.path === "release/" + id + ".dll")
       await inspectManagedIdentity(
         bytes,
-        { id, entryAssembly: id + ".dll", version: manifest.version, buildId: manifest.buildId, apiVersion: 2 },
+        { id, entryAssembly: id + ".dll", version: manifest.version + ".0.0", buildId: manifest.buildId, apiVersion: 2 },
         identityReader,
       );
   }

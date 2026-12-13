@@ -30,8 +30,11 @@ const DEFAULTS: PushConnectionOptions = {
  */
 export function parseBtConfigProperties(cwd: string): PartialPushConnectionOptions {
   const result = parsePropertiesFile(path.join(cwd, "btconfig.properties"));
+  const mode = result["transport.install"];
+  if (mode !== undefined && mode !== "auto" && mode !== "manual") throw new Error("Expected transport.install=auto or manual");
 
   return {
+    transportInstall: mode,
     transport: parseTransport(result["transport"]),
     https: result["https"] === "true" ? true : undefined,
     host: result["host"] || undefined,
@@ -52,6 +55,7 @@ export function resolvePushConnectionOptions(cwd: string, cliOptions: PartialPus
   const configOptions = parseBtConfigProperties(cwd);
 
   return {
+    transportInstall: cliOptions.transportInstall ?? configOptions.transportInstall ?? "auto",
     transport: cliOptions.transport ?? configOptions.transport ?? "soap",
     https: cliOptions.https ?? configOptions.https ?? DEFAULTS.https,
     host: cliOptions.host ?? configOptions.host ?? DEFAULTS.host,
@@ -64,4 +68,16 @@ export function resolvePushConnectionOptions(cwd: string, cliOptions: PartialPus
 export function parseTransport(value: string | undefined): PushConnectionOptions["transport"] {
   if (value === undefined || value === "soap" || value === "kestrel") return value;
   throw new Error("Expected transport=soap or transport=kestrel");
+}
+
+export function warnTemporaryRegistration(reason: "recommended" | "required") {
+  if (reason === "required") {
+    console.error(
+      "restart_required: A loader update is pending. The requested transport is still available. Restart this HCM web node for the new loader.",
+    );
+    return;
+  }
+  console.error(
+    "restart_recommended: Kestrel is active temporarily. Restart this HCM web node as soon as practical for normal startup registration.",
+  );
 }

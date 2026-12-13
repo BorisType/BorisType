@@ -24,60 +24,95 @@ public sealed class KestrelInstallerTests : IDisposable
         return (manifest, payload);
     }
 
-    private (JsonObject Manifest, Dictionary<string,string> Payload) OlderBundle()
+    private (JsonObject Manifest, Dictionary<string,string> Payload) OtherBundle()
     {
         var (manifest, payload) = Bundle();
-        const string oldFileName = "BorisType.CliTransport.V1.0.0.dll";
-        const string loader = "spxml/component.js";
-        var assembly = manifest["files"]!.AsArray().Single(f => ((string)f!["path"]!).EndsWith(".dll"))!;
+        const string name = "BorisType.CliTransport.V999.dll";
+        var assembly = manifest["files"]!.AsArray().Single(f => ((string)f!["path"]!).Contains("CliTransport"))!;
         payload.Remove((string)assembly["path"]!);
-        assembly["path"] = "release/" + oldFileName;
-        byte[] dll = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "fixtures/cli-v1", oldFileName));
+        assembly["path"] = "release/" + name;
+        byte[] dll = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "fixtures/other-generation", name));
         using var pe = new PEReader(new MemoryStream(dll));
         var metadata = pe.GetMetadataReader();
-        manifest["version"] = "1.0.0";
+        manifest["version"] = 999;
         manifest["buildId"] = metadata.GetGuid(metadata.GetModuleDefinition().Mvid).ToString("D");
-        foreach (var (path, bytes) in new[] { ("release/" + oldFileName, dll), (loader, "// Previous release startup loader"u8.ToArray()) })
-        {
-            var descriptor = manifest["files"]!.AsArray().Single(f => (string?)f!["path"] == path)!;
-            descriptor["bytes"] = bytes.Length;
-            descriptor["sha256"] = Convert.ToHexStringLower(SHA256.HashData(bytes));
-            payload[path] = Convert.ToBase64String(bytes);
-        }
+        assembly["bytes"] = dll.Length;
+        assembly["sha256"] = Convert.ToHexStringLower(SHA256.HashData(dll));
+        payload["release/" + name] = Convert.ToBase64String(dll);
         return (manifest, payload);
+    }
+
+    [Fact]
+    public void A_current_release_requires_the_loader_even_if_the_payload_matches_the_manifest()
+    {
+        var (manifest, payload) = Bundle();
+        var files = manifest["files"]!.AsArray();
+        var path = "BorisType.CliLoader.V" + manifest["loaderRevision"] + ".dll";
+        files.Remove(files.Single(f => (string?)f!["path"] == path));
+        payload.Remove(path);
+        Assert.Throws<InvalidDataException>(() => Stage(manifest, payload));
+        Assert.False(Directory.Exists(Component));
+    }
+
+    [Fact]
+    public void A_different_assembly_cannot_be_installed_as_the_resident_loader()
+    {
+        var (manifest, payload) = Bundle();
+        var files = manifest["files"]!.AsArray();
+        var path = "BorisType.CliLoader.V" + manifest["loaderRevision"] + ".dll";
+        var loader = files.Single(f => (string?)f!["path"] == path)!;
+        var implementation = files.Single(f => ((string)f!["path"]!).Contains("CliTransport"))!;
+        loader["bytes"] = implementation["bytes"]!.DeepClone();
+        loader["sha256"] = implementation["sha256"]!.DeepClone();
+        payload[path] = payload[(string)implementation["path"]!];
+        Assert.Throws<InvalidDataException>(() => Stage(manifest, payload));
+        Assert.False(Directory.Exists(Component));
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Upgrade_replaces_selected_loader_and_recovers_after_loader_publication(bool interrupted)
+    public void Adding_a_generation_never_changes_the_first_in_either_installation_order(bool newerFirst)
     {
-        var old = OlderBundle();
-        Stage(old.Manifest, old.Payload);
-        var next = Bundle();
-        var loader = Path.Combine(Component, "spxml/component.js");
-        if (interrupted) File.WriteAllBytes(loader, Convert.FromBase64String(next.Payload["spxml/component.js"]));
-        using var locked = File.OpenRead(Path.Combine(Component, "releases/1.0.0/BorisType.CliTransport.V1.0.0.dll"));
+        var first = newerFirst ? OtherBundle() : Bundle();
+        var next = newerFirst ? Bundle() : OtherBundle();
+        Stage(first.Manifest, first.Payload);
+        var generation = "v" + first.Manifest["version"];
+        var release = Path.Combine(Component, "transports", generation);
+        var original = File.ReadAllBytes(Path.Combine(release, "manifest.json"));
+        using var locked = File.OpenRead(Directory.GetFiles(release, "*.dll").Single());
         Assert.True(Stage(next.Manifest, next.Payload).GetProperty("changed").GetBoolean());
-        Assert.Equal(Convert.FromBase64String(next.Payload["spxml/component.js"]), File.ReadAllBytes(loader));
-        Assert.False(Stage(old.Manifest, old.Payload).GetProperty("changed").GetBoolean());
-        Assert.Equal(Convert.FromBase64String(next.Payload["spxml/component.js"]), File.ReadAllBytes(loader));
+        Assert.False(Stage(first.Manifest, first.Payload).GetProperty("changed").GetBoolean());
+        Assert.Equal(original, File.ReadAllBytes(Path.Combine(release, "manifest.json")));
+        Assert.Equal(2, Directory.GetDirectories(Path.Combine(Component, "transports")).Length);
+        Assert.Single(Directory.GetDirectories(Path.Combine(Component, "loaders")));
+        Assert.False(File.Exists(Path.Combine(Component, "active.json")));
     }
 
     [Fact]
-    public void External_loader_edit_prevents_upgrade_without_selecting_or_staging_the_candidate()
+    public void Disabled_generation_is_not_reinstalled_or_silently_enabled()
     {
-        var old = OlderBundle();
-        Stage(old.Manifest, old.Payload);
+        var first = Bundle();
+        Stage(first.Manifest, first.Payload);
+        var marker = Path.Combine(Component, "transports", "v" + first.Manifest["version"], "disabled");
+        File.WriteAllText(marker, "");
+        Assert.Throws<InvalidDataException>(() => Stage(first.Manifest, first.Payload));
+        var next = OtherBundle();
+        Assert.True(Stage(next.Manifest, next.Payload).GetProperty("changed").GetBoolean());
+        Assert.True(File.Exists(marker));
+    }
+
+    [Fact]
+    public void External_loader_edit_prevents_installation_of_another_generation()
+    {
+        var first = Bundle();
+        Stage(first.Manifest, first.Payload);
         var loader = Path.Combine(Component, "spxml/component.js");
         File.WriteAllText(loader, "// manual change");
-        var pointer = Path.Combine(Component, "active.json");
-        var before = File.ReadAllBytes(pointer);
-        var next = Bundle();
+        var next = OtherBundle();
         Assert.Throws<InvalidDataException>(() => Stage(next.Manifest, next.Payload));
         Assert.Equal("// manual change", File.ReadAllText(loader));
-        Assert.Equal(before, File.ReadAllBytes(pointer));
-        Assert.False(Directory.Exists(Path.Combine(Component, "releases", next.Manifest["version"]!.ToString())));
+        Assert.False(Directory.Exists(Path.Combine(Component, "transports/v999")));
     }
 
     private JsonElement Stage(JsonObject manifest, Dictionary<string,string> payload) =>
@@ -89,7 +124,7 @@ public sealed class KestrelInstallerTests : IDisposable
         // The HCM application may be read-only with components on a separate writable volume.
         var appPath = Path.Combine(root, ".boristype-cli-installer");
         File.WriteAllText(appPath, "outside the components volume");
-        var old = OlderBundle();
+        var old = OtherBundle();
         Assert.True(Stage(old.Manifest, old.Payload).GetProperty("changed").GetBoolean());
         var next = Bundle();
         Assert.True(Stage(next.Manifest, next.Payload).GetProperty("changed").GetBoolean());
@@ -105,9 +140,10 @@ public sealed class KestrelInstallerTests : IDisposable
         var (manifest, payload) = Bundle();
         var replies = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => Stage(manifest, payload))));
         Assert.Single(replies, r => r.GetProperty("changed").GetBoolean());
+        Assert.DoesNotContain(AppDomain.CurrentDomain.GetAssemblies(), assembly => assembly.GetName().Name?.StartsWith("BorisType.CliLoader.V", StringComparison.Ordinal) == true);
         Assert.All(replies, r => Assert.Equal("restart_required", r.GetProperty("status").GetString()));
         Assert.Equal(manifest["buildId"]!.ToString(), replies[0].GetProperty("installedBuildId").GetString());
-        Assert.True(File.Exists(Path.Combine(Component, "active.json")));
+        Assert.True(File.Exists(Path.Combine(Component, "loader.json")));
     }
 
     [Fact]
@@ -120,6 +156,17 @@ public sealed class KestrelInstallerTests : IDisposable
         var legacy = Path.Combine(AppContext.BaseDirectory, "legacy-component.js");
         var loader = Path.Combine(Component, "spxml/component.js");
         File.Copy(legacy, loader);
+        // A future SDK contains only its own generation. It cannot migrate the old v1 middleware alone.
+        var future = OtherBundle();
+        var error = Assert.Throws<InvalidDataException>(() => Stage(future.Manifest, future.Payload));
+        Assert.Contains("v1", error.Message);
+        Assert.Equal(File.ReadAllBytes(legacy), File.ReadAllBytes(loader));
+        Assert.False(File.Exists(Path.Combine(Component, "loader.json")));
+        if (manifest["version"]!.GetValue<int>() != 1)
+        {
+            Assert.Throws<InvalidDataException>(() => Stage(manifest, payload));
+            return;
+        }
         var originalLibrary = Path.Combine(Component, "spxml/objects.bs");
         File.WriteAllText(originalLibrary,"legacy component");
         var dll = Path.Combine(root,"BorisType.CliTransport.V1.dll");
@@ -142,9 +189,9 @@ public sealed class KestrelInstallerTests : IDisposable
         Assert.False(Directory.Exists(Component));
         payload["release/spxml/objects.bs"] = original;
         Stage(manifest, payload);
-        var marker = Path.Combine(Component, "active.json");
+        var marker = Path.Combine(Component, "loader.json");
         var selection = File.ReadAllBytes(marker);
-        var release = Path.Combine(Component, "releases", manifest["version"]!.ToString());
+        var release = Path.Combine(Component, "transports", "v" + manifest["version"]);
         File.WriteAllText(Path.Combine(release,"spxml/objects.bs"), "foreign");
         Assert.Throws<InvalidDataException>(() => Stage(manifest, payload));
         Assert.Equal("foreign", File.ReadAllText(Path.Combine(release,"spxml/objects.bs")));

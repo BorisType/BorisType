@@ -1,9 +1,12 @@
+import { liveTransport, installerFixture } from "./helpers/kestrel.mjs";
 import { getBundledKestrelIdentity } from "../build/hcm/runtime/kestrel.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { test } from "node:test";
 import { setTimeout } from "node:timers/promises";
-import { WshcmApi, WshcmClient } from "../build/index.js";
+import { WshcmApi, WshcmClient, WshcmRequestError } from "../build/index.js";
+
+const transportPath = "/api/boristype/v" + (await getBundledKestrelIdentity()).version;
 
 test("SOAP response preserves UTF-8 characters split across HTTP chunks", { timeout: 5000 }, async (t) => {
   const expected = "  中👋éЯ\n  ";
@@ -275,7 +278,7 @@ test("HTTP 500 trusts SOAP namespaces on the envelope, body and fault", async (t
   }
 });
 
-test("Kestrel v1 requires a matching component and never sends session cookies or retries a lost reply", async (t) => {
+test("Kestrel v1 RPC requires a matching component and never sends session cookies or retries a lost reply", async (t) => {
   const identity = await getBundledKestrelIdentity();
   let enabled = false;
   let calls = 0;
@@ -285,11 +288,12 @@ test("Kestrel v1 requires a matching component and never sends session cookies o
     res.setHeader("set-cookie", "session=should-not-be-reused");
     if (enabled) res.setHeader("x-boristype-transport", "1");
     if (req.method === "GET") {
-      assert.equal(req.url, "/api/boristype/v1/status");
-      return res.end(JSON.stringify({ filesRoot: "x-local://", ...identity }));
+      assert.equal(req.url, transportPath + "/status");
+      return res.end(JSON.stringify(liveTransport(identity)));
     }
     assert.equal(req.url, "/api/spxml/CallMethod");
     assert.equal(req.headers["content-type"], "application/vnd.boristype.call.v1+json");
+    assert.equal(req.headers["x-boristype-generation"], String(identity.version));
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const call = JSON.parse(Buffer.concat(chunks).toString("utf8"));
@@ -321,9 +325,9 @@ test("Kestrel files use the direct endpoint before evaluator setup and never ret
   const identity = await getBundledKestrelIdentity();
   const requests = [];
   const server = createServer(async (req, res) => {
-    if (req.url === "/api/boristype/v1/status") {
+    if (req.url === transportPath + "/status") {
       res.setHeader("X-BorisType-Transport", "1");
-      return res.end(JSON.stringify({ filesRoot: "x-local://", ...identity }));
+      return res.end(JSON.stringify(liveTransport(identity)));
     }
 
     const chunks = [];
@@ -346,7 +350,7 @@ test("Kestrel files use the direct endpoint before evaluator setup and never ret
   const path = "x-local://data_local/project";
   assert.equal((await files.mkdir({ path })).created, true);
   await assert.rejects(files.mkdir({ path }), /direct .NET file API unavailable/i);
-  const request = { path: "/api/boristype/v1/files", method: "POST", body: { method: "CreateDirectoryJson", path, options: {} } };
+  const request = { path: transportPath + "/files", method: "POST", body: { method: "CreateDirectoryJson", path, options: {} } };
   assert.deepEqual(requests, [request, request]);
 });
 
@@ -354,12 +358,13 @@ test("a lost exec reply over the Kestrel admin dispatcher never reruns the local
   const identity = await getBundledKestrelIdentity();
   const calls = [];
   const server = createServer(async (req, res) => {
-    if (req.url === "/api/boristype/v1/status") {
+    if (req.url === transportPath + "/status") {
       res.setHeader("X-BorisType-Transport", "1");
-      return res.end(JSON.stringify({ filesRoot: "x-local://", ...identity }));
+      return res.end(JSON.stringify(liveTransport(identity)));
     }
     assert.equal(req.url, "/api/spxml/CallMethod");
     assert.equal(req.headers["content-type"], "application/vnd.boristype.call.v1+json");
+    assert.equal(req.headers["x-boristype-generation"], String(identity.version));
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const call = JSON.parse(Buffer.concat(chunks));
@@ -395,11 +400,11 @@ test("concurrent initializations share one node check, and probing a missing nod
   const paths = [];
   const server = createServer(async (req, res) => {
     paths.push(req.url);
-    if (req.url !== "/api/boristype/v1/status") return res.writeHead(500).end();
     if (state === "absent") return res.writeHead(404).end();
+    if (req.url !== transportPath + "/status") return res.writeHead(500).end();
     await setTimeout(10);
     res.setHeader("X-BorisType-Transport", "1");
-    res.end(JSON.stringify({ filesRoot: "x-local://", ...identity }));
+    res.end(JSON.stringify(liveTransport(identity)));
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   t.after(() => new Promise((done) => server.close(done)));
@@ -414,7 +419,7 @@ test("concurrent initializations share one node check, and probing a missing nod
   await assert.rejects(client.getTransportStatus(), { statusCode: 404 });
   state = "installed";
   await Promise.all([client.initialize(), client.initialize()]);
-  assert.deepEqual(paths, ["/api/boristype/v1/status", "/api/boristype/v1/status"]);
+  assert.deepEqual(paths, [transportPath + "/status", transportPath + "/status"]);
 });
 
 test("a status denial, unavailable node or unrelated HTTP handler never initiates installation or a write", async (t) => {
@@ -434,11 +439,106 @@ test("a status denial, unavailable node or unrelated HTTP handler never initiate
     username: "fixture",
     password: "test",
   });
-  for (status of [401, 403, 503, 200]) {
+  for (status of [401, 403, 410, 503, 200]) {
     await assert.rejects(
       new WshcmApi(c.createEvaluator()).execute({ code: "return 1;" }),
       (e) => e.details.executionStatus === "not_started",
     );
   }
-  assert.deepEqual(paths, Array(4).fill("/api/boristype/v1/status"));
+  assert.deepEqual(paths, Array(5).fill(transportPath + "/status"));
+});
+
+test("status probes never install and do not accept a different generation", async (t) => {
+  const expected = await getBundledKestrelIdentity();
+  let calls = 0;
+  const client = await fixture(
+    t,
+    (req, res) => {
+      calls++;
+      assert.equal(req.url, "/api/boristype/v" + expected.version + "/status");
+      assert.equal(req.headers.accept, "application/vnd.boristype.status+json");
+      res.setHeader("x-boristype-transport", "1");
+      if (calls === 1) return res.writeHead(404).end();
+      return res.end(JSON.stringify(liveTransport({ ...expected, version: expected.version + 1 })));
+    },
+    "kestrel",
+  );
+  await assert.rejects(client.initialize(), /Unexpected Kestrel status/);
+  await assert.rejects(client.initialize(), /loader status/);
+  assert.equal(calls, 2);
+});
+
+test("a newer loader can extend diagnostics while the current generation keeps serving", async (t) => {
+  const identity = await getBundledKestrelIdentity();
+  const expected = liveTransport(identity);
+  expected.runtime.installed.push(identity.version + 1);
+  expected.runtime.loader.installed = 2;
+  expected.runtime.restart = "required";
+  const client = await fixture(
+    t,
+    (req, res) => {
+      assert.equal(req.url, transportPath + "/status");
+      res.setHeader("x-boristype-transport", "1");
+      res.end(
+        JSON.stringify({
+          ...expected,
+          runtime: { ...expected.runtime, newDiagnostic: true, loader: { ...expected.runtime.loader, revisionInfo: "new" } },
+        }),
+      );
+    },
+    "kestrel",
+  );
+  assert.deepEqual(await client.getTransportStatus(), expected);
+  await client.initialize();
+});
+
+test("Kestrel confirms its exact generation before a write, even after a lost installation reply", async (t) => {
+  const identity = await getBundledKestrelIdentity();
+  for (const state of ["active", "lost", "conflict", "restart_required", "wrong_receipt", "unconfirmed"]) {
+    await t.test(state, async (t) => {
+      let stages = 0,
+        writes = 0;
+      const client = await fixture(
+        t,
+        (req, res) => {
+          if (req.url === "/spxml_web/main.htm") return res.end();
+          if (req.url === transportPath + "/objects/apply") {
+            writes++;
+            res.setHeader("x-boristype-objects", "1");
+            return res.end("saved");
+          }
+          if (!stages || state === "unconfirmed") return res.writeHead(404).end();
+          res.setHeader("x-boristype-transport", "1");
+          res.end(
+            JSON.stringify(
+              liveTransport({ ...identity, ...(state === "conflict" ? { buildId: "11111111-1111-1111-1111-111111111111" } : {}) }, true),
+            ),
+          );
+        },
+        "kestrel",
+      );
+      const { soap, files } = installerFixture(({ version, buildId }) => {
+        stages++;
+        if (state === "lost") throw new WshcmRequestError("network", "lost installer reply");
+        return {
+          status: state === "restart_required" ? state : "active",
+          installedVersion: state === "wrong_receipt" ? version + 1 : version,
+          installedBuildId: buildId,
+          changed: true,
+        };
+      });
+      t.mock.method(WshcmClient.prototype, "callMethod", soap.callMethod);
+      const save = client.applyProjectObject("test", "1", Buffer.from("<test/>"), false);
+      const ready = state === "active" || state === "lost";
+      if (ready) assert.equal(await save, "saved");
+      else
+        await assert.rejects(
+          save,
+          (err) => err.dispatched === false && /restart_required|Conflicting|did not confirm|not confirmed/.test(err.message),
+        );
+      assert.equal(stages, 1);
+      assert.equal(files.size, 0);
+      assert.equal(writes, ready ? 1 : 0);
+    });
+  }
 });

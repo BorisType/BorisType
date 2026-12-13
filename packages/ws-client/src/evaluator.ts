@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { WshcmRequestOptions } from "./types.js";
 import { WshcmClient } from "./client.js";
 import type { DirectFileCall, DirectObjectRead, DirectPlatformCall } from "./hcm/types.js";
@@ -42,7 +43,7 @@ export class Evaluator {
     readonly directPlatformCall?: DirectPlatformCall,
   ) {
     this.client = client;
-    this.evalKey = "unsafe_eval_" + this.generateRandomString(32);
+    this.evalKey = "unsafe_eval_" + randomBytes(16).toString("hex");
     this.moduleUrl = `x-local://wt/${this.evalKey}.bs`;
   }
 
@@ -92,7 +93,7 @@ export class Evaluator {
 
   async evalCode(code: string): Promise<any> {
     // Оборачиваем код в функцию, чтобы явно не возвращать никакого результата всего сегмента кода, даже если в коде есть return
-    const randomFuncName = "__evaluator_wrapper_" + this.generateRandomString(32);
+    const randomFuncName = "__evaluator_wrapper_" + randomBytes(16).toString("hex");
     const wrappedCode = `function ${randomFuncName}() {\n${code}\n}\n${randomFuncName}();return;`;
     return this.eval(wrappedCode);
   }
@@ -117,18 +118,6 @@ export class Evaluator {
     } catch {
       return false;
     }
-  }
-
-  /**
-   * Генерирует случайную строку заданной длины
-   */
-  private generateRandomString(length: number): string {
-    const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-    let result = "";
-    for (let i = 0; i < length; i++) {
-      result += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    return result;
   }
 
   /**
