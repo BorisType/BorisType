@@ -145,6 +145,25 @@ const xquery = z.strictObject({
 export const wshcmSchemas = {
   packages: packageSchemas,
   customFields: customFieldSchemas,
+  pageTypes: {
+    copy: z.strictObject({
+      id: objectId,
+      code: z
+        .string()
+        .min(1)
+        .regex(/^[A-Za-z0-9_.-]+$/)
+        .describe("New unique page type code"),
+      name: z
+        .string()
+        .min(1)
+        .refine(
+          (name) => name.isWellFormed() && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/.test(name),
+          "Expected XML-compatible text",
+        )
+        .optional()
+        .describe("New page name; defaults to the source name"),
+    }),
+  },
   files: { read, write, edit, list, delete: deleteInput, mkdir, move, info, search: searchInput },
   objects: {
     listTypes: objectTypesInputSchema,

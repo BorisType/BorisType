@@ -20,7 +20,7 @@ const revision = createHash("sha256")
   .update(JSON.stringify([formUrl, schemaXml, xml]))
   .digest("hex");
 
-async function fixture(t, handle) {
+async function fixture(t, handle, group = "objects") {
   const dir = await mkdtemp(join(tmpdir(), "btc-object-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const requests = [];
@@ -32,7 +32,7 @@ async function fixture(t, handle) {
     const call = parser.parse(body)["soap:Envelope"]["soap:Body"].CallMethod;
     if (call.MethodName !== "execute") return res.end('<ResultData><Result VALUE-TYPE="bool">1</Result></ResultData>');
     // The SDK embeds a serialized data argument into each fixed object operation.
-    const arg = call.ArgData["arg-0"].match(/(?:ParseJson|BtReadRegistryPage)\('(.+)'\)\)+;\s*$/)?.[1];
+    const arg = call.ArgData["arg-0"].match(/(?:ParseJson|BtReadRegistryPage)\('(\{.+\})'\)\)*;\s*$/m)?.[1];
     if (!arg) return res.writeHead(400).end();
     const input = JSON.parse(JSON.parse('"' + arg.replaceAll("\\'", "'") + '"'));
     requests.push(input);
@@ -46,7 +46,7 @@ async function fixture(t, handle) {
   const run = (...args) =>
     promisify(execFile)(
       process.execPath,
-      [cli, "objects", ...args, "--transport", "soap", "--host", "127.0.0.1", "--port", String(server.address().port)],
+      [cli, group, ...args, "--transport", "soap", "--host", "127.0.0.1", "--port", String(server.address().port)],
       { cwd: dir },
     );
   return { run, dir, requests };
@@ -135,6 +135,20 @@ test("objects copy prints the fresh decimal ID and accepts only the source ID", 
   assert.deepEqual(requests, [
     { operation: "copy_object", id },
     { operation: "copy_object", id },
+  ]);
+});
+
+test("page-types copy sends one LPE operation and prints the new page ID", async (t) => {
+  const newId = "9007199254740997";
+  const { run, requests } = await fixture(t, () => ({ ok: true, id: newId, writeStatus: "saved" }), "page-types");
+  assert.equal((await run("copy", id, "--code", "course-2")).stdout, newId + "\n");
+  const name = "Курсы «Осень»";
+  assert.deepEqual(JSON.parse((await run("copy", id, "--code", "course-3", "--name", name, "--json")).stdout), { id: newId });
+  await assert.rejects(run("copy", id), /--code/);
+  await assert.rejects(run("copy", id, "--code", "bad code"));
+  assert.deepEqual(requests, [
+    { operation: "copy_page_type", id, code: "course-2" },
+    { operation: "copy_page_type", id, code: "course-3", name },
   ]);
 });
 

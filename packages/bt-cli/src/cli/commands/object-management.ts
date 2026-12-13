@@ -52,6 +52,12 @@ function printMutation(result: XmlResult & { id: string; writeStatus: string; ch
   if (!result.xml.endsWith("\n")) process.stdout.write("\n");
 }
 
+export async function copyPageTypeCommand(id: string, options: Options & { code: string; name?: string }) {
+  const input = wshcmSchemas.pageTypes.copy.parse({ id, code: options.code, name: options.name });
+  const result = await withPlatformApi(options, (api) => api.pageTypes.copy(input));
+  console.log(options.json ? jsonOutput(result) : result.id);
+}
+
 export function registerObjectManagement(objects: Command, remoteOptions: (command: Command) => Command) {
   const command = (name: string, description: string) =>
     remoteOptions(objects.command(name).description(description)).option("--json", "Print structured JSON");

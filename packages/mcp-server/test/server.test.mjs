@@ -58,6 +58,7 @@ test("MCP advertises its implemented tools", async (t) => {
   assert.deepEqual(tools.map(({ name }) => name).sort(), [
     "wshcm_add_package_objects",
     "wshcm_copy_object",
+    "wshcm_copy_page_type",
     "wshcm_create_directory",
     "wshcm_delete_file",
     "wshcm_delete_object",
@@ -113,6 +114,7 @@ test("MCP advertises its implemented tools", async (t) => {
         {
           wshcm_get_form: "formUrl",
           wshcm_copy_object: "id",
+          wshcm_copy_page_type: "code",
           wshcm_delete_object: "id",
           wshcm_get_object: "id",
           wshcm_patch_object: "readToken",

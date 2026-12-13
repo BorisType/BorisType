@@ -10,7 +10,7 @@ import { uploadCommand, execCommand } from "./cli/commands/remote";
 import { downloadCommand } from "./cli/commands/download";
 import { objectsApplyCommand } from "./cli/commands/objects";
 import { systemInfoCommand } from "./cli/commands/system";
-import { registerObjectManagement } from "./cli/commands/object-management";
+import { copyPageTypeCommand, registerObjectManagement } from "./cli/commands/object-management";
 import { registerPackageManagement } from "./cli/commands/package-management";
 import { registerQueriesFields } from "./cli/commands/queries-fields";
 import { jsonOutput } from "./cli/commands/platform";
@@ -118,6 +118,14 @@ remoteOptions(objects.command("apply <file>").description("Create or patch one H
   .option("--dry-run", "Preview the changes on the server")
   .action(objectsApplyCommand);
 registerObjectManagement(objects, remoteOptions);
+
+const pageTypes = program.command("page-types").description("Manage LPE page types");
+remoteOptions(pageTypes.command("copy <id>").description("Copy a page type with its template elements and print the new page ID"))
+  .requiredOption("--code <code>", "Unused code for the copied page")
+  .option("--name <name>", "Name for the copy (defaults to the source name)")
+  .option("--json", "Print the new ID as JSON")
+  .action(copyPageTypeCommand);
+
 registerPackageManagement(program, remoteOptions);
 registerQueriesFields(program, remoteOptions);
 

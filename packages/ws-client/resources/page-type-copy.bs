@@ -1,0 +1,52 @@
+// LPE copy_web_mode saves the related templates and page inside the helper.
+function BtCopyPageType(sourceId, newCode, newName, direct) {
+    var phase = 'validate';
+    var status = 'not_attempted';
+    var code = 'AccessDenied';
+    var id = '';
+    try {
+        var userId = direct ? LdsCurUserID : tools.get_cur_user_id();
+        if (userId == undefined || userId == 0) throw 'Missing authenticated employee';
+        var employee = OpenDoc(UrlFromDocID(userId));
+        if (employee.DocID != userId || employee.TopElem.Name != 'collaborator') throw 'Invalid authenticated employee';
+        var user = employee.TopElem;
+
+        phase = 'read';
+        code = 'PlatformError';
+        var source = OpenDoc(UrlFromDocID(Int(sourceId)));
+        phase = 'validate';
+        code = 'InvalidSource';
+        if (StrInt(source.DocID) != sourceId || source.TopElem.Name != 'web_mode') throw 'Expected a web_mode source';
+        code = 'AccessDenied';
+        if (!tools_web.check_access(source.TopElem, userId, user)) throw 'Access to the source page type is denied';
+
+        code = 'InvalidInput';
+        if (newName == undefined || newName == '') newName = source.TopElem.name.Value;
+        if (newName == undefined || newName == null || newName == '') throw 'Page name is required';
+        code = 'PlatformError';
+        var literal = XQueryLiteral(newCode);
+        if (newCode == source.TopElem.code.Value ||
+            ArrayOptFirstElem(XQuery("for $elem in web_modes where $elem/code = " + literal + " return $elem/Fields('id')")) != undefined ||
+            ArrayOptFirstElem(XQuery("for $elem in override_web_templates where $elem/mode = " + literal + " return $elem/Fields('id')")) != undefined) {
+            code = 'Conflict';
+            throw 'Page type code is already in use';
+        }
+
+        phase = 'save';
+        code = 'PlatformError';
+        status = 'unknown';
+        var candidate = tools_lp.copy_web_mode(source.TopElem, {code:newCode,name:newName});
+        var newId = StrInt(candidate.DocID);
+        if (newId == '0' || newId == sourceId) throw 'Page copy did not return a new object ID';
+        id = newId;
+        var manager = candidate.TopElem.func_managers.ObtainChildByKey(userId);
+        tools.common_filling('collaborator', manager, userId, user);
+        candidate.TopElem.changed = true;
+        candidate.Save();
+        return {ok:true,id:id,writeStatus:'saved'};
+    } catch (err) {
+        var message = String(err);
+        if (StrCharCount(message) > 2000) message = StrLeftCharRange(message, 2000);
+        return {ok:false,id:id,phase:phase,writeStatus:status,error:{code:code,message:message}};
+    }
+}

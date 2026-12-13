@@ -185,6 +185,17 @@ async function verifyMutations(transport) {
       for (const extra of [{ byId: true }, { dryRun: false }, { xml: null }, { formUrl: initial.formUrl }]) {
         assert.equal((await postObject("mutate", { mode: "copy", id: objectId, ...extra })).status, 400);
       }
+      const pageCopy = { mode: "copy_page_type", id: objectId, code: tag };
+      for (const fields of [
+        { name: null },
+        { name: "" },
+        { code: "invalid code" },
+        { code: false },
+        { actorId: accountId },
+        { xml: null },
+      ]) {
+        assert.equal((await postObject("mutate", { ...pageCopy, ...fields })).status, 400);
+      }
       const nul = await postObject("mutate", { byId: true, mode: "patch", id: objectId, xml: nameXml("bad\0value") });
       assert.equal(nul.status, 400);
       assert.deepEqual(await audit(objectId), saved);

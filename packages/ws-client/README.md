@@ -116,6 +116,7 @@ SDK сохраняет бинарные данные и пустые катал�
   экземпляра API не принимается. Ограничения совпадают с файловыми MCP tools.
 - `files.readText/writeText/editText(input)` обслуживают разовые файловые команды CLI. Для `editText` и `writeText` в режиме `overwrite` можно передать `expectedSha256` исходных байтов.
 - `objects.copy({id})` копирует документ штатным способом и возвращает `{id}` с новым десятичным ID. Копирование поддерживают SOAP и Kestrel.
+- `pageTypes.copy({id, code, name?})` копирует тип страницы вместе с элементами шаблонов, как в редакторе `/lpe`. Нужен свободный код. Метод возвращает `{id}` с ID новой страницы.
 - `objects.getForm/get/save/patch(input)` — раскрытая XMD и XML объектов. ID
   передаётся строкой, replace и patch требуют token полного чтения. `.details` у `WshcmObjectError`
   сохраняет phase/writeStatus/id, включая неизвестный исход Save.

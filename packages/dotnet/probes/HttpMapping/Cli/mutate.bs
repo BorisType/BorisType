@@ -38,3 +38,7 @@ function BtTrashHttpObject(metadata, root, expectedXml, expectedSchema) {
 function BtCopyHttpObject(id) {
     return EncodeJson(BtCopyObject(id));
 }
+
+function BtCopyHttpPageType(id, code, name) {
+    return EncodeJson(BtCopyPageType(id, code, name, true));
+}

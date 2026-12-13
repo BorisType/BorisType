@@ -88,6 +88,7 @@ test("MCP CLI → stdio → SOAP → local HCM filesystem", { timeout: 180_000 }
       tools.map(({ name }) => name).sort(),
       [
         "wshcm_copy_object",
+        "wshcm_copy_page_type",
         "wshcm_create_directory",
         "wshcm_delete_file",
         "wshcm_edit_file",
