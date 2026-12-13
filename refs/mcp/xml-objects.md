@@ -2,7 +2,7 @@
 
 Принятое решение — [нативный XML](../decisions/2026-11-10-native-xml-object-tools.md).
 Инструменты получают раскрытую форму, читают полный объект, выполняют явный
-create/replace, применяют [частичный XML patch](xml-object-patch.md), читают
+create/replace, копируют документ по ID, применяют [частичный XML patch](xml-object-patch.md), читают
 реестр и перемещают документы в корзину. JSON несёт
 XML **строкой**, exact decimal ID и metadata.
 Node проверяет вход, но не строит редактируемую XML→JS→XML модель.
@@ -102,6 +102,35 @@ ID и тип через `OptForeignElem` на отдельном элемент�
 [Исследование настраиваемых полей](../research/mcp/custom-field-templates.md)
 разбирает общий документ, привязку формы заявки к конкретному `request_type`
 и нативный путь сохранения с обновлением общего кэша.
+
+## Копирование по ID
+
+В поставке Linux HCM 2025.2.1333 есть два обработчика `PasteDoc`. Главное окно
+(`wtv/wtv_view_main.xms:484`) проверяет доступ к блоку `admin`, находит форму
+через `tools.get_object_form_url(rootName, false)` и вызывает `OpenNewDoc`.
+Панель (`wtv/wtv_view_panel.xms:758`) добавляет префикс `COPY ` к имени, коду
+и фамилии. Для SDK, CLI и MCP выбран обработчик главного окна. Источник берётся
+из сохранённого документа по ID. `TopElem.AssignElem` переносит поля в новый
+документ, `is_std` при наличии сбрасывается, `BindToDb(DefaultDb)` выделяет ID,
+`Save()` запускает штатные обработчики формы. Клиенту возвращается только ID
+копии. У Kestrel также действует общая проверка полной административной роли на входе в API.
+[Документация BindToDb](https://wshcm-docs.boristype.dev/news/platform/7144882497600254291.html#bindtodb)
+· [Декларации BindToDb и Save](https://github.com/wshcmx/types/blob/1d76d40c87ad6a9c249bd16f1bfea035dd815940/lib/xmldocument/index.d.ts#L197)
+
+На том же Linux C-runtime с PostgreSQL сравнили результат штатного алгоритма,
+CLI через SOAP и Kestrel 2.0.9 и MCP через stdio. Для `boss_type` каждый
+успешный вызов создал одну строку с новым ID. Имя, код, комментарий, обе строки
+`object_types` и ссылка на существующую операцию сохранились. У копии
+`is_std` сменился с `true` на `false`, `doc_info.creation` сохранился,
+а `doc_info.modification` обновился при сохранении. При копировании под вторым
+администратором SOAP и Kestrel записали его ID и логин в блок модификации,
+как и штатный алгоритм. Автор и дата создания сохранились от исходника. XML и версия строки
+(`xmin`) источника остались прежними. CLI через оба транспорта также скопировал
+`cost_center` с комментарием 512 КиБ, у которого в форме отсутствует `is_std`.
+Размер XML в этом сценарии не зависит от лимита клиентского `objects get`.
+Поведение обработчиков при сохранении зависит от формы.
+[Проверка транспорта на HCM](../../packages/dotnet/probes/HttpMapping/Cli/verify-objects.mjs)
+· [Регрессии SDK](../../packages/ws-client/test/object-copy.test.mjs)
 
 ## Перемещение в корзину
 

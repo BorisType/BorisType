@@ -126,6 +126,18 @@ test("object mutations send one operation by ID and let the node enforce the opt
   assert.equal(requests.at(-1).formUrl, formUrl);
 });
 
+test("objects copy prints the fresh decimal ID and accepts only the source ID", async (t) => {
+  const ids = ["9007199254740997", "9007199254740999"];
+  let copies = 0;
+  const { run, requests } = await fixture(t, () => ({ ok: true, id: ids[copies++], writeStatus: "saved" }));
+  assert.equal((await run("copy", id)).stdout.trimEnd(), ids[0]);
+  assert.deepEqual(JSON.parse((await run("copy", id, "--json")).stdout), { id: ids[1] });
+  assert.deepEqual(requests, [
+    { operation: "copy_object", id },
+    { operation: "copy_object", id },
+  ]);
+});
+
 test("types and data-types preserve paging, catalog forms, and both sides of a relation", async (t) => {
   const { run, requests } = await fixture(t, (input) =>
     "kind" in input

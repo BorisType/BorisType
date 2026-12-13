@@ -107,6 +107,12 @@ export function registerObjectManagement(objects: Command, remoteOptions: (comma
     await printXml(result, options);
   });
 
+  command("copy <id>", "Copy a document and print its new decimal ID").action(async (id: string, options: Options) => {
+    const input = wshcmSchemas.objects.copy.parse({ id });
+    const result = await withPlatformApi(options, (api) => api.objects.copy(input));
+    console.log(options.json ? jsonOutput(result) : result.id);
+  });
+
   ifMatch(xmlInput(command("patch <id>", "Merge XML into an existing document, retaining omitted fields")))
     .option("--dry-run", "Preview the resulting document without saving")
     .action(async (id: string, options: MutationOptions & { from: string; dryRun?: boolean }) => {

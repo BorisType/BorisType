@@ -61,7 +61,7 @@ npx btc build --compile-mode bare
 
 ## Команды HCM
 
-`btc objects` читает формы и документы, применяет XML-patch, создаёт, заменяет и перемещает документы в корзину. `xquery` читает запрос из файла или stdin, `agents run` запускает существующего серверного агента. Через `custom-fields` доступны схемы полей, через `packages` — экспорт, просмотр состава, импорт ZIP и проверка квитанции. Для файлов доступны `btc files read|write|edit|list|search|info|mkdir|move|delete`. Используйте `--json` для скриптов. [Примеры, флаги и маршруты Kestrel](https://boristype.github.io/BorisType/reference/hcm-cli)
+`btc objects copy <id>` копирует документ в HCM и выводит новый ID. `btc objects` также читает формы и документы, применяет XML-patch, создаёт, заменяет и перемещает документы в корзину. `xquery` читает запрос из файла или stdin, `agents run` запускает существующего серверного агента. Через `custom-fields` доступны схемы полей, через `packages` — экспорт, просмотр состава, импорт ZIP и проверка квитанции. Для файлов доступны `btc files read|write|edit|list|search|info|mkdir|move|delete`. Используйте `--json` для скриптов. [Примеры, флаги и маршруты Kestrel](https://boristype.github.io/BorisType/reference/hcm-cli)
 
 ## Сведения о стенде
 

@@ -1,5 +1,6 @@
 // XML stays data. A by-ID mutation captures its baseline on this node.
 function BtObjectOperation(_obReq) {
+    if (_obReq.operation == 'copy_object') return BtCopyObject(_obReq.id);
     return BtPrepareOrSaveObject(_obReq, false);
 }
 
@@ -153,5 +154,38 @@ function BtPrepareOrSaveObject(_obReq, prepareOnly) {
         _obMessage = String(_obError);
         if (StrCharCount(_obMessage) > 2000) _obMessage = StrLeftCharRange(_obMessage, 2000);
         return {ok:false,id:_obId,phase:_obPhase,writeStatus:_obWriteStatus,error:{code:_obCode,message:_obMessage}};
+    }
+}
+
+// Main administrator PasteDoc semantics, with the stored element as the copy source.
+function BtCopyObject(sourceId) {
+    var phase = 'validate';
+    var status = 'not_attempted';
+    var code = 'AccessDenied';
+    var id = '';
+    try {
+        if (!ms_tools.check_cur_user_access_blocks('admin')) throw 'Administrator access is required to copy an object';
+        phase = 'read';
+        code = 'PlatformError';
+        var source = OpenDoc(UrlFromDocID(Int(sourceId)));
+        if (StrInt(source.DocID) != sourceId) throw 'Copy source identity mismatch';
+        phase = 'load';
+        var formUrl = tools.get_object_form_url(source.TopElem.Name, false);
+        var candidate = OpenNewDoc(formUrl);
+        candidate.TopElem.AssignElem(source.TopElem);
+        if (candidate.TopElem.ChildExists('is_std')) candidate.TopElem.is_std = false;
+        phase = 'bind';
+        candidate.BindToDb(DefaultDb);
+        var newId = StrInt(candidate.DocID);
+        if (newId == '0' || newId == sourceId) throw 'Binding did not assign a new object ID';
+        id = newId;
+        phase = 'save';
+        status = 'unknown';
+        candidate.Save();
+        return {ok:true,id:id,writeStatus:'saved'};
+    } catch (err) {
+        var message = String(err);
+        if (StrCharCount(message) > 2000) message = StrLeftCharRange(message, 2000);
+        return {ok:false,id:id,phase:phase,writeStatus:status,error:{code:code,message:message}};
     }
 }

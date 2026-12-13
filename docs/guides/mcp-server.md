@@ -69,13 +69,13 @@ claude mcp list
 включая Claude Desktop, описаны в
 [конфигурации package README](https://github.com/BorisType/BorisType/blob/main/packages/mcp-server/README.md#конфигурация).
 
-Откройте `tools/list` в клиенте. В версии `0.1.0-alpha.9` зарегистрированы **33 инструмента**. Для проверки связи с HCM вызовите `wshcm_get_system_info` с `{}` и найдите `summary.hcmVersion`. Если нужны физические файлы, отдельно вызовите `wshcm_runtime_status` с `{}` и проверьте `status`. [Значения статусов](../reference/mcp-execution#wshcm-runtime-status)
+Откройте `tools/list` в клиенте. Для проверки связи с HCM вызовите `wshcm_get_system_info` с `{}` и найдите `summary.hcmVersion`. Если нужны физические файлы, отдельно вызовите `wshcm_runtime_status` с `{}` и проверьте `status`. [Значения статусов](../reference/mcp-execution#wshcm-runtime-status)
 
 В сыром ответе MCP смотрите сначала на `isError`, затем на `content[0].text`. Обычно внутри находится JSON. Например, успешные `wshcm_write_file` и `wshcm_delete_file` возвращают обычную строку, как и некоторые ошибки файловых операций. В справочнике показаны аргументы для `tools/call` и содержимое результата после чтения этой оболочки.
 
 ## Восстановление соединения
 
-С корректной конфигурацией MCP инициализируется, показывает все 33 tools и
+С корректной конфигурацией MCP инициализируется, показывает список инструментов и
 отвечает на `ping` при выключенном HCM. Эти действия не обращаются к HCM.
 При вызове инструмента `isError: true` и код `HcmUnavailable` означают проблему
 доступности. Следующий вызов, которому нужен HCM, сам проверит готовность.

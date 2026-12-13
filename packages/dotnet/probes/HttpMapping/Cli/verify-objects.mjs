@@ -153,6 +153,21 @@ async function verifyMutations(transport) {
         .digest("hex"),
     );
     const before = await audit(objectId);
+    const copy = await cliObject(transport, "copy", objectId);
+    assert.match(copy.id, /^[1-9][0-9]*$/);
+    assert.notEqual(copy.id, objectId);
+    try {
+      assert.deepEqual(Object.keys(copy), ["id"]);
+      const copied = await audit(copy.id);
+      assert.notEqual(before.editedBy, accountId);
+      assert.deepEqual(
+        [copied.name, copied.code, copied.createdBy, copied.createdLogin, copied.editedBy, copied.editedLogin],
+        [before.name, before.code, before.createdBy, before.createdLogin, accountId, other.username],
+      );
+      assert.deepEqual(await audit(objectId), before);
+    } finally {
+      await ev.eval(`DeleteDoc(UrlFromDocID(Int("${copy.id}")));return true;`);
+    }
     const name = 'Ёж 🧪 / "Линия" \\ строка';
     await writeFile(xml, nameXml(name));
     const preview = await mutate("patch", "--dry-run", "--if-match", initial.revision);
@@ -167,6 +182,9 @@ async function verifyMutations(transport) {
     );
     await verifyReadGrant(transport, objectId);
     if (transport === "kestrel") {
+      for (const extra of [{ byId: true }, { dryRun: false }, { xml: null }, { formUrl: initial.formUrl }]) {
+        assert.equal((await postObject("mutate", { mode: "copy", id: objectId, ...extra })).status, 400);
+      }
       const nul = await postObject("mutate", { byId: true, mode: "patch", id: objectId, xml: nameXml("bad\0value") });
       assert.equal(nul.status, 400);
       assert.deepEqual(await audit(objectId), saved);
