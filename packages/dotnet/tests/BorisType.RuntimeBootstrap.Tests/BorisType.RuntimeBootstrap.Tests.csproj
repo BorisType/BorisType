@@ -5,6 +5,8 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Compile Include="../../probes/HttpMapping/Loader/Dispatcher.cs" Link="Dispatcher.cs" />
     <Compile Remove="Fixtures/**/*.cs" />
     <Content Include="../../../ws-client/resources/kestrel/**/*" Link="kestrel/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../probes/HttpMapping/Cli/package/spxml/component.js" Link="legacy-component.js" CopyToOutputDirectory="PreserveNewest" />

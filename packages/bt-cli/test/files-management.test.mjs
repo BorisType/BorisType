@@ -13,9 +13,11 @@ async function fixture(t, handle) {
   const identity = await getBundledKestrelIdentity();
   const calls = [];
   const server = createServer(async (req, res) => {
-    if (req.url === "/api/boristype/v1/status") {
+    if (req.url === "/api/boristype/v2/status") {
       res.setHeader("X-BorisType-Transport", "1");
-      return res.end(JSON.stringify({ filesRoot: "x-local://", ...identity }));
+      return res.end(
+        JSON.stringify({ filesRoot: "x-local://", ...identity, registration: "startup", restart: "none", loaderApiVersion: 1 }),
+      );
     }
     const chunks = [];
     for await (const part of req) chunks.push(part);

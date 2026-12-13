@@ -35,7 +35,7 @@ const paths = [];
 const soapMethods = [];
 let observeSoap = false;
 const proxy = createServer((req, res) => {
-  const status = req.method === "GET" && req.url === "/api/boristype/v1/status";
+  const status = req.method === "GET" && req.url === "/api/boristype/v2/status";
   const soap = observeSoap && req.method === "POST" && req.url === "/api/spxml/CallMethod";
   const soapLogin = observeSoap && req.method === "GET" && req.url === "/spxml_web/main.htm";
   if (soap) {

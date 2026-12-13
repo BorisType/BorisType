@@ -10,7 +10,9 @@ import { fileURLToPath } from "node:url";
 const repo = fileURLToPath(new URL("../../../", import.meta.url));
 const dotnet = join(repo, "packages/dotnet");
 const cli = join(dotnet, "probes/HttpMapping/Cli");
-const release = "2.0.11";
+const loader = join(dotnet, "probes/HttpMapping/Loader");
+const loaderAssembly = "BorisType.CliLoader.V1";
+const release = "2.0.12";
 const assembly = "BorisType.CliTransport.V" + release;
 const destination = join(repo, "packages/ws-client/resources/kestrel");
 const pin = join(cli, "release-inputs.json");
@@ -28,7 +30,12 @@ const libraries = [
   "objects.bs",
   "xquery.bs",
 ];
-const artifacts = sorted([...fixedPackageFiles, "release/" + assembly + ".dll", ...libraries.map((name) => "release/spxml/" + name)]);
+const artifacts = sorted([
+  ...fixedPackageFiles,
+  "release/" + loaderAssembly + ".dll",
+  "release/" + assembly + ".dll",
+  ...libraries.map((name) => "release/spxml/" + name),
+]);
 
 function run(tool, args) {
   return execFileSync(tool, args, { cwd: dotnet, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
@@ -38,6 +45,7 @@ async function sourceDigest() {
   const files = [
     join(repo, "global.json"),
     join(dotnet, "Directory.Build.props"),
+    join(loader, "CliLoader.csproj"),
     join(cli, "CliTransport.csproj"),
     join(cli, "assemble-library.mjs"),
     join(cli, "assemble-query.mjs"),
@@ -62,7 +70,7 @@ async function sourceDigest() {
     ].map((name) => join(repo, "packages/ws-client/resources", name)),
     ...["startup-xml.bs", "startup-objects.bs"].map((name) => join(repo, "packages/bt-cli/resources", name)),
   ];
-  for (const dir of [cli, join(dotnet, "src/BorisType.FileSystem")]) {
+  for (const dir of [cli, loader, join(dotnet, "src/BorisType.FileSystem")]) {
     for (const file of await readdir(dir)) if (file.endsWith(".cs")) files.push(join(dir, file));
   }
   const items = [];
@@ -114,20 +122,21 @@ async function build(references) {
     for (const name of ["Websoft.Commons", "Datex.Core", "Datex.Global", "Datex.XHTTP", "Datex.log"]) {
       referencesSha256[name + ".dll"] = sha256(await readFile(join(references, name + ".dll")));
     }
-    run("dotnet", [
-      "build",
-      join(cli, "CliTransport.csproj"),
-      "-c",
-      "Release",
-      "--artifacts-path",
-      join(scratch, "build"),
-      "-o",
-      output,
-      "-p:KestrelReleaseVersion=" + release,
-      "-p:WebsoftReferenceDir=" + references,
-      "-p:DebugType=None",
-      "--nologo",
-    ]);
+    for (const project of [join(loader, "CliLoader.csproj"), join(cli, "CliTransport.csproj")])
+      run("dotnet", [
+        "build",
+        project,
+        "-c",
+        "Release",
+        "--artifacts-path",
+        join(scratch, "build"),
+        "-o",
+        output,
+        "-p:KestrelReleaseVersion=" + release,
+        "-p:WebsoftReferenceDir=" + references,
+        "-p:DebugType=None",
+        "--nologo",
+      ]);
     const reader = join(scratch, "reader");
     run("dotnet", [
       "build",
@@ -149,6 +158,9 @@ async function build(references) {
       identity.targetFramework !== ".NETCoreApp,Version=v9.0"
     )
       throw new Error("Unexpected compiled Kestrel assembly identity");
+    const gateway = JSON.parse(run("dotnet", [join(reader, "AssemblyIdentity.dll"), join(output, loaderAssembly + ".dll")]));
+    if (gateway.id !== loaderAssembly || gateway.apiVersion !== 1 || gateway.targetFramework !== ".NETCoreApp,Version=v9.0")
+      throw new Error("Unexpected compiled Kestrel loader identity");
     const files = [];
     const previousManifest = await readFile(join(destination, "manifest.json"), "utf8").catch((err) => {
       if (err.code !== "ENOENT") throw err;
@@ -157,8 +169,8 @@ async function build(references) {
       const source =
         path === "spxml/component.js"
           ? join(cli, "startup/component.js")
-          : path === "release/" + assembly + ".dll"
-            ? join(output, assembly + ".dll")
+          : path.endsWith(".dll")
+            ? join(output, path.slice("release/".length))
             : join(output, "package", path.replace(/^release\//, ""));
       const bytes = path.endsWith(".dll") ? await readFile(source) : Buffer.from((await readFile(source, "utf8")).replaceAll("\r\n", "\n"));
       files.push({ path, bytes: bytes.length, sha256: sha256(bytes) });

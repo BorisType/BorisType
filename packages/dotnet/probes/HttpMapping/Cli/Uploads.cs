@@ -15,6 +15,13 @@ internal static class Uploads
     private static readonly Timer Expiry = new(_ => Expire(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
     private static readonly StringComparer Paths = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
+    internal static bool TryRetire()
+    {
+        if (!Active.IsEmpty) return false;
+        Expiry.Dispose();
+        return true;
+    }
+
     internal static string Begin(long owner, string destination, JsonElement options, Action<string> checkAccess)
     {
         string mode = options.GetProperty("kind").GetString() ?? "";

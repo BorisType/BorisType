@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { test } from "node:test";
 import { setTimeout } from "node:timers/promises";
-import { WshcmApi, WshcmClient } from "../build/index.js";
+import { WshcmApi, WshcmClient, WshcmRequestError } from "../build/index.js";
 
 test("SOAP response preserves UTF-8 characters split across HTTP chunks", { timeout: 5000 }, async (t) => {
   const expected = "  中👋éЯ\n  ";
@@ -275,7 +275,7 @@ test("HTTP 500 trusts SOAP namespaces on the envelope, body and fault", async (t
   }
 });
 
-test("Kestrel v1 requires a matching component and never sends session cookies or retries a lost reply", async (t) => {
+test("Kestrel v1 RPC requires a matching component and never sends session cookies or retries a lost reply", async (t) => {
   const identity = await getBundledKestrelIdentity();
   let enabled = false;
   let calls = 0;
@@ -285,8 +285,10 @@ test("Kestrel v1 requires a matching component and never sends session cookies o
     res.setHeader("set-cookie", "session=should-not-be-reused");
     if (enabled) res.setHeader("x-boristype-transport", "1");
     if (req.method === "GET") {
-      assert.equal(req.url, "/api/boristype/v1/status");
-      return res.end(JSON.stringify({ filesRoot: "x-local://", ...identity }));
+      assert.equal(req.url, "/api/boristype/v2/status");
+      return res.end(
+        JSON.stringify({ filesRoot: "x-local://", ...identity, registration: "startup", restart: "none", loaderApiVersion: 1 }),
+      );
     }
     assert.equal(req.url, "/api/spxml/CallMethod");
     assert.equal(req.headers["content-type"], "application/vnd.boristype.call.v1+json");
@@ -321,9 +323,11 @@ test("Kestrel files use the direct endpoint before evaluator setup and never ret
   const identity = await getBundledKestrelIdentity();
   const requests = [];
   const server = createServer(async (req, res) => {
-    if (req.url === "/api/boristype/v1/status") {
+    if (req.url === "/api/boristype/v2/status") {
       res.setHeader("X-BorisType-Transport", "1");
-      return res.end(JSON.stringify({ filesRoot: "x-local://", ...identity }));
+      return res.end(
+        JSON.stringify({ filesRoot: "x-local://", ...identity, registration: "startup", restart: "none", loaderApiVersion: 1 }),
+      );
     }
 
     const chunks = [];
@@ -354,9 +358,11 @@ test("a lost exec reply over the Kestrel admin dispatcher never reruns the local
   const identity = await getBundledKestrelIdentity();
   const calls = [];
   const server = createServer(async (req, res) => {
-    if (req.url === "/api/boristype/v1/status") {
+    if (req.url === "/api/boristype/v2/status") {
       res.setHeader("X-BorisType-Transport", "1");
-      return res.end(JSON.stringify({ filesRoot: "x-local://", ...identity }));
+      return res.end(
+        JSON.stringify({ filesRoot: "x-local://", ...identity, registration: "startup", restart: "none", loaderApiVersion: 1 }),
+      );
     }
     assert.equal(req.url, "/api/spxml/CallMethod");
     assert.equal(req.headers["content-type"], "application/vnd.boristype.call.v1+json");
@@ -395,11 +401,11 @@ test("concurrent initializations share one node check, and probing a missing nod
   const paths = [];
   const server = createServer(async (req, res) => {
     paths.push(req.url);
-    if (req.url !== "/api/boristype/v1/status") return res.writeHead(500).end();
     if (state === "absent") return res.writeHead(404).end();
+    if (req.url !== "/api/boristype/v2/status") return res.writeHead(500).end();
     await setTimeout(10);
     res.setHeader("X-BorisType-Transport", "1");
-    res.end(JSON.stringify({ filesRoot: "x-local://", ...identity }));
+    res.end(JSON.stringify({ filesRoot: "x-local://", ...identity, registration: "startup", restart: "none", loaderApiVersion: 1 }));
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   t.after(() => new Promise((done) => server.close(done)));
@@ -414,7 +420,7 @@ test("concurrent initializations share one node check, and probing a missing nod
   await assert.rejects(client.getTransportStatus(), { statusCode: 404 });
   state = "installed";
   await Promise.all([client.initialize(), client.initialize()]);
-  assert.deepEqual(paths, ["/api/boristype/v1/status", "/api/boristype/v1/status"]);
+  assert.deepEqual(paths, ["/api/boristype/v2/status", "/api/boristype/v1/status", "/api/boristype/v2/status"]);
 });
 
 test("a status denial, unavailable node or unrelated HTTP handler never initiates installation or a write", async (t) => {
@@ -440,5 +446,99 @@ test("a status denial, unavailable node or unrelated HTTP handler never initiate
       (e) => e.details.executionStatus === "not_started",
     );
   }
-  assert.deepEqual(paths, Array(4).fill("/api/boristype/v1/status"));
+  assert.deepEqual(paths, Array(4).fill("/api/boristype/v2/status"));
+});
+
+test("only an unmarked v2 404 allows read-only legacy status discovery", async (t) => {
+  const paths = [];
+  const legacy = { filesRoot: "x-local://", version: "2.0.11", buildId: "da4279a2-8858-4277-94a9-79fb87551239" };
+  let mode = "legacy";
+  const client = await fixture(
+    t,
+    (req, res) => {
+      paths.push(req.url);
+      if (mode === "legacy" && req.url === "/api/boristype/v2/status") return res.writeHead(404).end();
+      res.setHeader("X-BorisType-Transport", "1");
+      if (mode === "marked") return res.writeHead(404).end();
+      res.end(JSON.stringify(legacy));
+    },
+    "kestrel",
+  );
+  assert.deepEqual(await client.getTransportStatus(), legacy);
+  mode = "marked";
+  await assert.rejects(client.initialize(), /Unexpected Kestrel status/);
+  mode = "malformed";
+  await assert.rejects(client.initialize(), /loader status/);
+  assert.deepEqual(paths, ["/api/boristype/v2/status", "/api/boristype/v1/status", "/api/boristype/v2/status", "/api/boristype/v2/status"]);
+});
+
+test("Kestrel confirms the live release before a write, including after an unacknowledged installation", async (t) => {
+  const { runtimeTransport } = await import("./helpers/runtime-transport.mjs");
+  const identity = await getBundledKestrelIdentity();
+  for (const state of ["active", "lost", "conflict", "busy", "restart_required", "older"]) {
+    await t.test(state, async (t) => {
+      const runtime = runtimeTransport();
+      let stages = 0,
+        writes = 0,
+        closed = 0;
+      const client = await fixture(
+        t,
+        (req, res) => {
+          if (req.url === "/spxml_web/main.htm") return res.end();
+          if (req.url === "/api/boristype/v1/objects/apply") {
+            writes++;
+            res.setHeader("x-boristype-objects", "1");
+            return res.end("saved");
+          }
+          if (!stages) return res.writeHead(404).end();
+          res.setHeader("x-boristype-transport", "1");
+          res.end(
+            JSON.stringify({
+              ...identity,
+              filesRoot: "x-local://",
+              registration: "hot",
+              restart: "recommended",
+              loaderApiVersion: 1,
+              ...(state === "conflict" ? { buildId: "11111111-1111-1111-1111-111111111111" } : {}),
+            }),
+          );
+        },
+        "kestrel",
+      );
+      t.mock.method(WshcmClient.prototype, "createEvaluator", () => ({
+        async initialize() {},
+        async eval(script) {
+          if (script.endsWith("return true;")) return true;
+          const i = script.indexOf("// BorisType runtime bootstrap");
+          if (i !== -1) return runtime.eval(script.slice(i));
+          assert.match(script, /KestrelInstaller/);
+          stages++;
+          if (state === "lost") throw new WshcmRequestError("network", "lost installer reply");
+          return JSON.stringify(
+            JSON.stringify({
+              status: ["conflict", "older"].includes(state) ? "active" : state,
+              installedVersion: state === "older" ? "7.0.0" : identity.version,
+              installedBuildId: identity.buildId,
+              changed: true,
+            }),
+          );
+        },
+        async close() {
+          closed++;
+          return true;
+        },
+      }));
+      const save = client.applyProjectObject("test", "1", Buffer.from("<test/>"), false);
+      const ready = state === "active" || state === "lost";
+      if (ready) assert.equal(await save, "saved");
+      else
+        await assert.rejects(
+          save,
+          (err) => err.dispatched === false && /restart_required|activation_busy|Conflicting|different/.test(err.message),
+        );
+      assert.equal(stages, 1);
+      assert.equal(closed, 1);
+      assert.equal(writes, ready ? 1 : 0);
+    });
+  }
 });

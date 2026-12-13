@@ -98,9 +98,11 @@ test("Kestrel apply sends local UTF-8 XML for preview and save and never redispa
   const identity = await getBundledKestrelIdentity();
   const calls = [];
   const server = http.createServer(async (req, res) => {
-    if (req.url === "/api/boristype/v1/status") {
+    if (req.url === "/api/boristype/v2/status") {
       res.setHeader("X-BorisType-Transport", "1");
-      return res.end(JSON.stringify({ filesRoot: "x-local://", ...identity }));
+      return res.end(
+        JSON.stringify({ filesRoot: "x-local://", ...identity, registration: "startup", restart: "none", loaderApiVersion: 1 }),
+      );
     }
 
     let text = "";

@@ -8,7 +8,7 @@ export async function directTestProxy({ host, port, overHttps }, routes) {
   const calls = [];
   const rejected = [];
   const proxy = createServer((req, res) => {
-    const status = req.method === "GET" && req.url === "/api/boristype/v1/status";
+    const status = req.method === "GET" && req.url === "/api/boristype/v2/status";
     if (!status && (req.method !== "POST" || !paths.has(req.url))) {
       rejected.push([req.method, req.url]);
       res.writeHead(404).end();

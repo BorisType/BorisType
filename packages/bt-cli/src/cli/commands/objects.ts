@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import { UnauthorizedError, WshcmClient, WshcmDispatchError } from "@boristype/ws-client";
-import { resolvePushConnectionOptions } from "../../core/pushing/config";
+import { resolvePushConnectionOptions, warnTemporaryRegistration } from "../../core/pushing/config";
 import type { PushCommandOptions } from "../../core/pushing/types";
 import { startupObjectIdentity, startupObjectLibrary } from "../../core/startup-object-library";
 
@@ -49,7 +49,7 @@ export async function objectsApplyCommand(file: string, options: PushCommandOpti
   const { xml, bytes } = readXml(file);
   const dryRun = options.dryRun === true;
   const { https, ...connection } = resolvePushConnectionOptions(process.cwd(), options);
-  const client = new WshcmClient({ overHttps: https, ...connection });
+  const client = new WshcmClient({ overHttps: https, ...connection, onRestartRecommended: warnTemporaryRegistration });
   async function report(apply: () => Promise<unknown>) {
     let result;
     try {

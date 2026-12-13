@@ -65,3 +65,9 @@ export function parseTransport(value: string | undefined): PushConnectionOptions
   if (value === undefined || value === "soap" || value === "kestrel") return value;
   throw new Error("Expected transport=soap or transport=kestrel");
 }
+
+export function warnTemporaryRegistration() {
+  console.error(
+    "restart_recommended: Kestrel is active temporarily. Restart this HCM web node as soon as practical for normal startup registration.",
+  );
+}

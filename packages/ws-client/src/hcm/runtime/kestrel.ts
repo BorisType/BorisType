@@ -22,7 +22,7 @@ const schema = z.strictObject({
     .max(32),
 });
 const receipt = z.strictObject({
-  status: z.literal("restart_required"),
+  status: z.enum(["active", "busy", "restart_required"]),
   installedVersion: version,
   installedBuildId: mvid,
   changed: z.boolean(),
@@ -42,6 +42,7 @@ async function loadManifest() {
     "package.json",
     "spxml/component.xml",
     "spxml/component.js",
+    "release/BorisType.CliLoader.V1.dll",
     "release/BorisType.CliTransport.V" + manifest.version + ".dll",
     ...[
       "access.bs",
@@ -70,7 +71,7 @@ export async function getBundledKestrelIdentity() {
   return { version, buildId };
 }
 
-/** Publish only this npm package's fixed transport; activation occurs during the next HCM web startup. */
+/** Publish only this npm package's fixed transport; the caller confirms activation over HTTP. */
 export async function provisionKestrelComponent(soap: WshcmClient, options: WshcmRequestOptions = {}) {
   await soap.initialize(options);
   const evaluator = soap.createEvaluator();
@@ -102,8 +103,6 @@ export async function provisionKestrelComponent(soap: WshcmClient, options: Wshc
     return status;
   } finally {
     if (!(await evaluator.close(options)) && preparedVersion)
-      throw new Error(
-        "Kestrel " + preparedVersion + " is staged for restart. Cleanup of the temporary HCM installer session was not confirmed.",
-      );
+      throw new Error("Kestrel " + preparedVersion + " is installed. Cleanup of the temporary HCM installer session was not confirmed.");
   }
 }

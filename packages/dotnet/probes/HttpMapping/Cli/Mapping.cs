@@ -22,11 +22,16 @@ public sealed class Mapping : IDatexHttpMapping
 
     public (bool, Exception?) Initialize(IApplicationBuilder app, IEndpointRouteBuilder endpoints, Dictionary<string, object> settings, clog log)
     {
-        app.Use(Handle);
+        app.Use((HttpContext context, RequestDelegate next) => Handle(context, next, null));
         return (true, null);
     }
 
-    private static async Task Handle(HttpContext context, RequestDelegate next)
+    public static Func<HttpContext, RequestDelegate, Task> CreateHandler(string registration) =>
+        (context, next) => Handle(context, next, registration);
+
+    public static bool TryRetire() => Uploads.TryRetire();
+
+    private static async Task Handle(HttpContext context, RequestDelegate next, string? registration)
     {
         var request = context.Request;
         var response = context.Response;
@@ -35,7 +40,8 @@ public sealed class Mapping : IDatexHttpMapping
             await SystemInfoEndpoint.Handle(context);
             return;
         }
-        if (request.Path == "/api/boristype/v1/status")
+        var statusV2 = registration != null && request.Path == "/api/boristype/v2/status";
+        if (statusV2 || request.Path == "/api/boristype/v1/status")
         {
             response.Headers[VersionHeader] = "1";
             response.Headers.CacheControl = "no-store";
@@ -50,7 +56,14 @@ public sealed class Mapping : IDatexHttpMapping
                 response.StatusCode = status;
                 return;
             }
-            await response.WriteAsJsonAsync(new { filesRoot = FileEndpoint.RootUrl, version = TransportRelease.Version, buildId = TransportRelease.BuildId }, context.RequestAborted);
+            var filesRoot = FileEndpoint.RootUrl;
+            var version = TransportRelease.Version;
+            var buildId = TransportRelease.BuildId;
+            if (statusV2)
+                await response.WriteAsJsonAsync(new { filesRoot, version, buildId, loaderApiVersion = 1, registration,
+                    restart = registration == "hot" ? "recommended" : "none" }, context.RequestAborted);
+            else
+                await response.WriteAsJsonAsync(new { filesRoot, version, buildId }, context.RequestAborted);
             return;
         }
         if (request.Path == "/api/boristype/v1/objects/apply")

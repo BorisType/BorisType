@@ -33,7 +33,7 @@ const unexpectedPaths = [];
 const proxy = createServer((req, res) => {
   const allowed =
     req.method === "GET"
-      ? ["/api/boristype/v1/status", "/api/boristype/v1/system/info"].includes(req.url)
+      ? ["/api/boristype/v2/status", "/api/boristype/v1/system/info"].includes(req.url)
       : req.method === "POST" &&
         (req.url === "/api/boristype/v1/files" ||
           req.url === "/api/boristype/v1/objects/read" ||

@@ -14,6 +14,7 @@
 | [SQL storage routing](15-url-storage-routing-research.md)    | Blob/disk priority/hydration, root config negatives и restored ini hash                    | [Paths/storage](../../platform/paths-and-storage.md)       |
 | [Экспериментальный транспорт CLI](17-cli-transport.md)       | Прямые операции, авторство и границы SP-XML                                                | [CLI](../../cli/README.md)                                 |
 | [Завершение Linux HCM с кодом 139](18-linux-exit-139.md)     | Адрес в glibc, контроль PID 1, сбор исходного стека                                        | [.NET](../../dotnet/bridge.md)                             |
+| [Загрузчик Kestrel](19-kestrel-loader.md)                    | Активация без перезапуска, контракты v1 и v2, одновременная работа клиентов                | [CLI](../../cli/README.md)                                 |
 
 Проверки относятся к Linux HCM 2025.2.1333/CLR 9.0.11, если в самом отчёте
 не оговорён иной слой. Windows managed CI не означает Windows HCM acceptance.

@@ -29,6 +29,9 @@ public sealed class KestrelInstallerTests : IDisposable
         var (manifest, payload) = Bundle();
         const string oldFileName = "BorisType.CliTransport.V1.0.0.dll";
         const string loader = "spxml/component.js";
+        var files = manifest["files"]!.AsArray();
+        files.Remove(files.Single(f => (string?)f!["path"] == "release/BorisType.CliLoader.V1.dll"));
+        payload.Remove("release/BorisType.CliLoader.V1.dll");
         var assembly = manifest["files"]!.AsArray().Single(f => ((string)f!["path"]!).EndsWith(".dll"))!;
         payload.Remove((string)assembly["path"]!);
         assembly["path"] = "release/" + oldFileName;
@@ -45,6 +48,33 @@ public sealed class KestrelInstallerTests : IDisposable
             payload[path] = Convert.ToBase64String(bytes);
         }
         return (manifest, payload);
+    }
+
+    [Fact]
+    public void A_current_release_requires_the_loader_even_if_the_payload_matches_the_manifest()
+    {
+        var (manifest, payload) = Bundle();
+        var files = manifest["files"]!.AsArray();
+        var loader = files.SingleOrDefault(f => (string?)f!["path"] == "release/BorisType.CliLoader.V1.dll");
+        if (loader != null) files.Remove(loader);
+        payload.Remove("release/BorisType.CliLoader.V1.dll");
+        Assert.Throws<InvalidDataException>(() => Stage(manifest, payload));
+        Assert.False(Directory.Exists(Component));
+    }
+
+    [Fact]
+    public void A_different_assembly_cannot_be_installed_as_the_resident_loader()
+    {
+        var (manifest, payload) = Bundle();
+        var files = manifest["files"]!.AsArray();
+        const string path = "release/BorisType.CliLoader.V1.dll";
+        var loader = files.Single(f => (string?)f!["path"] == path)!;
+        var implementation = files.Single(f => ((string)f!["path"]!).Contains("CliTransport"))!;
+        loader["bytes"] = implementation["bytes"]!.DeepClone();
+        loader["sha256"] = implementation["sha256"]!.DeepClone();
+        payload[path] = payload[(string)implementation["path"]!];
+        Assert.Throws<InvalidDataException>(() => Stage(manifest, payload));
+        Assert.False(Directory.Exists(Component));
     }
 
     [Theory]
@@ -105,6 +135,7 @@ public sealed class KestrelInstallerTests : IDisposable
         var (manifest, payload) = Bundle();
         var replies = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => Stage(manifest, payload))));
         Assert.Single(replies, r => r.GetProperty("changed").GetBoolean());
+        Assert.DoesNotContain(AppDomain.CurrentDomain.GetAssemblies(), assembly => assembly.GetName().Name == "BorisType.CliLoader.V1");
         Assert.All(replies, r => Assert.Equal("restart_required", r.GetProperty("status").GetString()));
         Assert.Equal(manifest["buildId"]!.ToString(), replies[0].GetProperty("installedBuildId").GetString());
         Assert.True(File.Exists(Path.Combine(Component, "active.json")));

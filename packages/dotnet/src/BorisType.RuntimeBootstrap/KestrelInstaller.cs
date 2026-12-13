@@ -1,15 +1,18 @@
+using System.Runtime.Loader;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace BorisType.RuntimeBootstrap;
 
-/// <summary>Installs the packaged CLI component and selects a release for the next WebSoft startup.</summary>
+/// <summary>Installs the packaged CLI component and attempts to activate its verified release on the answering node.</summary>
 public static class KestrelInstaller
 {
     private sealed record Manifest(string Version, string BuildId, ArtifactFile[] Files);
     private const string ComponentName = "bt_cli_transport_v1";
     private const string LegacyLoaderHash = "04f9a1f8a1d7a3db39d880d7c658c95d14783e2b38f2ed6ea23fc0a10729c0d5";
+    private const string Gateway = "BorisType.CliLoader.V1";
+    private const string GatewayFile = "release/" + Gateway + ".dll";
     private const string Loader = "spxml/component.js";
     private static readonly string[] FixedStartupFiles = ["package.json", "spxml/component.xml"];
     private static readonly string[] Libraries = ["access.bs", "read-form.bs", "object-types.bs", "object-data-types.bs",
@@ -54,7 +57,7 @@ public static class KestrelInstaller
             if (!Directory.Exists(component))
             {
                 Directory.Move(prepared, component);
-                return Receipt(requested, true);
+                return Activate(component, requested, true);
             }
 
             foreach (var path in FixedStartupFiles)
@@ -81,7 +84,7 @@ public static class KestrelInstaller
                 if (comparison == 0 && (selected.BuildId != requested.BuildId || !selected.Files.SequenceEqual(requested.Files)))
                     throw new InvalidDataException("Conflicting CLI build for the same release version");
                 var selectedLoader = selected.Files.Single(f => f.Path == Loader).Sha256;
-                if (installedLoader == selectedLoader && comparison >= 0) return Receipt(selected, false);
+                if (installedLoader == selectedLoader && comparison >= 0) return Activate(component, selected, false);
                 if (comparison > 0 || (installedLoader != selectedLoader && installedLoader != requestedLoader && installedLoader != LegacyLoaderHash))
                     throw new InvalidDataException("Unrecognized CLI startup loader for the selected release");
                 // The old unversioned loader does not read active.json. Its initial migration
@@ -89,7 +92,7 @@ public static class KestrelInstaller
                 if (comparison == 0)
                 {
                     ReplaceFile(Path.Combine(prepared, Loader), loader);
-                    return Receipt(selected, true);
+                    return Activate(component, selected, true);
                 }
             }
             else if (installedLoader != LegacyLoaderHash) throw new InvalidDataException("CLI activation record missing");
@@ -105,7 +108,7 @@ public static class KestrelInstaller
             if (hasSelection && installedLoader != requestedLoader) ReplaceFile(Path.Combine(prepared, Loader), loader);
             ReplaceFile(pointer, active);
             if (!hasSelection) ReplaceFile(Path.Combine(prepared, Loader), loader);
-            return Receipt(requested, true);
+            return Activate(component, requested, true);
         }
         finally { Directory.Delete(scratch, true); }
     }
@@ -118,6 +121,8 @@ public static class KestrelInstaller
             !Guid.TryParseExact(value.BuildId, "D", out var mvid) || mvid == Guid.Empty || value.Files is null)
             throw new InvalidDataException("Invalid CLI release identity");
         var expected = FixedStartupFiles.Append(Loader).Concat(Libraries.Select(name => "release/spxml/" + name)).Append("release/" + AssemblyName(value) + ".dll");
+        // Published selections up to 2.0.11 contain only the implementation DLL.
+        if (Wire.CompareVersions(value.Version, "2.0.12") >= 0) expected = expected.Append(GatewayFile);
         if (!value.Files.Select(f => f.Path).Order(StringComparer.Ordinal).SequenceEqual(expected.Order(StringComparer.Ordinal)) ||
             value.Files.Any(f => f.Bytes is < 1 or > 2097152 || f.Sha256 is null || !Regex.IsMatch(f.Sha256, @"\A[a-f0-9]{64}\z")) ||
             value.Files.Sum(f => (long)f.Bytes) > 4194304) throw new InvalidDataException("Unexpected CLI release files");
@@ -139,6 +144,12 @@ public static class KestrelInstaller
             string path = Location(component, release, file.Path);
             ArtifactStore.RejectAncestors(path);
             if (new FileInfo(path).Length != file.Bytes || FileHash(path) != file.Sha256) throw new InvalidDataException("Corrupt CLI release");
+        }
+        if (release.Files.Any(file => file.Path == GatewayFile))
+        {
+            var gateway = ModuleIdentity.Read(Location(component, release, GatewayFile));
+            if (gateway.Id != Gateway || gateway.ApiVersion != 1 || gateway.TargetFramework != ".NETCoreApp,Version=v9.0")
+                throw new InvalidDataException("CLI loader identity mismatch");
         }
         var id = ModuleIdentity.Read(Location(component, release, "release/" + AssemblyName(release) + ".dll"));
         if (id.Id != AssemblyName(release) || id.Version != release.Version || id.BuildId != release.BuildId ||
@@ -180,6 +191,33 @@ public static class KestrelInstaller
         JsonSerializer.Serialize(stream, release, Wire.Options);
         stream.Flush(flushToDisk: true);
     }
-    private static string Receipt(Manifest installed, bool changed) =>
-        JsonSerializer.Serialize(new { status = "restart_required", installedVersion = installed.Version, installedBuildId = installed.BuildId, changed }, Wire.Options);
+
+    // Still under the installation lock. A verified selection survives a busy node or an unsupported hot start.
+    private static string Activate(string component, Manifest installed, bool changed)
+    {
+        string status = "restart_required";
+        // Offline staging must not load (and on Windows lock) the DLL outside a running XHTTP host.
+        var assemblies = AppDomain.CurrentDomain.GetAssemblies();
+        if (installed.Files.Any(file => file.Path == GatewayFile) && assemblies.Any(a => a.GetName().Name == "Datex.XHTTP"))
+        {
+            try
+            {
+                string path = Location(component, installed, GatewayFile);
+                var resident = assemblies.SingleOrDefault(a => a.GetName().Name == Gateway)
+                    ?? AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
+                if (resident.ManifestModule.ModuleVersionId.ToString("D") == ModuleIdentity.Read(path).BuildId)
+                {
+                    var activate = resident.GetType("BorisType.CliLoader.Loader", true)!.GetMethod("Activate")!
+                        .CreateDelegate<Func<string, string, string, string>>();
+                    status = activate(component, installed.Version, installed.BuildId);
+                }
+            }
+            catch (Exception)
+            {
+                // Startup uses WebSoft's public mapping API and does not depend on the optional live routing adapter.
+                status = "restart_required";
+            }
+        }
+        return JsonSerializer.Serialize(new { status, installedVersion = installed.Version, installedBuildId = installed.BuildId, changed }, Wire.Options);
+    }
 }

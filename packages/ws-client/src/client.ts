@@ -12,13 +12,18 @@ import type { DirectFileCall, DirectObjectRead, DirectPlatformCall } from "./hcm
 // Main WSHCM Client
 // ============================================================================
 
-/** Таймаут HTTP-запросов по умолчанию (30 секунд) */
 const kestrelMedia = "application/vnd.boristype.call.v1+json";
+const statusPath = "/api/boristype/v2/status";
+const legacyStatusPath = "/api/boristype/v1/status";
 interface TransportStatus {
   filesRoot: string;
   version?: string;
   buildId?: string;
+  loaderApiVersion?: number;
+  registration?: "startup" | "hot";
+  restart?: "none" | "recommended";
 }
+/** Таймаут HTTP-запросов по умолчанию (30 секунд) */
 const DEFAULT_REQUEST_TIMEOUT = 30_000;
 
 /**
@@ -92,16 +97,18 @@ export class WshcmClient {
     return current;
   }
 
-  private async readTransportStatus(options: WshcmRequestOptions): Promise<TransportStatus | undefined> {
+  private async readTransportStatus(options: WshcmRequestOptions, path = statusPath): Promise<TransportStatus | undefined> {
     if (this.transport !== "kestrel") throw new Error("Direct transport status requires Kestrel");
-    const { status, data, headers } = await this.makeRequest("/api/boristype/v1/status", "GET", options);
+    const { status, data, headers } = await this.makeRequest(path, "GET", options);
     const marker = headers["x-boristype-transport"];
-    if (marker === undefined && status === 404) return;
+    if (marker === undefined && status === 404)
+      return path === statusPath ? this.readTransportStatus(options, legacyStatusPath) : undefined;
     if (marker !== "1" || status !== 200)
       throw new WshcmRequestError("http", `Unexpected Kestrel status response (HTTP ${status})`, status);
     const current = JSON.parse(data);
     if (typeof current?.filesRoot !== "string") throw new Error("Invalid Kestrel status");
-    if (current.version === undefined && current.buildId === undefined) return { filesRoot: current.filesRoot };
+    if (path === legacyStatusPath && current.version === undefined && current.buildId === undefined)
+      return { filesRoot: current.filesRoot };
     if (
       typeof current.version !== "string" ||
       !/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(current.version) ||
@@ -110,21 +117,55 @@ export class WshcmClient {
       current.filesRoot !== "x-local://"
     )
       throw new Error("Invalid Kestrel release identity");
-    return { filesRoot: current.filesRoot, version: current.version, buildId: current.buildId };
+    const identity = { filesRoot: current.filesRoot, version: current.version, buildId: current.buildId };
+    if (path === legacyStatusPath) return identity;
+    const { registration, restart, loaderApiVersion } = current;
+    if (
+      !Number.isSafeInteger(loaderApiVersion) ||
+      loaderApiVersion < 1 ||
+      !((registration === "hot" && restart === "recommended") || (registration === "startup" && restart === "none"))
+    )
+      throw new Error("Invalid Kestrel loader status");
+    return { ...identity, registration, restart, loaderApiVersion };
   }
 
   private async prepareKestrel(options: WshcmRequestOptions) {
     const current = await this.readTransportStatus(options);
     const expected = await getBundledKestrelIdentity();
-    if (current?.version) {
-      const order = compareVersions(current.version, expected.version);
-      if (order === 0 && current.buildId !== expected.buildId) throw new Error("Conflicting Kestrel builds for version " + current.version);
-      if (order >= 0) {
-        this.ready = true;
+    const accept = (live: TransportStatus | undefined, minimum = expected) => {
+      if (!live?.version) return false;
+      const order = compareVersions(live.version, minimum.version);
+      if (order < 0) return false;
+      if (order === 0 && live.buildId !== minimum.buildId) throw new Error("Conflicting Kestrel builds for version " + live.version);
+      if (!live.registration) throw new Error("Kestrel v2 status is missing on this node");
+      if (live.restart === "recommended") this.options.onRestartRecommended?.();
+      this.ready = true;
+      return true;
+    };
+    if (accept(current)) return;
+    let staged;
+    try {
+      staged = await provisionKestrelComponent(new WshcmClient({ ...this.options, transport: "soap" }), options);
+    } catch (error) {
+      // A lost installer reply is ambiguous. Probe once, without repeating installation or the caller's operation.
+      if (
+        error instanceof WshcmRequestError &&
+        (error.kind === "network" || error.kind === "timeout") &&
+        accept(await this.readTransportStatus(options))
+      )
         return;
-      }
+      throw error;
     }
-    const staged = await provisionKestrelComponent(new WshcmClient({ ...this.options, transport: "soap" }), options);
+    if (staged.status === "busy")
+      throw new WshcmDispatchError(
+        "activation_busy: Previous Kestrel requests or uploads are still active. Retry after they finish.",
+        false,
+      );
+    if (staged.status === "active") {
+      const live = await this.readTransportStatus(options);
+      if (accept(live, { version: staged.installedVersion, buildId: staged.installedBuildId })) return;
+      throw new WshcmDispatchError("The answering node serves a different Kestrel release. Check routing to the installed node.", false);
+    }
     throw new WshcmDispatchError(
       `restart_required: Kestrel ${staged.installedVersion} is installed. Restart this HCM web node to activate it, then repeat the command.`,
       false,
@@ -317,7 +358,7 @@ export class WshcmClient {
     headers: Record<string, string> = {},
     body?: string,
   ): Promise<{ status: number; data: string; headers: http.IncomingHttpHeaders }> {
-    if (this.transport === "kestrel" && path !== "/api/boristype/v1/status") {
+    if (this.transport === "kestrel" && path !== statusPath && path !== legacyStatusPath) {
       try {
         await this.ensureKestrel(request);
       } catch (cause) {

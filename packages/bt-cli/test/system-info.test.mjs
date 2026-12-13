@@ -12,10 +12,19 @@ test("btc system info displays the summary, preserves the full report on request
   const paths = [];
   const identity = await getBundledKestrelIdentity();
   let installed = true;
+  let hot = false;
   const server = createServer((req, res) => {
-    if (req.url === "/api/boristype/v1/status") {
+    if (req.url === "/api/boristype/v2/status") {
       res.setHeader("X-BorisType-Transport", "1");
-      return res.end(JSON.stringify({ filesRoot: "x-local://", ...identity }));
+      return res.end(
+        JSON.stringify({
+          filesRoot: "x-local://",
+          ...identity,
+          registration: hot ? "hot" : "startup",
+          restart: hot ? "recommended" : "none",
+          loaderApiVersion: 1,
+        }),
+      );
     }
     paths.push([req.method, req.url]);
     if (installed) res.setHeader("X-BorisType-System-Info", "1");
@@ -44,7 +53,10 @@ test("btc system info displays the summary, preserves the full report on request
   assert.match(human.stdout, /Cluster\s+no/i);
   assert.doesNotMatch(human.stdout, /fixture|\bnull\b/);
   assert.equal(human.stderr, "");
-  const overview = JSON.parse((await run("--json")).stdout);
+  hot = true;
+  const { stdout, stderr } = await run("--json");
+  assert.match(stderr, /restart_recommended/);
+  const overview = JSON.parse(stdout);
   assert.deepEqual(Object.keys(overview), ["summary"]);
   const { summary } = overview;
   assert.equal(summary.hcmVersion, "2025.test");

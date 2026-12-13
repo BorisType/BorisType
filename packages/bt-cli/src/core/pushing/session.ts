@@ -1,3 +1,4 @@
+import { warnTemporaryRegistration } from "./config";
 /**
  * DeploySession — persistent сессия для push-операций
  *
@@ -59,6 +60,7 @@ export class DeploySession {
    */
   async initialize(): Promise<void> {
     this.client = new WshcmClient({
+      onRestartRecommended: warnTemporaryRegistration,
       transport: this.connectionOptions.transport,
       overHttps: this.connectionOptions.https,
       host: this.connectionOptions.host,
@@ -145,6 +147,7 @@ export class DeploySession {
 
     // Пересоздаём клиент и evaluator
     this.client = new WshcmClient({
+      onRestartRecommended: warnTemporaryRegistration,
       transport: this.connectionOptions.transport,
       overHttps: this.connectionOptions.https,
       host: this.connectionOptions.host,
