@@ -1,9 +1,12 @@
+import { liveTransport } from "../../ws-client/test/helpers/kestrel.mjs";
 import { getBundledKestrelIdentity } from "../../ws-client/build/hcm/runtime/kestrel.js";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+
+const transportPath = "/api/boristype/v" + (await getBundledKestrelIdentity()).version;
 
 const cli = fileURLToPath(new URL("../build/index.js", import.meta.url));
 const path = "x-local://data_local/test.txt";
@@ -13,11 +16,9 @@ async function fixture(t, handle) {
   const identity = await getBundledKestrelIdentity();
   const calls = [];
   const server = createServer(async (req, res) => {
-    if (req.url === "/api/boristype/v2/status") {
+    if (req.url === transportPath + "/status") {
       res.setHeader("X-BorisType-Transport", "1");
-      return res.end(
-        JSON.stringify({ filesRoot: "x-local://", ...identity, registration: "startup", restart: "none", loaderApiVersion: 1 }),
-      );
+      return res.end(JSON.stringify(liveTransport(identity)));
     }
     const chunks = [];
     for await (const part of req) chunks.push(part);

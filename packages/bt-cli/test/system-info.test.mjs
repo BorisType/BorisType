@@ -1,3 +1,7 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { liveTransport } from "../../ws-client/test/helpers/kestrel.mjs";
 import { getBundledKestrelIdentity } from "../../ws-client/build/hcm/runtime/kestrel.js";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -7,6 +11,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+const transportPath = "/api/boristype/v" + (await getBundledKestrelIdentity()).version;
+
 test("btc system info displays the summary, preserves the full report on request and fails cleanly for an older component", async (t) => {
   const report = "WT version: 2025.test\r\nCluster: No\r\n///// settings\r\nfixture=Я中\r\n";
   const paths = [];
@@ -14,17 +20,9 @@ test("btc system info displays the summary, preserves the full report on request
   let installed = true;
   let hot = false;
   const server = createServer((req, res) => {
-    if (req.url === "/api/boristype/v2/status") {
+    if (req.url === transportPath + "/status") {
       res.setHeader("X-BorisType-Transport", "1");
-      return res.end(
-        JSON.stringify({
-          filesRoot: "x-local://",
-          ...identity,
-          registration: hot ? "hot" : "startup",
-          restart: hot ? "recommended" : "none",
-          loaderApiVersion: 1,
-        }),
-      );
+      return res.end(JSON.stringify(liveTransport(identity, hot)));
     }
     paths.push([req.method, req.url]);
     if (installed) res.setHeader("X-BorisType-System-Info", "1");
@@ -66,5 +64,30 @@ test("btc system info displays the summary, preserves the full report on request
   assert.equal((await run("--report")).stdout, report);
   installed = false;
   await assert.rejects(run("--json"), (err) => err.code === 1 && err.stdout === "" && /component/i.test(err.stderr));
-  assert.deepEqual(paths, Array(5).fill(["GET", "/api/boristype/v1/system/info"]));
+  assert.deepEqual(paths, Array(5).fill(["GET", transportPath + "/system/info"]));
+});
+
+test("transport status and manual connections only probe the requested generation", async (t) => {
+  const requests = [];
+  const server = createServer((req, res) => {
+    requests.push([req.method, req.url]);
+    res.writeHead(404).end();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const cwd = await mkdtemp(join(tmpdir(), "btc-manual-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const cli = fileURLToPath(new URL("../build/index.js", import.meta.url));
+  const run = (...args) => promisify(execFile)(process.execPath, [cli, ...args, "--json"], { cwd });
+  const config = `host=127.0.0.1\nport=${server.address().port}\ntransport=kestrel\n`;
+  const file = join(cwd, "btconfig.properties");
+  await writeFile(file, config);
+  const { stdout } = await run("transport", "status");
+  assert.deepEqual(JSON.parse(stdout), { status: "missing", expected: await getBundledKestrelIdentity() });
+  const missing = (e) => e.code === 1 && /btc transport install/.test(e.stderr);
+  await assert.rejects(run("system", "info", "--transport-install", "manual"), missing);
+  await writeFile(file, config + "transport.install=manual\n");
+  await assert.rejects(run("system", "info"), missing);
+  assert.deepEqual(requests, Array(3).fill(["GET", transportPath + "/status"]));
 });

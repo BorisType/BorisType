@@ -1,3 +1,4 @@
+import { liveTransport } from "../../ws-client/test/helpers/kestrel.mjs";
 import { getBundledKestrelIdentity } from "../../ws-client/build/hcm/runtime/kestrel.js";
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
@@ -9,6 +10,8 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { startupObjectLibrary } from "../build/core/startup-object-library.js";
+
+const transportPath = "/api/boristype/v" + (await getBundledKestrelIdentity()).version;
 
 const cli = fileURLToPath(new URL("../build/index.js", import.meta.url));
 const run = (args) => spawnSync(process.execPath, [cli, "objects", "apply", ...args], { encoding: "utf8" });
@@ -98,11 +101,9 @@ test("Kestrel apply sends local UTF-8 XML for preview and save and never redispa
   const identity = await getBundledKestrelIdentity();
   const calls = [];
   const server = http.createServer(async (req, res) => {
-    if (req.url === "/api/boristype/v2/status") {
+    if (req.url === transportPath + "/status") {
       res.setHeader("X-BorisType-Transport", "1");
-      return res.end(
-        JSON.stringify({ filesRoot: "x-local://", ...identity, registration: "startup", restart: "none", loaderApiVersion: 1 }),
-      );
+      return res.end(JSON.stringify(liveTransport(identity)));
     }
 
     let text = "";
@@ -154,5 +155,5 @@ test("Kestrel apply sends local UTF-8 XML for preview and save and never redispa
     (err) => /HTTP 400/.test(err.stderr) && !/outcome unknown/i.test(err.stderr),
   );
   assert.equal(calls.length, 4);
-  assert.ok(calls.every((c) => c.path === "/api/boristype/v1/objects/apply" && c.method === "POST"));
+  assert.ok(calls.every((c) => c.path === transportPath + "/objects/apply" && c.method === "POST"));
 });

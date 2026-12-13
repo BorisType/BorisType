@@ -6,6 +6,7 @@ import packageInfo from "../package.json";
 
 import { initCommand, buildCommand, linkCommand, artifactCommand, devCommand, pushCommand } from "./cli/commands";
 import type { BtcCompileOptions } from "./core/building/types";
+import { transportCommand } from "./cli/commands/transport";
 import { uploadCommand, execCommand } from "./cli/commands/remote";
 import { downloadCommand } from "./cli/commands/download";
 import { objectsApplyCommand } from "./cli/commands/objects";
@@ -71,15 +72,19 @@ program
   });
 
 function transportOption() {
-  return new Option("--transport <name>", "HCM transport (Kestrel stages its component on first use and requires a node restart)").choices([
-    "soap",
-    "kestrel",
-  ]);
+  return new Option("--transport <name>", "HCM transport (default: soap)").choices(["soap", "kestrel"]);
 }
 
 function remoteOptions(command: Command) {
+  return connectionOptions(command.addOption(transportOption()).addOption(installOption()));
+}
+
+function installOption() {
+  return new Option("--transport-install <mode>", "Automatic or manual Kestrel installation").choices(["auto", "manual"]);
+}
+
+function connectionOptions(command: Command) {
   return command
-    .addOption(transportOption())
     .option("--host <host>", "WSHCM server host")
     .option("--port <port>", "WSHCM server port", Number)
     .option("--username <username>", "Username for authentication")
@@ -91,6 +96,7 @@ program
   .command("dev")
   .description("Start development mode with watch")
   .addOption(transportOption())
+  .addOption(installOption())
   .option("--no-push", "Disable auto-push to WSHCM server after linking")
   .action(devCommand);
 
@@ -128,6 +134,17 @@ remoteOptions(pageTypes.command("copy <id>").description("Copy a page type with 
 
 registerPackageManagement(program, remoteOptions);
 registerQueriesFields(program, remoteOptions);
+
+const transport = program.command("transport").description("Manage this SDK's Kestrel transport on one HCM node");
+for (const action of ["status", "install"] as const) {
+  connectionOptions(
+    transport
+      .command(action)
+      .description(action === "status" ? "Inspect Kestrel without installation" : "Install the bundled generation and check activation"),
+  )
+    .option("--json", "Print JSON")
+    .action((options) => transportCommand(action, options));
+}
 
 const system = program.command("system").description("Inspect the answering HCM node");
 remoteOptions(system.command("info").description("Show HCM, database and OS versions and active settings"))

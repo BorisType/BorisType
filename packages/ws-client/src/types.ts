@@ -12,8 +12,10 @@ export type WshcmValue = string | boolean | bigint | number | null | undefined |
 export interface WshcmClientOptions {
   /** Experimental Kestrel JSON adapter. SOAP remains the default. */
   transport?: "soap" | "kestrel";
-  /** Called once on successful preparation of a node with temporary Kestrel registration. */
-  onRestartRecommended?: () => void;
+  /** "manual" forbids automatic installation over SOAP. */
+  transportInstall?: "auto" | "manual";
+  /** Warn about temporary registration or a pending loader update. The requested generation is usable. */
+  onRestartRecommended?: (restart: "recommended" | "required") => void;
   /** Использовать HTTPS вместо HTTP */
   overHttps: boolean;
   /** Хост сервера (например, "localhost") */

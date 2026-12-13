@@ -62,6 +62,7 @@ export class DeploySession {
     this.client = new WshcmClient({
       onRestartRecommended: warnTemporaryRegistration,
       transport: this.connectionOptions.transport,
+      transportInstall: this.connectionOptions.transportInstall,
       overHttps: this.connectionOptions.https,
       host: this.connectionOptions.host,
       port: this.connectionOptions.port,
@@ -149,6 +150,7 @@ export class DeploySession {
     this.client = new WshcmClient({
       onRestartRecommended: warnTemporaryRegistration,
       transport: this.connectionOptions.transport,
+      transportInstall: this.connectionOptions.transportInstall,
       overHttps: this.connectionOptions.https,
       host: this.connectionOptions.host,
       port: this.connectionOptions.port,

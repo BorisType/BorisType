@@ -26,22 +26,24 @@ public sealed class Mapping : IDatexHttpMapping
         return (true, null);
     }
 
-    public static Func<HttpContext, RequestDelegate, Task> CreateHandler(string registration) =>
-        (context, next) => Handle(context, next, registration);
+    public static Func<HttpContext, RequestDelegate, Task> CreateHandler(
+        Func<string, int, SemaphoreSlim> gate, Func<object> diagnostics)
+    {
+        TransportRelease.Gate = gate;
+        return (context, next) => Handle(context, next, diagnostics);
+    }
 
-    public static bool TryRetire() => Uploads.TryRetire();
-
-    private static async Task Handle(HttpContext context, RequestDelegate next, string? registration)
+    private static async Task Handle(HttpContext context, RequestDelegate next, Func<object>? diagnostics)
     {
         var request = context.Request;
         var response = context.Response;
-        if (request.Path == "/api/boristype/v1/system/info")
+        var route = request.Path.StartsWithSegments(TransportRelease.Prefix, out var suffix) ? suffix : PathString.Empty;
+        if (route == "/system/info")
         {
             await SystemInfoEndpoint.Handle(context);
             return;
         }
-        var statusV2 = registration != null && request.Path == "/api/boristype/v2/status";
-        if (statusV2 || request.Path == "/api/boristype/v1/status")
+        if (route == "/status")
         {
             response.Headers[VersionHeader] = "1";
             response.Headers.CacheControl = "no-store";
@@ -59,29 +61,30 @@ public sealed class Mapping : IDatexHttpMapping
             var filesRoot = FileEndpoint.RootUrl;
             var version = TransportRelease.Version;
             var buildId = TransportRelease.BuildId;
-            if (statusV2)
-                await response.WriteAsJsonAsync(new { filesRoot, version, buildId, loaderApiVersion = 1, registration,
-                    restart = registration == "hot" ? "recommended" : "none" }, context.RequestAborted);
+            // Released v1 clients compare a dotted package version. Keep their three-field response.
+            response.Headers.Vary = "Accept";
+            if (version == 1 && request.Headers.Accept != "application/vnd.boristype.status+json")
+                await response.WriteAsJsonAsync(new { filesRoot, version = "2.0.12", buildId }, context.RequestAborted);
             else
-                await response.WriteAsJsonAsync(new { filesRoot, version, buildId }, context.RequestAborted);
+                await response.WriteAsJsonAsync(new { filesRoot, version, buildId, runtime = diagnostics?.Invoke() }, context.RequestAborted);
             return;
         }
-        if (request.Path == "/api/boristype/v1/objects/apply")
+        if (route == "/objects/apply")
         {
             await ObjectEndpoint.Handle(context);
             return;
         }
-        if (request.Path == "/api/boristype/v1/objects/read")
+        if (route == "/objects/read")
         {
             await ObjectReadEndpoint.Handle(context);
             return;
         }
-        if (request.Path == "/api/boristype/v1/files")
+        if (route == "/files")
         {
             await FileEndpoint.Handle(context);
             return;
         }
-        if (PlatformEndpoint.Find(request.Path) is { } operation)
+        if (PlatformEndpoint.Find(route) is { } operation)
         {
             await PlatformEndpoint.Handle(context, operation);
             return;

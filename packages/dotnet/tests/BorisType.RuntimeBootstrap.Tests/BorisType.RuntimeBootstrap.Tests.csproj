@@ -21,7 +21,7 @@
     <ProjectReference Include="Fixtures/UnknownApi/UnknownApi.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
   <Target Name="CopyRuntimeFixtures" AfterTargets="Build">
-    <Copy SourceFiles="Fixtures/CliV1/bin/$(Configuration)/net9.0/BorisType.CliTransport.V1.0.0.dll" DestinationFolder="$(OutDir)fixtures/cli-v1" />
+    <Copy SourceFiles="Fixtures/CliV1/bin/$(Configuration)/net9.0/BorisType.CliTransport.V999.dll" DestinationFolder="$(OutDir)fixtures/other-generation" />
     <Copy SourceFiles="Fixtures/V1/bin/$(Configuration)/net9.0/BorisType.RuntimeFixture.dll" DestinationFolder="$(OutDir)fixtures/v1" />
     <Copy SourceFiles="Fixtures/V2/bin/$(Configuration)/net9.0/BorisType.RuntimeFixture.dll" DestinationFolder="$(OutDir)fixtures/v2" />
     <Copy SourceFiles="Fixtures/V1Alt/bin/$(Configuration)/net9.0/BorisType.RuntimeFixture.dll" DestinationFolder="$(OutDir)fixtures/v1-alt" />

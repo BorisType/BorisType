@@ -10,6 +10,7 @@
  */
 export interface PushConnectionOptions {
   transport?: "soap" | "kestrel";
+  transportInstall?: "auto" | "manual";
   /** Использовать HTTPS вместо HTTP */
   https: boolean;
   /** Хост сервера (например, "localhost") */
@@ -49,6 +50,7 @@ export interface InitScript {
  */
 export type PushCommandOptions = {
   transport?: "soap" | "kestrel";
+  transportInstall?: "auto" | "manual";
   /** Использовать HTTPS вместо HTTP */
   https?: boolean;
   /** Хост WSHCM сервера (default: localhost) */

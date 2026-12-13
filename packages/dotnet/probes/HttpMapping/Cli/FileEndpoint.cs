@@ -8,8 +8,9 @@ namespace BorisType.CliTransport;
 
 internal static class FileEndpoint
 {
+    static FileEndpoint() { }
     private const int MaxRequestBytes = 9 * 1024 * 1024;
-    private static readonly SemaphoreSlim Mutations = new(1, 1);
+    private static readonly SemaphoreSlim Mutations = TransportRelease.Gate("files", 1);
     internal const string RootUrl = "x-local://";
     private static readonly Lazy<bool> FileApiReady = new(() =>
     {

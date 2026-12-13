@@ -2,12 +2,14 @@
   <PropertyGroup>
     <AssemblyName Condition="'$(KestrelReleaseVersion)' == ''">BorisType.CliTransport.V1</AssemblyName>
     <AssemblyName Condition="'$(KestrelReleaseVersion)' != ''">BorisType.CliTransport.V$(KestrelReleaseVersion)</AssemblyName>
-    <Version Condition="'$(KestrelReleaseVersion)' != ''">$(KestrelReleaseVersion)</Version>
+    <Version Condition="'$(KestrelReleaseVersion)' != ''">$(KestrelReleaseVersion).0.0</Version>
     <PathMap Condition="'$(KestrelReleaseVersion)' != ''">$(MSBuildProjectDirectory)/../../../=/_/dotnet/</PathMap>
     <IsPackable>false</IsPackable>
     <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Condition="'$(KestrelReleaseVersion)' != ''" Include="BorisType.Generation" Value="$(KestrelReleaseVersion)" />
+    <AssemblyMetadata Condition="'$(KestrelScriptsSha256)' != ''" Include="BorisType.ScriptsSha256" Value="$(KestrelScriptsSha256)" />
     <AssemblyMetadata Include="BorisType.ApiVersion" Value="2" />
     <Compile Condition="'$(KestrelReleaseVersion)' != ''" Include="../../../src/BorisType.FileSystem/*.cs" />
     <ProjectReference Condition="'$(KestrelReleaseVersion)' == ''" Include="../../../src/BorisType.FileSystem/BorisType.FileSystem.csproj" />

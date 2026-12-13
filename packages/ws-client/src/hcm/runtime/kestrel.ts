@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
-import { kestrelManifestSha256 } from "./kestrel-pin.js";
+import { createHash, randomBytes } from "node:crypto";
+import { kestrelGeneration, kestrelManifestSha256 } from "./kestrel-pin.js";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -7,22 +7,47 @@ import type { WshcmClient } from "../../client.js";
 import type { WshcmRequestOptions } from "../../types.js";
 import { buildScript } from "../load.js";
 import { loadBundle, matchesArtifact } from "./bundle.js";
-import { compareVersions } from "./contracts.js";
 import { parseCarrier, verifyBootstrap } from "./runtime.js";
 
 const resources = new URL("../../../resources/", import.meta.url);
 const releaseDirectory = new URL("kestrel/", resources);
 const mvid = z.string().regex(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
-const version = z.string().regex(/^(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}$/);
+const version = z.number().int().positive().max(2147483647);
+export const transportStatus = z
+  .strictObject({
+    filesRoot: z.literal("x-local://"),
+    version,
+    buildId: mvid,
+    // A newer loader can add diagnostics while it continues to serve this generation.
+    runtime: z.object({
+      registration: z.enum(["hot", "startup"]),
+      restart: z.enum(["none", "recommended", "required"]),
+      loader: z.object({ active: version, installed: version }),
+      installed: z.array(version),
+      loaded: z.array(version),
+      disabled: z.array(version),
+    }),
+  })
+  .refine(
+    ({ version, runtime }) =>
+      runtime.installed.includes(version) &&
+      runtime.loaded.includes(version) &&
+      !runtime.disabled.includes(version) &&
+      runtime.restart ===
+        (runtime.loader.active !== runtime.loader.installed ? "required" : runtime.registration === "hot" ? "recommended" : "none"),
+  );
+export type TransportStatus = z.infer<typeof transportStatus>;
 const schema = z.strictObject({
-  version,
+  version: z.literal(kestrelGeneration),
+  loaderRevision: version,
+  loaderBuildId: mvid,
   buildId: mvid,
   files: z
     .array(z.strictObject({ path: z.string(), bytes: z.number().int().min(1).max(2097152), sha256: z.string().regex(/^[a-f0-9]{64}$/) }))
     .max(32),
 });
 const receipt = z.strictObject({
-  status: z.enum(["active", "busy", "restart_required"]),
+  status: z.enum(["active", "restart_required"]),
   installedVersion: version,
   installedBuildId: mvid,
   changed: z.boolean(),
@@ -42,7 +67,7 @@ async function loadManifest() {
     "package.json",
     "spxml/component.xml",
     "spxml/component.js",
-    "release/BorisType.CliLoader.V1.dll",
+    "BorisType.CliLoader.V" + manifest.loaderRevision + ".dll",
     "release/BorisType.CliTransport.V" + manifest.version + ".dll",
     ...[
       "access.bs",
@@ -71,38 +96,57 @@ export async function getBundledKestrelIdentity() {
   return { version, buildId };
 }
 
+// Each uploaded entry point contains one fixed package action and accepts no code from callers.
+// File existence is checked even if Datex has cached a compiled module after deletion.
+async function runOnce(soap: WshcmClient, action: string, options: WshcmRequestOptions) {
+  const url = `x-local://wt/bt_install_${randomBytes(16).toString("hex")}.bs`;
+  const source = `"META:ALLOW-CALL-FROM-CLIENT:1"
+function run() {
+  var btSelf = UrlToFilePath("${url}");
+  var btAge = DateDiff(Date(), GetFileModDate(btSelf));
+  DeleteFile(btSelf);
+  if (btAge < 0 || btAge > 120) throw "Expired CLI installer";
+  ${admission}
+  ${action}
+}
+
+"META:ALLOW-CALL-FROM-CLIENT:1"
+function drop_self() {
+  var path = UrlToFilePath("${url}");
+  if (FilePathExists(path)) DeleteFile(path);
+  return true;
+}`;
+  try {
+    await soap.callMethod("tools", "put_url_text_server", [url, source], options);
+    return await soap.callMethod(url, "run", [], options);
+  } catch (cause) {
+    // Only cleanup may be repeated. Preserve the original error for live activation confirmation.
+    await soap.callMethod(url, "drop_self", [], options).catch(() => undefined);
+    throw cause;
+  }
+}
+
 /** Publish only this npm package's fixed transport; the caller confirms activation over HTTP. */
 export async function provisionKestrelComponent(soap: WshcmClient, options: WshcmRequestOptions = {}) {
   await soap.initialize(options);
-  const evaluator = soap.createEvaluator();
-  let preparedVersion: string | undefined;
-  try {
-    await evaluator.initialize(options);
-    if ((await evaluator.eval(admission + "\nreturn true;", options)) !== true)
-      throw new Error("CLI installation requires an authenticated full administrator");
-    const manifest = await loadManifest();
-    const payload: Record<string, string> = {};
-    for (const file of manifest.files) {
-      const bytes = await readFile(new URL(file.path, releaseDirectory));
-      if (!matchesArtifact(bytes, file)) throw new Error("Kestrel release hash mismatch: " + file.path);
-      payload[file.path] = bytes.toString("base64");
-    }
-    const runtime = await loadBundle(fileURLToPath(new URL("dotnet/", resources)));
-    const admin = { eval: (script: string) => evaluator.eval(admission + "\n" + script, options) };
-    await verifyBootstrap(admin, ".boristype-runtime", runtime.manifest.bootstrap, runtime.bootstrapPayload, null);
-    const script = buildScript(await readFile(new URL("kestrel-stage.bs", resources), "utf8"), {
-      helper: runtime.manifest.bootstrap.id,
-      manifest: JSON.stringify(manifest),
-      payload: JSON.stringify(payload),
-    });
-    const status = receipt.parse(parseCarrier(await admin.eval(script), 4096));
-    const difference = compareVersions(status.installedVersion, manifest.version);
-    if (difference < 0 || (difference === 0 && status.installedBuildId !== manifest.buildId))
-      throw new Error("HCM did not confirm the bundled Kestrel release");
-    preparedVersion = status.installedVersion;
-    return status;
-  } finally {
-    if (!(await evaluator.close(options)) && preparedVersion)
-      throw new Error("Kestrel " + preparedVersion + " is installed. Cleanup of the temporary HCM installer session was not confirmed.");
+  const admin = { eval: (script: string) => runOnce(soap, script, options) };
+  if ((await admin.eval("return true;")) !== true) throw new Error("CLI installation requires an authenticated full administrator");
+  const manifest = await loadManifest();
+  const payload: Record<string, string> = {};
+  for (const file of manifest.files) {
+    const bytes = await readFile(new URL(file.path, releaseDirectory));
+    if (!matchesArtifact(bytes, file)) throw new Error("Kestrel release hash mismatch: " + file.path);
+    payload[file.path] = bytes.toString("base64");
   }
+  const runtime = await loadBundle(fileURLToPath(new URL("dotnet/", resources)));
+  await verifyBootstrap(admin, ".boristype-runtime", runtime.manifest.bootstrap, runtime.bootstrapPayload, null);
+  const script = buildScript(await readFile(new URL("kestrel-stage.bs", resources), "utf8"), {
+    helper: runtime.manifest.bootstrap.id,
+    manifest: JSON.stringify(manifest),
+    payload: JSON.stringify(payload),
+  });
+  const status = receipt.parse(parseCarrier(await admin.eval(script), 4096));
+  if (status.installedVersion !== manifest.version || status.installedBuildId !== manifest.buildId)
+    throw new Error("HCM did not confirm the bundled Kestrel release");
+  return status;
 }

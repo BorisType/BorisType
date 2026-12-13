@@ -15,12 +15,8 @@ internal static class Uploads
     private static readonly Timer Expiry = new(_ => Expire(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
     private static readonly StringComparer Paths = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
-    internal static bool TryRetire()
-    {
-        if (!Active.IsEmpty) return false;
-        Expiry.Dispose();
-        return true;
-    }
+    private static readonly SemaphoreSlim Slots = TransportRelease.Gate("uploads", 16);
+    static Uploads() { }
 
     internal static string Begin(long owner, string destination, JsonElement options, Action<string> checkAccess)
     {
@@ -68,9 +64,9 @@ internal static class Uploads
         string[] urls = mode == "contents" ? files.Select(f => new Uri(f.Path).AbsoluteUri).ToArray() : [new Uri(target).AbsoluteUri];
         if (JsonSerializer.SerializeToUtf8Bytes(urls).Length > 8 * 1024 * 1024) throw new InvalidDataException("Upload result size limit");
         var id = Guid.NewGuid();
-        lock (Active)
+        if (!Slots.Wait(0)) throw new IOException("Too many active uploads");
+        try
         {
-            if (Active.Count >= 16) throw new IOException("Too many active uploads");
             var streamOptions = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.ReadWrite,
                 Share = FileShare.None, Options = OperatingSystem.IsWindows() ? FileOptions.DeleteOnClose : FileOptions.None };
             if (!OperatingSystem.IsWindows()) streamOptions.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
@@ -84,6 +80,7 @@ internal static class Uploads
             }
             catch { spool.Dispose(); throw; }
         }
+        catch { Slots.Release(); throw; }
         return JsonSerializer.Serialize(new { id });
     }
 
@@ -170,8 +167,9 @@ internal static class Uploads
 
     private static void Close(Guid id, Upload upload)
     {
-        Active.TryRemove(id, out _);
-        upload.Spool.Dispose();
+        if (!Active.TryRemove(id, out _)) return;
+        try { upload.Spool.Dispose(); }
+        finally { Slots.Release(); }
     }
 
     private static void Expire()
