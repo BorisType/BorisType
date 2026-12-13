@@ -1,5 +1,12 @@
 # @boristype/ws-client
 
+## 0.1.0-alpha.13
+
+### Minor Changes
+
+- 48a2362: Добавлено копирование типа страницы вместе с элементами шаблонов по правилам редактора `/lpe`. Команда `btc page-types copy <id> --code <код>`, инструмент `wshcm_copy_page_type` и метод SDK `pageTypes.copy` возвращают ID новой страницы.
+- 7b32c42: Добавлено копирование документов по ID с семантикой вставки из главного окна WebSoft HCM Administrator. `btc objects copy <id>`, `wshcm_copy_object` и `api.objects.copy({id})` возвращают точный ID сохранённой копии.
+
 ## 0.1.0-alpha.12
 
 ### Minor Changes
