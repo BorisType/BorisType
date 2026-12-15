@@ -13,6 +13,8 @@ CLI требует Node.js 24 или новее. Для разработки с�
 
 ## Установка
 
+[Все команды btc](../reference/cli/) · [Подключение к HCM](../reference/btconfig-properties.md)
+
 В каталоге своего проекта:
 
 ```sh

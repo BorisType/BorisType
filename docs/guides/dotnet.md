@@ -1,12 +1,17 @@
 # .NET библиотеки
 
 `BorisType.FileSystem` — самостоятельная C# библиотека для физических файлов
-на сервере WebSoft HCM. Девять файловых MCP tools используют
+на сервере WebSoft HCM. [Девять файловых инструментов MCP](../reference/mcp-files.md) используют
 **BorisType.FileSystem 0.1.0-alpha.5 / API 2** через общий SDK.
 API 2 несовместим с alpha.3 / API 1; комплект поставляется автоматически.
 
-Серверный `wshcm_xquery` и XML tools `wshcm_get_form`, `wshcm_get_object`,
-`wshcm_save_object` **не используют эту DLL**.
+Для XQuery и работы с XML документов эта DLL не нужна.
+
+При выборе [Kestrel в CLI или SDK](./kestrel.md) файловые запросы обслуживает
+сборка своего поколения, например `BorisType.CliTransport.V1.dll`
+по маршруту `/api/boristype/v1/files`. Состояние этого компонента показывает
+[`btc transport status`](../reference/cli/transport-status.md).
+Дальше описана подготовка `BorisType.FileSystem` при работе через SOAP.
 
 ## Автоматическая подготовка для MCP и SDK
 
@@ -24,8 +29,8 @@ manifest и hashes включены в ws-client. При первом файло
 может привести к ошибке bootstrap. Установка из npm не требует .NET SDK;
 сборка ws-client из исходников требует SDK из global.json.
 
-В MCP вызовите `wshcm_runtime_status` с `{}` или просто файловый tool.
-Этот status tool может устанавливать файлы и загружать managed code.
+В MCP вызовите [`wshcm_runtime_status`](../reference/mcp/wshcm_runtime_status.md) с `{}`
+или любой файловый инструмент. Оба варианта могут записать файлы и загрузить DLL на ноде.
 
 | Статус           | Значение и действие                                                                                           |
 | ---------------- | ------------------------------------------------------------------------------------------------------------- |
