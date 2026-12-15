@@ -4,7 +4,7 @@ layout: home
 hero:
   name: BorisType
   text: Инструменты для WebSoft HCM
-  tagline: MCP, .NET библиотеки, agent skills и компилятор ограниченного подмножества TypeScript в BorisScript
+  tagline: MCP, CLI, библиотеки .NET, agent skills и компилятор из TypeScript в BorisScript
   actions:
     - theme: brand
       text: Подключить MCP
@@ -19,10 +19,18 @@ hero:
 features:
   - title: MCP для работы с платформой
     details: Поиск и правка объектов, настройка полей, перенос ZIP между стендами, работа с файлами, запросы и запуск серверного кода.
-    link: /guides/mcp-server
-    linkText: Подключение и справочник инструментов
+    link: /reference/mcp/
+    linkText: Все инструменты MCP
+  - title: Команды btc
+    details: Сборка и публикация проекта, работа с документами, файлами и пакетами HCM из терминала и скриптов.
+    link: /reference/cli/
+    linkText: Справочник CLI
+  - title: Транспорт Kestrel
+    details: Установка на ноде HCM, работа нескольких версий SDK и диагностика загрузчика.
+    link: /guides/kestrel
+    linkText: Подключить Kestrel
   - title: .NET библиотеки
-    details: BorisType.FileSystem для физических файлов. Общий SDK автоматически доставляет DLL для девяти файловых MCP tools.
+    details: BorisType.FileSystem для физических файлов. Общий SDK автоматически доставляет DLL для девяти файловых инструментов MCP.
     link: /guides/dotnet
     linkText: Установка и совместимость
   - title: Agent skills
@@ -35,9 +43,9 @@ features:
     linkText: Начать работу с компилятором
 ---
 
-MCP, DLL и skills можно использовать независимо от компилятора. Файловые tools
-работают с физической файловой системой; логические URL-ресурсы в SQL storage
-требуют другого подхода. См. [границы файловых операций](./guides/mcp-server#фаиловые-операции-и-ограничения).
+MCP, серверные команды CLI, DLL и skills можно использовать независимо от компилятора.
+Файловые инструменты работают с физическими файлами. Для ресурсов в SQL-хранилище
+содержимое по тому же URL может отличаться. См. [границы файловых операций](./guides/mcp-server#фаиловые-операции-и-ограничения).
 
 Для компиляции используется `bare`. Перед использованием прочитайте [режимы](./reference/compile-modes)
 и [ограничения](./reference/borisscript-constraints).

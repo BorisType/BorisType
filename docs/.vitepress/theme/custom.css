@@ -11,3 +11,7 @@
   --vp-c-brand-1: #b49bfa;
   --vp-c-brand-soft: rgba(100, 149, 255, 0.16);
 }
+
+.VPSidebarItem .text {
+  overflow-wrap: anywhere;
+}

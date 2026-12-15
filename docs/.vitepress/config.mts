@@ -2,7 +2,7 @@ import { defineConfig } from "vitepress";
 
 export default defineConfig({
   title: "BorisType",
-  description: "MCP, .NET библиотеки, skills и компилятор для WebSoft HCM",
+  description: "Инструменты MCP, команды CLI, транспорт Kestrel, библиотеки .NET, skills и компилятор для WebSoft HCM",
 
   lang: "ru-RU",
 
@@ -20,7 +20,21 @@ export default defineConfig({
 
     nav: [
       { text: "О проекте", link: "/guides/what-is-boristype" },
-      { text: "MCP", link: "/guides/mcp-server" },
+      {
+        text: "MCP",
+        items: [
+          { text: "Подключение", link: "/guides/mcp-server" },
+          { text: "Все инструменты", link: "/reference/mcp/" },
+        ],
+      },
+      {
+        text: "CLI",
+        items: [
+          { text: "Все команды btc", link: "/reference/cli/" },
+          { text: "Работа со стендом", link: "/reference/hcm-cli" },
+          { text: "Транспорт Kestrel", link: "/guides/kestrel" },
+        ],
+      },
       { text: ".NET", link: "/guides/dotnet" },
       { text: "Skills", link: "/guides/agent-skills" },
       { text: "Компилятор", link: "/guides/getting-started" },
@@ -36,6 +50,7 @@ export default defineConfig({
         items: [
           { text: "Что такое BorisType?", link: "/guides/what-is-boristype" },
           { text: "Подключить MCP", link: "/guides/mcp-server" },
+          { text: "Транспорт Kestrel", link: "/guides/kestrel" },
           { text: "SOAP и XQuery: типы значений", link: "/reference/ws-client-values" },
           { text: "Установить .NET DLL", link: "/guides/dotnet" },
           { text: "Установить agent skills", link: "/guides/agent-skills" },
@@ -44,11 +59,168 @@ export default defineConfig({
       {
         text: "Инструменты MCP",
         items: [
-          { text: "Стенд, запросы и выполнение кода", link: "/reference/mcp-execution" },
-          { text: "Каталоги, формы и документы", link: "/reference/mcp-objects" },
-          { text: "Настраиваемые поля и страницы", link: "/reference/mcp-custom-fields" },
-          { text: "Файлы и каталоги HCM", link: "/reference/mcp-files" },
-          { text: "Пакеты объектов и ZIP", link: "/reference/mcp-packages" },
+          { text: "Все инструменты", link: "/reference/mcp/" },
+          {
+            text: "Стенд, запросы и выполнение кода",
+            link: "/reference/mcp-execution",
+            collapsed: true,
+            items: [
+              { text: "get_system_info", link: "/reference/mcp/wshcm_get_system_info" },
+              { text: "runtime_status", link: "/reference/mcp/wshcm_runtime_status" },
+              { text: "xquery", link: "/reference/mcp/wshcm_xquery" },
+              { text: "execute", link: "/reference/mcp/wshcm_execute" },
+              { text: "run_agent", link: "/reference/mcp/wshcm_run_agent" },
+            ],
+          },
+          {
+            text: "Каталоги, формы и документы",
+            link: "/reference/mcp-objects",
+            collapsed: true,
+            items: [
+              { text: "list_object_types", link: "/reference/mcp/wshcm_list_object_types" },
+              { text: "list_object_data_types", link: "/reference/mcp/wshcm_list_object_data_types" },
+              { text: "get_form", link: "/reference/mcp/wshcm_get_form" },
+              { text: "get_object", link: "/reference/mcp/wshcm_get_object" },
+              { text: "patch_object", link: "/reference/mcp/wshcm_patch_object" },
+              { text: "copy_object", link: "/reference/mcp/wshcm_copy_object" },
+              { text: "copy_page_type", link: "/reference/mcp/wshcm_copy_page_type" },
+              { text: "save_object", link: "/reference/mcp/wshcm_save_object" },
+              { text: "delete_object", link: "/reference/mcp/wshcm_delete_object" },
+            ],
+          },
+          {
+            text: "Настраиваемые поля и страницы",
+            link: "/reference/mcp-custom-fields",
+            collapsed: true,
+            items: [
+              { text: "get_custom_field_definitions", link: "/reference/mcp/wshcm_get_custom_field_definitions" },
+              { text: "patch_custom_field_definitions", link: "/reference/mcp/wshcm_patch_custom_field_definitions" },
+            ],
+          },
+          {
+            text: "Файлы и каталоги HCM",
+            link: "/reference/mcp-files",
+            collapsed: true,
+            items: [
+              { text: "list_directory", link: "/reference/mcp/wshcm_list_directory" },
+              { text: "search_files", link: "/reference/mcp/wshcm_search_files" },
+              { text: "get_file_info", link: "/reference/mcp/wshcm_get_file_info" },
+              { text: "read_file", link: "/reference/mcp/wshcm_read_file" },
+              { text: "edit_file", link: "/reference/mcp/wshcm_edit_file" },
+              { text: "write_file", link: "/reference/mcp/wshcm_write_file" },
+              { text: "create_directory", link: "/reference/mcp/wshcm_create_directory" },
+              { text: "move_file", link: "/reference/mcp/wshcm_move_file" },
+              { text: "delete_file", link: "/reference/mcp/wshcm_delete_file" },
+            ],
+          },
+          {
+            text: "Пакеты объектов и ZIP",
+            link: "/reference/mcp-packages",
+            collapsed: true,
+            items: [
+              { text: "list_package_schemas", link: "/reference/mcp/wshcm_list_package_schemas" },
+              { text: "get_package_schema", link: "/reference/mcp/wshcm_get_package_schema" },
+              { text: "save_package_schema", link: "/reference/mcp/wshcm_save_package_schema" },
+              { text: "add_package_objects", link: "/reference/mcp/wshcm_add_package_objects" },
+              { text: "remove_package_objects", link: "/reference/mcp/wshcm_remove_package_objects" },
+              { text: "delete_package_schema", link: "/reference/mcp/wshcm_delete_package_schema" },
+              { text: "export_package", link: "/reference/mcp/wshcm_export_package" },
+              { text: "inspect_package", link: "/reference/mcp/wshcm_inspect_package" },
+              { text: "import_package", link: "/reference/mcp/wshcm_import_package" },
+              { text: "get_package_operation", link: "/reference/mcp/wshcm_get_package_operation" },
+            ],
+          },
+        ],
+      },
+      {
+        text: "Команды CLI",
+        items: [
+          { text: "Все команды btc", link: "/reference/cli/" },
+          { text: "Настройки подключения", link: "/reference/btconfig-properties" },
+          { text: "Работа со стендом", link: "/reference/hcm-cli" },
+          {
+            text: "Стенд и транспорт",
+            collapsed: true,
+            items: [
+              { text: "system info", link: "/reference/cli/system-info" },
+              { text: "transport status", link: "/reference/cli/transport-status" },
+              { text: "transport install", link: "/reference/cli/transport-install" },
+            ],
+          },
+          {
+            text: "Запросы и выполнение кода",
+            collapsed: true,
+            items: [
+              { text: "xquery", link: "/reference/cli/xquery" },
+              { text: "exec", link: "/reference/cli/exec" },
+              { text: "agents run", link: "/reference/cli/agents-run" },
+            ],
+          },
+          {
+            text: "Документы и типы страниц",
+            collapsed: true,
+            items: [
+              { text: "objects types", link: "/reference/cli/objects-types" },
+              { text: "objects data-types", link: "/reference/cli/objects-data-types" },
+              { text: "objects form", link: "/reference/cli/objects-form" },
+              { text: "objects get", link: "/reference/cli/objects-get" },
+              { text: "objects patch", link: "/reference/cli/objects-patch" },
+              { text: "objects create", link: "/reference/cli/objects-create" },
+              { text: "objects replace", link: "/reference/cli/objects-replace" },
+              { text: "objects apply", link: "/reference/cli/objects-apply" },
+              { text: "objects copy", link: "/reference/cli/objects-copy" },
+              { text: "objects trash", link: "/reference/cli/objects-trash" },
+              { text: "page-types copy", link: "/reference/cli/page-types-copy" },
+            ],
+          },
+          {
+            text: "Поля и страницы",
+            collapsed: true,
+            items: [
+              { text: "custom-fields list", link: "/reference/cli/custom-fields-list" },
+              { text: "custom-fields get", link: "/reference/cli/custom-fields-get" },
+              { text: "custom-fields patch", link: "/reference/cli/custom-fields-patch" },
+            ],
+          },
+          {
+            text: "Файлы на сервере",
+            collapsed: true,
+            items: [
+              { text: "files list", link: "/reference/cli/files-list" },
+              { text: "files search", link: "/reference/cli/files-search" },
+              { text: "files info", link: "/reference/cli/files-info" },
+              { text: "files read", link: "/reference/cli/files-read" },
+              { text: "files edit", link: "/reference/cli/files-edit" },
+              { text: "files write", link: "/reference/cli/files-write" },
+              { text: "files mkdir", link: "/reference/cli/files-mkdir" },
+              { text: "files move", link: "/reference/cli/files-move" },
+              { text: "files delete", link: "/reference/cli/files-delete" },
+              { text: "upload", link: "/reference/cli/upload" },
+              { text: "download", link: "/reference/cli/download" },
+            ],
+          },
+          {
+            text: "Перенос пакетов",
+            collapsed: true,
+            items: [
+              { text: "packages export", link: "/reference/cli/packages-export" },
+              { text: "packages inspect", link: "/reference/cli/packages-inspect" },
+              { text: "packages import", link: "/reference/cli/packages-import" },
+              { text: "packages status", link: "/reference/cli/packages-status" },
+            ],
+          },
+          {
+            text: "Проект и поставка кода",
+            collapsed: true,
+            items: [
+              { text: "init", link: "/reference/cli/init" },
+              { text: "build", link: "/reference/cli/build" },
+              { text: "link", link: "/reference/cli/link" },
+              { text: "artifact", link: "/reference/cli/artifact" },
+              { text: "dev", link: "/reference/cli/dev" },
+              { text: "push", link: "/reference/cli/push" },
+            ],
+          },
         ],
       },
       {
@@ -68,8 +240,6 @@ export default defineConfig({
         text: "Справочник компилятора",
         items: [
           { text: "btconfig.json", link: "/reference/btconfig" },
-          { text: "btconfig.properties", link: "/reference/btconfig-properties" },
-          { text: "Работа со стендом через btc", link: "/reference/hcm-cli" },
           { text: "Типы пакетов", link: "/reference/package-types" },
           { text: "Команда artifact", link: "/reference/artifact-command" },
         ],
