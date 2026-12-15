@@ -25,5 +25,3 @@
 ## Связанные страницы
 
 [Все инструменты MCP](./) · [Стенд, запросы и выполнение кода](../mcp-execution.md)
-
-Для проверки транспорта Kestrel в CLI используйте [`btc transport status`](../cli/transport-status.md).
