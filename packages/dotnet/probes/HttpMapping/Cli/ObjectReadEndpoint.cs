@@ -36,10 +36,11 @@ internal static class ObjectReadEndpoint
                 AdminAccess.BindAuthor(scope, actor);
                 json = operation switch
                 {
+                    "object_links" => ReadLibrary(scope,"objects.bs","BtObjectLinks",input.GetRawText()),
                     "get_form" => ReadForm(scope, Text(input, "formUrl")!),
                     "get_object" => ReadObject(scope, Text(input, "id")!),
                     "list_types" => ReadTypes(scope, input),
-                    "list_data_types" => Registry(scope, "object-data-types.bs", "BtReadRegistryPage", input.GetRawText()),
+                    "list_data_types" => ReadLibrary(scope, "object-data-types.bs", "BtReadRegistryPage", input.GetRawText()),
                     _ => throw new InvalidOperationException()
                 };
             });
@@ -59,14 +60,30 @@ internal static class ObjectReadEndpoint
     private static string? Text(JsonElement input, string key) =>
         input.TryGetProperty(key, out var field) && field.ValueKind == JsonValueKind.String ? field.GetString() : null;
 
+    private static bool ValidId(string? id) =>
+        id is { Length: > 0 and <= 20 } && id[0] != '0' && ulong.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out _);
+
+    private static bool ValidLinks(JsonElement input)
+    {
+        // Pass only a single catalog identifier to the platform query.
+        if (input.EnumerateObject().Select(p => p.Name).Distinct(StringComparer.Ordinal).Count() != input.EnumerateObject().Count() ||
+            !input.TryGetProperty("sourceIds",out var sources) || sources.ValueKind != JsonValueKind.Array || sources.GetArrayLength() > 50 ||
+            !input.TryGetProperty("limit",out var limit) || limit.ValueKind != JsonValueKind.Number || !limit.TryGetInt32(out var count) || count is < 1 or > 50 ||
+            !input.TryGetProperty("offset",out var offset) || offset.ValueKind != JsonValueKind.Number || !offset.TryGetInt32(out var skip) || skip is < 0 or > 1000000)
+            return false;
+        var catalog = Text(input,"catalog");
+        var target = Text(input,"targetId");
+        if (target != "" && !ValidId(target)) return false;
+        if (catalog == "") return sources.GetArrayLength() > 0 && sources.EnumerateArray().All(v => v.ValueKind == JsonValueKind.String && ValidId(v.GetString()));
+        return catalog is { Length: <= 128 } && Regex.IsMatch(catalog, @"\A[A-Za-z_][A-Za-z0-9_]*\z") &&
+            sources.GetArrayLength() == 0 && target != "";
+    }
+
     private static bool ValidRequest(JsonElement input, out string? op)
     {
         op = input.ValueKind == JsonValueKind.Object ? Text(input, "operation") : null;
-        if (op == "get_object")
-        {
-            var id = Text(input, "id");
-            return id is { Length: > 0 and <= 20 } && id[0] != '0' && ulong.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out _);
-        }
+        if (op == "get_object") return ValidId(Text(input, "id"));
+        if (op == "object_links") return ValidLinks(input);
         if (op == "get_form") return ValidFormUrl(Text(input, "formUrl"));
         if (op is not ("list_types" or "list_data_types") ||
             !input.TryGetProperty("limit", out var limit) || limit.ValueKind != JsonValueKind.Number || !limit.TryGetInt32(out var count) || count is < 1 or > 250 ||
@@ -161,14 +178,14 @@ internal static class ObjectReadEndpoint
             catch (Exception error) when (error is UnauthorizedAccessException or IOException or InvalidDataException)
             { checkedUrls[url] = false; }
         }
-        return Registry(scope, library, "BtReadCheckedRegistryPage", request, JsonSerializer.Serialize(checkedUrls));
+        return ReadLibrary(scope, library, "BtReadCheckedRegistryPage", request, JsonSerializer.Serialize(checkedUrls));
     }
 
-    private static string Registry(DatexGlobal scope, string library, string method, params string[] arguments)
+    private static string ReadLibrary(DatexGlobal scope, string library, string method, params string[] arguments)
     {
         var json = scope.Invoke(BmCallType.Method, "CallCodeUrlFunction",
             [LibraryRoot + library, method, ..arguments], typeof(string)) as string;
-        if (json is null || Utf8.GetByteCount(json) > XmlLimit) throw new InvalidDataException("Invalid registry page");
+        if (json is null || Utf8.GetByteCount(json) > XmlLimit) throw new InvalidDataException("Invalid object read response");
         return json;
     }
 }

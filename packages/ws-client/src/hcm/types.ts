@@ -13,7 +13,7 @@ export type FileMethod =
 type TransferMethod = "DownloadInfo" | "DownloadChunk" | "UploadBegin" | "UploadChunk" | "UploadFinish" | "UploadCancel";
 export type DirectFileCall = (method: FileMethod | TransferMethod, path: string, options: object) => Promise<unknown>;
 
-export type ObjectReadOperation = "get_object" | "get_form" | "list_types" | "list_data_types";
+export type ObjectReadOperation = "object_links" | "get_object" | "get_form" | "list_types" | "list_data_types";
 /** JSON response from a fixed, read-only operation on the answering node. */
 export type DirectObjectRead = (operation: ObjectReadOperation, input: object) => Promise<string>;
 

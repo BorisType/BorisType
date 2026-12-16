@@ -32,7 +32,7 @@ async function fixture(t, handle, group = "objects") {
     const call = parser.parse(body)["soap:Envelope"]["soap:Body"].CallMethod;
     if (call.MethodName !== "execute") return res.end('<ResultData><Result VALUE-TYPE="bool">1</Result></ResultData>');
     // The SDK embeds a serialized data argument into each fixed object operation.
-    const arg = call.ArgData["arg-0"].match(/(?:ParseJson|BtReadRegistryPage)\('(\{.+\})'\)\)*;\s*$/m)?.[1];
+    const arg = call.ArgData["arg-0"].match(/(?:ParseJson|BtReadRegistryPage|BtObjectLinks)\('(\{.+\})'\)\)*;\s*$/m)?.[1];
     if (!arg) return res.writeHead(400).end();
     const input = JSON.parse(JSON.parse('"' + arg.replaceAll("\\'", "'") + '"'));
     requests.push(input);
@@ -51,6 +51,26 @@ async function fixture(t, handle, group = "objects") {
     );
   return { run, dir, requests };
 }
+
+test("objects references and usages keep their direction and exact IDs", async (t) => {
+  const targetId = "9007199254740993";
+  const link = { sourceId: id, sourceType: "cost_center", field: "parent_id", targetId, catalog: "cost_centers", basis: "xmd" };
+  const { run, requests } = await fixture(t, () => ({
+    sourceIds: [id],
+    links: [link],
+    unreadableIds: [],
+    fields: 4,
+    bytes: 155,
+    limited: false,
+    more: false,
+  }));
+  assert.deepEqual(JSON.parse((await run("references", id, "--json")).stdout).links, [link]);
+  assert.match((await run("usages", targetId, "--sources", id)).stdout, /parent_id/);
+  assert.deepEqual(
+    requests.map((r) => r.targetId),
+    ["", targetId],
+  );
+});
 
 test("objects get and form preserve exact UTF-8 XML and never overwrite the selected local path", async (t) => {
   const { run, dir } = await fixture(t, ({ operation }) =>

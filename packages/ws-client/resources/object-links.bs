@@ -1,0 +1,69 @@
+// Inspect the resolved form. Never evaluate a foreign array or open the referenced document.
+function BtLinkFields(node, path, depth, state, sourceId, sourceType, targetId) {
+    var i;
+    var child;
+    var name;
+    var field;
+    var catalog;
+    var id;
+    var link;
+    var repeat = 0;
+    var last = '';
+    for (i = 0; i < node.ChildNum; i++) {
+        if (state.limited) return;
+        if (depth > 32 || state.fields >= 20000) {
+            state.limited = true;
+            return;
+        }
+        state.fields++;
+        child = node[i];
+        name = child.Name;
+        repeat = last == name ? repeat + 1 : 1;
+        last = name;
+        field = path + name;
+        if (GetObjectProperty(node, name).IsMultiElem) field += '[' + repeat + ']';
+        if (child.ChildNum > 0) {
+            BtLinkFields(child, field + '/', depth + 1, state, sourceId, sourceType, targetId);
+            continue;
+        }
+        if (child.Type != 'integer' || !child.HasValue) continue;
+        catalog = child.ForeignArrayCodeStr;
+        if (catalog == '' || child.Value == 0) continue;
+        id = StrInt(child.Value);
+        if (targetId != '' && id != targetId) continue;
+        link = {sourceId:sourceId,sourceType:sourceType,field:field,targetId:id,catalog:catalog,basis:'xmd'};
+        state.bytes += StrLen(EncodeJson(link));
+        if (ArrayCount(state.links) >= 256 || state.bytes > 230000) {
+            state.limited = true;
+            return;
+        }
+        state.links.push(link);
+    }
+}
+
+function BtObjectLinks(json) {
+    var req = ParseJson(json);
+    var state = {sourceIds:req.sourceIds,links:[],unreadableIds:[],fields:0,bytes:0,limited:false,more:false};
+    var rows;
+    var i;
+    var doc;
+    var id;
+    if (req.catalog != '') {
+        // The SDK and direct endpoint restrict catalog to one identifier.
+        rows = ArraySelectAll(ArrayRange(XQuery("for $x in " + req.catalog + " order by $x/id return $x/Fields('id')"), req.offset, req.limit + 1));
+        state.more = ArrayCount(rows) > req.limit;
+        for (i = 0; i < ArrayCount(rows) && i < req.limit; i++) state.sourceIds.push(StrInt(rows[i].id.Value));
+    }
+    for (i = 0; i < ArrayCount(state.sourceIds); i++) {
+        if (state.limited) break;
+        id = state.sourceIds[i];
+        try {
+            doc = OpenDoc(UrlFromDocID(Int(id)));
+            if (StrInt(doc.DocID) != id) throw 'Unexpected object';
+            BtLinkFields(doc.TopElem, '', 1, state, id, doc.TopElem.Name, req.targetId);
+        } catch (err) {
+            state.unreadableIds.push(id);
+        }
+    }
+    return EncodeJson(state);
+}

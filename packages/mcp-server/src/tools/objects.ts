@@ -83,6 +83,28 @@ export function registerObjectTools(server: McpServer, api: WshcmApi): void {
     (input) => objectResult(() => api.objects.getForm(input)),
   );
   server.registerTool(
+    "wshcm_get_object_references",
+    {
+      description:
+        "List outgoing integer XMD foreign keys of document id, with field paths and declared catalogs. Check incomplete and unreadableIds. Targets are not dereferenced. No edit token." +
+        description,
+      inputSchema: wshcmSchemas.objects.references,
+      annotations: readAnnotations,
+    },
+    (input) => objectResult(() => api.objects.references(input)),
+  );
+  server.registerTool(
+    "wshcm_get_object_usages",
+    {
+      description:
+        "Find XMD references to id in specific sourceIds (1-50) or a catalog page (offset, limit 1-50, default 25). Check scope, incomplete, unreadableIds and nextOffset. No global search." +
+        description,
+      inputSchema: wshcmSchemas.objects.usages,
+      annotations: readAnnotations,
+    },
+    (input) => objectResult(() => api.objects.usages(input)),
+  );
+  server.registerTool(
     "wshcm_get_object",
     {
       description:
