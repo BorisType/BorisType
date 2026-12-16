@@ -1,4 +1,3 @@
-import { setTimeout as delay } from "node:timers/promises";
 import { type Command } from "commander";
 import { wshcmSchemas } from "@boristype/ws-client";
 import type { PushCommandOptions } from "../../core/pushing/types";
@@ -18,22 +17,16 @@ async function read(name: string, contains: string | undefined, options: Options
     await withPlatformApi(
       options,
       async ({ logs }) => {
-        do {
-          const page = await logs.read(input);
-          if (options.json) {
-            if (!options.follow || input.cursor !== page.next) console.log(JSON.stringify(page));
-          } else {
+        const pages = options.follow ? logs.follow(input, stop.signal) : [await logs.read(input)];
+        for await (const page of pages) {
+          if (options.json) console.log(JSON.stringify(page));
+          else {
+            if ("rotation" in page && page.rotation) console.error("Log rotation (" + page.rotation + "): " + page.name);
             for (const line of page.lines) console.log(line);
-            if (page.omitted) console.error("Showing the tail only. Use --cursor 0 to read from the beginning.");
+            if (page.omitted) console.error("Some records were omitted due to the line or byte limit.");
             if (page.more && !options.follow) console.error("More data available at --cursor " + page.next);
           }
-          if (!options.follow) return;
-          input.cursor = page.next;
-          if (!page.more)
-            await delay(1000, undefined, { signal: stop.signal }).catch((error) => {
-              if (!stop.signal.aborted) throw error;
-            });
-        } while (!stop.signal.aborted);
+        }
       },
       "files",
     );
