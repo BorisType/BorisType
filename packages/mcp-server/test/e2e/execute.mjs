@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { WshcmApi, WshcmClient } from "@boristype/ws-client";
 import { localStand } from "./stand.mjs";
 
-test("BorisScript execution through CLI/stdio/SOAP on the existing local stand", { timeout: 120000 }, async (t) => {
+test("BorisScript execution through CLI/stdio/Kestrel on the existing local stand", { timeout: 120000 }, async (t) => {
   const stand = localStand();
   const baseline = new Set(stand.evaluators());
   const { client, transport } = stand.createClient();
@@ -25,7 +25,7 @@ test("BorisScript execution through CLI/stdio/SOAP on the existing local stand",
     }
   });
   await client.connect(transport, { timeout: 35000 });
-  t.diagnostic(JSON.stringify({ image: stand.image, imageId: stand.imageId, carrier: "CLI/stdio/SOAP; no BorisType DLL" }));
+  t.diagnostic(JSON.stringify({ image: stand.image, imageId: stand.imageId, carrier: "CLI/stdio/Kestrel" }));
   async function check(name, body) {
     await t.test(name, { skip: failed ? "Earlier native failure; series stopped" : false }, async () => {
       try {
@@ -58,7 +58,7 @@ test("BorisScript execution through CLI/stdio/SOAP on the existing local stand",
     password: process.env.WSHCM_E2E_PASSWORD,
     requestTimeout: 15000,
   };
-  const soap = new WshcmClient(options);
+  const soap = new WshcmClient({ ...options, transport: "soap" });
   await soap.initialize();
 
   await check("library call returns the installed version", async () => {

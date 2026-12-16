@@ -4,11 +4,12 @@ import { test } from "node:test";
 import { WshcmClient } from "@boristype/ws-client";
 import { localStand } from "./stand.mjs";
 
-test("XML object MVP through CLI/stdio/SOAP on an exclusive local stand", { timeout: 120000 }, async (t) => {
+test("XML object MVP through CLI/stdio/Kestrel on an exclusive local stand", { timeout: 120000 }, async (t) => {
   const stand = localStand();
   const baseline = new Set(stand.evaluators());
   const { client, transport } = stand.createClient();
   const independent = new WshcmClient({
+    transport: "soap",
     host: stand.host,
     port: 80,
     username: process.env.WSHCM_E2E_USERNAME,
@@ -33,9 +34,7 @@ test("XML object MVP through CLI/stdio/SOAP on an exclusive local stand", { time
   const ownedIds = new Set();
   const marker = `bt-xml-e2e-${randomUUID()}`;
   let failed = false;
-  t.diagnostic(
-    JSON.stringify({ image: stand.image, imageId: stand.imageId, carrier: "CLI/stdio/SOAP/native XML API; no BorisType DLL", marker }),
-  );
+  t.diagnostic(JSON.stringify({ image: stand.image, imageId: stand.imageId, carrier: "CLI/stdio/Kestrel/native XML API", marker }));
   t.after(async () => {
     try {
       // Do not call eval after initialization failure: that would retry the upload.

@@ -33,18 +33,7 @@ test("btc system info displays the summary, preserves the full report on request
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const cli = fileURLToPath(new URL("../build/index.js", import.meta.url));
   const run = (...args) =>
-    promisify(execFile)(process.execPath, [
-      cli,
-      "system",
-      "info",
-      "--transport",
-      "kestrel",
-      "--host",
-      "127.0.0.1",
-      "--port",
-      String(server.address().port),
-      ...args,
-    ]);
+    promisify(execFile)(process.execPath, [cli, "system", "info", "--host", "127.0.0.1", "--port", String(server.address().port), ...args]);
 
   const human = await run();
   assert.match(human.stdout, /HCM\s+2025\.test/);
@@ -80,7 +69,7 @@ test("transport status and manual connections only probe the requested generatio
   t.after(() => rm(cwd, { recursive: true, force: true }));
   const cli = fileURLToPath(new URL("../build/index.js", import.meta.url));
   const run = (...args) => promisify(execFile)(process.execPath, [cli, ...args, "--json"], { cwd });
-  const config = `host=127.0.0.1\nport=${server.address().port}\ntransport=kestrel\n`;
+  const config = `host=127.0.0.1\nport=${server.address().port}\n`;
   const file = join(cwd, "btconfig.properties");
   await writeFile(file, config);
   const { stdout } = await run("transport", "status");
@@ -89,5 +78,9 @@ test("transport status and manual connections only probe the requested generatio
   await assert.rejects(run("system", "info", "--transport-install", "manual"), missing);
   await writeFile(file, config + "transport.install=manual\n");
   await assert.rejects(run("system", "info"), missing);
-  assert.deepEqual(requests, Array(3).fill(["GET", transportPath + "/status"]));
+  await writeFile(file, config + "transport=soap\ntransport.install=manual\n");
+  await assert.rejects(run("system", "info", "--transport", "kestrel"), missing);
+  assert.deepEqual(requests, Array(4).fill(["GET", transportPath + "/status"]));
+  await assert.rejects(run("system", "info"));
+  assert.deepEqual(requests.slice(4), [["GET", "/spxml_web/main.htm"]]);
 });

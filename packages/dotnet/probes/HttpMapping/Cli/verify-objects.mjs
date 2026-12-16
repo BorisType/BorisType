@@ -19,7 +19,7 @@ assert.ok(host && username && password, "Provide the disposable node and its ful
 const port = Number(process.env.WSHCM_PORT || 80);
 const overHttps = process.env.WSHCM_HTTPS === "true";
 const base = { host, port, username, password, overHttps };
-const control = new WshcmClient(base);
+const control = new WshcmClient({ ...base, transport: "soap" });
 const ev = control.createEvaluator();
 const local = await mkdtemp(join(tmpdir(), "btc-objects-"));
 const cli = fileURLToPath(new URL("../../../../bt-cli/build/index.js", import.meta.url));

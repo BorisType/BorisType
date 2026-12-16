@@ -19,7 +19,7 @@ const { WSHCM_HOST: host, WSHCM_USERNAME: username, WSHCM_PASSWORD: password } =
 assert.ok(host && username && password, "Set WSHCM_HOST, WSHCM_USERNAME and WSHCM_PASSWORD");
 const port = process.env.WSHCM_PORT || 80;
 const https = process.env.WSHCM_HTTPS === "true";
-const base = { host, port, username, password, overHttps: https };
+const base = { host, port, username, password, overHttps: https, transport: "soap" };
 const cli = fileURLToPath(new URL("../../../../bt-cli/build/index.js", import.meta.url));
 const local = await mkdtemp(join(tmpdir(), "btc-http-test-"));
 const root = "x-local://data_local/btc-" + randomUUID();
@@ -247,7 +247,7 @@ async function verifyObjectCommands(editor, editorId, control) {
   await mkdir(cwd);
   await writeFile(
     join(cwd, "btconfig.properties"),
-    [`host=${host}`, `port=${port}`, `https=${https}`, `username=${username}`, `password=${password}`, "transport=kestrel"].join("\n"),
+    [`host=${host}`, `port=${port}`, `https=${https}`, `username=${username}`, `password=${password}`].join("\n"),
     { mode: 0o600 },
   );
   const run = async (...args) =>
@@ -266,14 +266,9 @@ async function verifyObjectCommands(editor, editorId, control) {
   await mkdir(editorDir);
   await writeFile(
     join(editorDir, "btconfig.properties"),
-    [
-      "host=127.0.0.1",
-      `port=${proxy.address().port}`,
-      "https=false",
-      `username=${editor.username}`,
-      `password=${editor.password}`,
-      "transport=kestrel",
-    ].join("\n"),
+    ["host=127.0.0.1", `port=${proxy.address().port}`, "https=false", `username=${editor.username}`, `password=${editor.password}`].join(
+      "\n",
+    ),
     { mode: 0o600 },
   );
   const asEditor = (...args) =>
@@ -454,14 +449,7 @@ try {
   await mkdir(direct);
   await writeFile(
     join(direct, "btconfig.properties"),
-    [
-      `username=${username}`,
-      `password=${password}`,
-      "host=127.0.0.1",
-      `port=${proxy.address().port}`,
-      "https=false",
-      "transport=kestrel",
-    ].join("\n"),
+    [`username=${username}`, `password=${password}`, "host=127.0.0.1", `port=${proxy.address().port}`, "https=false"].join("\n"),
     { mode: 0o600 },
   );
   await verifyDispatchRights();

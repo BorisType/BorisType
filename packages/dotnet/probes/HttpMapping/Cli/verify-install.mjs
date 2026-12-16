@@ -8,7 +8,7 @@ import { WshcmApi, WshcmClient, getBundledKestrelIdentity, provisionKestrelCompo
 const { WSHCM_HOST: host, WSHCM_USERNAME: username, WSHCM_PASSWORD: password } = process.env;
 assert.ok(host && username && password, "Set WSHCM_HOST, WSHCM_USERNAME and WSHCM_PASSWORD");
 const connection = { host, port: Number(process.env.WSHCM_PORT || 80), overHttps: process.env.WSHCM_HTTPS === "true", username, password };
-const client = new WshcmClient({ ...connection, transport: "kestrel" });
+const client = new WshcmClient(connection);
 const api = new WshcmApi(client.createEvaluator());
 const expected = await getBundledKestrelIdentity();
 const phase = process.argv[2];

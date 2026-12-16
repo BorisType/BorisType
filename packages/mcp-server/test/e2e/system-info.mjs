@@ -10,7 +10,7 @@ const normalizeNewlines = (text) => text.replace(/\r\n|\r/g, "\n");
 test("system information through CLI/stdio/SOAP on the existing local stand", { timeout: 120000 }, async (t) => {
   const stand = localStand();
   const baseline = new Set(stand.evaluators());
-  const { client, transport } = stand.createClient();
+  const { client, transport } = stand.createClient({ args: ["--transport", "soap"] });
   let ownedEvaluator;
   t.after(async () => {
     try {
@@ -25,6 +25,7 @@ test("system information through CLI/stdio/SOAP on the existing local stand", { 
   });
 
   const soap = new WshcmClient({
+    transport: "soap",
     host: stand.host,
     port: 80,
     overHttps: false,

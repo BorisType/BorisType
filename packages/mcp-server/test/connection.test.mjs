@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { getBundledKestrelIdentity } from "@boristype/ws-client";
+import { liveTransport } from "../../ws-client/test/helpers/kestrel.mjs";
 import { closeConnection } from "../build/connection.js";
 
 test("connection close requires positive evaluator cleanup confirmation", async () => {
@@ -46,10 +48,11 @@ test("close is shared and prevents dispatch after pending initial authentication
   const closing = manager.close();
   assert.equal(manager.close(), closing);
   await assert.rejects(manager.eval("return 8;"), { dispatched: false });
-  response.end();
+  const identity = await getBundledKestrelIdentity();
+  response.writeHead(200, { "x-boristype-transport": "1" }).end(JSON.stringify(liveTransport(identity)));
   await assert.rejects(running, { dispatched: false });
   await closing;
-  assert.deepEqual(paths, ["/spxml_web/main.htm"]);
+  assert.deepEqual(paths, ["/api/boristype/builds/" + identity.transportId + "/status"]);
 });
 
 test("eager connections honor the login deadline", { timeout: 3000 }, async (t) => {

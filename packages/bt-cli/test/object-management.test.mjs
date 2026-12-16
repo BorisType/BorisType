@@ -227,7 +227,7 @@ test("objects pull creates a guarded project declaration at the exact decimal ID
 test("objects diff reads the matching ID on both endpoints without issuing writes", async (t) => {
   const source = await fixture(t, () => ({ ...snapshot, schemaXml: "<cost_center/>" }));
   const other = await fixture(t, () => ({ ...snapshot, xml: xml.replace("Север", "Юг"), schemaXml: "<cost_center/>" }));
-  await writeFile(join(other.dir, "btconfig.properties"), "host=127.0.0.1\nport=" + other.port + "\n");
+  await writeFile(join(other.dir, "btconfig.properties"), "transport=soap\nhost=127.0.0.1\nport=" + other.port + "\n");
   const p = JSON.parse((await source.run("diff", id, "--against", other.dir, "--json")).stdout);
   assert.deepEqual(p.changes, [{ kind: "changed", path: "name", before: "Север", after: "Юг" }]);
   for (const f of [source, other]) assert.deepEqual(f.requests, [{ id, operation: "get_object" }]);

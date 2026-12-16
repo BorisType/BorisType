@@ -8,7 +8,7 @@ const hash = (text) => createHash("sha256").update(text).digest("hex");
 test("XQuery passthrough through CLI/stdio/SOAP on the existing local stand", { timeout: 120000 }, async (t) => {
   const stand = localStand();
   const baseline = new Set(stand.evaluators());
-  const { client, transport } = stand.createClient();
+  const { client, transport } = stand.createClient({ args: ["--transport", "soap"] });
   let ownedEvaluator;
   let failed = false;
   t.diagnostic(JSON.stringify({ image: stand.image, imageId: stand.imageId, carrier: "CLI/stdio/SOAP/XQuery; no BorisType DLL" }));

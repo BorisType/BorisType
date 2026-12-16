@@ -32,7 +32,7 @@ test("btc download uses project connection settings, saves binary bytes, and clo
   });
   await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
   t.after(() => new Promise((done) => server.close(done)));
-  await writeFile(join(cwd, "btconfig.properties"), "host=127.0.0.1\nport=" + server.address().port + "\n");
+  await writeFile(join(cwd, "btconfig.properties"), "transport=soap\nhost=127.0.0.1\nport=" + server.address().port + "\n");
   const run = (out) =>
     promisify(execFile)(
       process.execPath,

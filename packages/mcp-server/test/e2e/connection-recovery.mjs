@@ -165,6 +165,7 @@ test("built MCP keeps one stdio session across native HCM outages", { timeout: 1
       ],
       env: {
         NODE_USE_ENV_PROXY: "0",
+        WSHCM_TRANSPORT: "soap",
         WSHCM_HOST: "127.0.0.1",
         WSHCM_PORT: String(proxyPort(proxy.url)),
         WSHCM_USERNAME: process.env.WSHCM_USERNAME,

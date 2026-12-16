@@ -115,7 +115,7 @@ async function openOwnedHelperBackend(t) {
 
 async function openOwnedHelperFixture(t, ...args) {
   const backend = await openOwnedHelperBackend(t);
-  const session = await openSession(t, backend.port, "--username", "fixture-user", ...args);
+  const session = await openSession(t, backend.port, "--transport", "soap", "--username", "fixture-user", ...args);
   return {
     ...backend,
     ...session,
@@ -128,7 +128,19 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
     const { port, hcm, requests } = await openOwnedHelperBackend(t);
     const child = spawn(
       process.execPath,
-      [cli, "--host", "127.0.0.1", "--port", String(port), "--username", "fixture-user", "--password", "fixture-password"],
+      [
+        cli,
+        "--transport",
+        "soap",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        String(port),
+        "--username",
+        "fixture-user",
+        "--password",
+        "fixture-password",
+      ],
       { env: getDefaultEnvironment() },
     );
     const client = new Client({ name: "signal-test", version: "1" }, { supportedProtocolVersions: ["2025-11-25"] });
@@ -337,7 +349,7 @@ test("real CLI remains usable through offline boot, auth and repeated service ou
       }),
   );
   const port = server.address().port;
-  const { client, call } = await openSession(t, port);
+  const { client, call } = await openSession(t, port, "--transport", "soap");
   assert.ok((await client.listTools()).tools.some(({ name }) => name === "wshcm_execute"));
   await client.ping();
   assert.deepEqual(Object.values(calls), [0, 0, 0, 0, 0]);
@@ -454,7 +466,7 @@ test("CLI isolates ZIP capture even when a new inspection fails before dispatch"
   assert.equal(error.error.code, "HcmUnavailable");
   assert.equal(error.artifact, undefined);
   assert.equal(error.artifactId, undefined);
-  assert.deepEqual(requests, ["/spxml_web/main.htm"]);
+  assert.deepEqual(requests, ["/api/boristype/builds/" + (await getBundledKestrelIdentity()).transportId + "/status"]);
 
   const additions = (await readdir(artifactDirectory)).filter((file) => !before.includes(file));
   assert.equal(additions.length, 2);
@@ -510,7 +522,7 @@ test("CLI EOF before any tool makes zero backend requests", { timeout: 5000 }, a
 });
 
 test(
-  "stdio Kestrel checks status offline, honors manual install and uses direct calls without an evaluator",
+  "stdio defaults to Kestrel, checks status offline, honors manual install and uses direct calls without an evaluator",
   { timeout: 9000 },
   async (t) => {
     const expected = await getBundledKestrelIdentity();
@@ -532,7 +544,7 @@ test(
     http.listen(0, "127.0.0.1");
     await once(http, "listening");
     t.after(() => http.close());
-    const { client, call, stderr } = await openSession(t, http.address().port, "--transport", "kestrel", "--transport-install", "manual");
+    const { client, call, stderr } = await openSession(t, http.address().port, "--transport-install", "manual");
     const tools = await client.listTools();
     assert.equal(tools.tools.find((t) => t.name === "wshcm_runtime_status").annotations.readOnlyHint, true);
     assert.deepEqual(paths, []);
@@ -592,7 +604,7 @@ test("CLI recovers when a previously refused TCP port begins serving HCM", { tim
   const port = server.address().port;
   await new Promise((resolve) => server.close(resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
-  const { client, call } = await openSession(t, port);
+  const { client, call } = await openSession(t, port, "--transport", "soap");
   const offline = await call("wshcm_get_system_info", {}, true);
   assert.equal(offline.connection.state, "network");
   await client.ping();
@@ -628,7 +640,7 @@ test("CLI EOF during a stalled setup bounds cleanup and reports an unconfirmed d
         server.closeAllConnections();
       }),
   );
-  const { client, stderr } = await openSession(t, server.address().port, "--connection-timeout-ms", "200");
+  const { client, stderr } = await openSession(t, server.address().port, "--transport", "soap", "--connection-timeout-ms", "200");
   const pending = client.callTool({ name: "wshcm_get_system_info", arguments: {} }).catch(() => undefined);
   await started.promise;
   await client.close();

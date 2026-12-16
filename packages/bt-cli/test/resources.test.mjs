@@ -25,6 +25,8 @@ async function fixture(t, replies, ...command) {
         fileURLToPath(new URL("../build/index.js", import.meta.url)),
         ...command,
         ...args,
+        "--transport",
+        "soap",
         "--host",
         "127.0.0.1",
         "--port",

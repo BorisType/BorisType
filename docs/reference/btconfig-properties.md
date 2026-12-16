@@ -30,19 +30,19 @@ https=false
 
 ## Свойства
 
-| Свойство            | Default     | Значение                                                                                                                                                  |
-| ------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `https`             | `false`     | Только точная строка `true` включает HTTPS                                                                                                                |
-| `host`              | `localhost` | Адрес без схемы                                                                                                                                           |
-| `port`              | `80`        | Порт; HTTPS сам по себе не меняет его на 443                                                                                                              |
-| `username`          | `user1`     | Имя пользователя HCM                                                                                                                                      |
-| `transport`         | `soap`      | `soap` или `kestrel`. Для экспериментального `kestrel` требуются компонент на ноде и сотрудник с `access.is_arm_admin=true` и `access.access_role=admin`. |
-| `transport.install` | `auto`      | `auto` или `manual`. Управляет установкой недостающего поколения Kestrel.                                                                                 |
-| `password`          | `user1`     | Пароль HCM                                                                                                                                                |
+| Свойство            | Default     | Значение                                                                                                                             |
+| ------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `https`             | `false`     | Только точная строка `true` включает HTTPS                                                                                           |
+| `host`              | `localhost` | Адрес без схемы                                                                                                                      |
+| `port`              | `80`        | Порт; HTTPS сам по себе не меняет его на 443                                                                                         |
+| `username`          | `user1`     | Имя пользователя HCM                                                                                                                 |
+| `transport`         | `kestrel`   | `kestrel` или `soap`. Для Kestrel требуются компонент на ноде и сотрудник с `access.is_arm_admin=true` и `access.access_role=admin`. |
+| `transport.install` | `auto`      | `auto` или `manual`. Управляет установкой недостающего поколения Kestrel.                                                            |
+| `password`          | `user1`     | Пароль HCM                                                                                                                           |
 
 ### Выбор транспорта
 
-`--transport kestrel` включает экспериментальный транспорт на один вызов. При `transport.install=auto` первая команда может установить недостающее поколение через административный SOAP. Для общей ноды используйте `transport.install=manual` или флаг `--transport-install manual`. Параметр применяется к выбранному клиенту.
+`--transport soap` выбирает прежний транспорт на один вызов. При ошибке Kestrel автоматического перехода на SOAP нет. При `transport.install=auto` первая команда может установить недостающее поколение через административный SOAP. Для общей ноды используйте `transport.install=manual` или флаг `--transport-install manual`. Параметр применяется к выбранному клиенту.
 
 [Проверить статус](./cli/transport-status.md) · [Установить явно](./cli/transport-install.md) · [Разобрать предупреждение о перезапуске](../guides/kestrel.md#restart)
 
@@ -56,9 +56,9 @@ https=false
 ### Проверить стенд
 
 ```sh
-btc system info --transport kestrel
-btc system info --transport kestrel --json
-btc system info --transport kestrel --report > hcm-report.txt
+btc system info
+btc system info --json
+btc system info --report > hcm-report.txt
 ```
 
 Сводка показывает версии и режим ответившей ноды. `--json` выводит объект с полем `summary`. С `--report` команда выводит исходный текст отчёта «О программе», включая конфигурации. С обоими флагами текст доступен в поле `report`. При выборе SOAP доступны те же форматы.

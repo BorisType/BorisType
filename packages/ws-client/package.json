@@ -1,7 +1,7 @@
 {
   "name": "@boristype/ws-client",
   "version": "0.1.0-alpha.13",
-  "description": "WSHCM SOAP client — клиент для работы с WebSoft HCM через SP-XML API",
+  "description": "Клиент WebSoft HCM для Node.js с поддержкой Kestrel и SOAP",
   "type": "module",
   "main": "build/index.js",
   "types": "build/index.d.ts",

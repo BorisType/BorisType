@@ -12,7 +12,7 @@ assert.ok(host && username && password, "Set the connection to a disposable stan
 const node = { host, port: Number(process.env.WSHCM_PORT ?? 80), overHttps: process.env.WSHCM_HTTPS === "true" };
 const credentials = { username, password };
 const proxy = await directTestProxy(node, ["packages"]);
-const soap = new WshcmClient({ ...node, ...credentials });
+const soap = new WshcmClient({ ...node, ...credentials, transport: "soap" });
 const direct = new WshcmClient({ host: "127.0.0.1", port: proxy.port, overHttps: false, transport: "kestrel", ...credentials });
 const evaluator = soap.createEvaluator();
 const projectDirectory = await mkdtemp(join(tmpdir(), "btc-package-schema-parity-"));

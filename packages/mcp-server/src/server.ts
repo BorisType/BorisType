@@ -97,7 +97,11 @@ export function createServer(
 export async function startServer(options: McpServerOptions): Promise<void> {
   const connection = new ConnectionManager(options);
   const comparison = options.comparison
-    ? new ConnectionManager({ ...options.comparison, connectionTimeoutMs: options.connectionTimeoutMs })
+    ? new ConnectionManager({
+        ...options.comparison,
+        transportInstall: options.comparison.transportInstall ?? "manual",
+        connectionTimeoutMs: options.connectionTimeoutMs,
+      })
     : undefined;
   let server: McpServer | undefined;
   let shutdownPromise: Promise<void> | undefined;

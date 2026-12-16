@@ -1,9 +1,8 @@
 # @boristype/ws-client
 
-SDK для WebSoft HCM на Node.js 24 и новее. CLI и MCP BorisType используют его через SOAP по умолчанию.
-В SDK можно выбрать `new WshcmClient({ ...options, transport: "kestrel" })`, в CLI — `--transport kestrel`.
-При первом обращении SDK проверяет версию компонента .NET. Если нужна установка или обновление, SDK выполняет её через административный SOAP и просит перезапустить web-ноду.
-DLL для файлового API также входят в npm-пакет.
+SDK для WebSoft HCM на Node.js 24 и новее. По умолчанию SDK, CLI и MCP используют Kestrel. Требуются HCM с .NET 9 и полный администратор. При первом обращении SDK проверяет серверный комплект. Даже чтение может установить его через административный SOAP.
+
+Для общей ноды задайте `transportInstall: "manual"`. Проверить наличие комплекта без установки можно через `client.getTransportStatus()`. Для явной установки вызовите `client.installKestrel()`. При `restart_required` перезапустите ноду перед использованием. При ошибке Kestrel клиент не переключается на SOAP. Для прежнего режима укажите `transport: "soap"`.
 
 ```sh
 npm install @boristype/ws-client@next
@@ -11,20 +10,20 @@ npm install @boristype/ws-client@next
 
 Публичные exports:
 
-| Export                                         | Назначение                                                         |
-| ---------------------------------------------- | ------------------------------------------------------------------ |
-| `WshcmClient`                                  | Подключение и `callMethod(object, method, args)` через SP-XML SOAP |
-| `WshcmApi`                                     | Файлы, XML объекты, XQuery, запуск агентов и сведения о стенде     |
-| `WshcmRuntimeError`, `WshcmObjectError`        | Ошибки с `.status` / `.details`                                    |
-| `WshcmObjectDeleteError`, `WshcmRunAgentError` | Ошибки удаления и запуска с известным ID, фазой и статусом         |
-| `wshcmSchemas`                                 | Входные schemas общего SDK                                         |
-| `Evaluator`                                    | Временный серверный модуль для выполнения BorisScript              |
-| `WshcmDownloader`                              | Скачивание файлов и каталогов HCM по чанкам                        |
-| `WshcmUploader`                                | Пакетная загрузка файлов через серверные BS resources              |
-| `WshcmRequestError`, `UnauthorizedError`       | Ошибки HTTP, сети, timeout и аутентификации                        |
-| `WshcmSoapFault`, `WshcmException`             | SOAP fault с серверной диагностикой и общая ошибка SDK             |
-| `WshcmDispatchError`                           | Ошибка evaluator с признаком отправки кода                         |
-| `renderRequest`, `parseResponse`               | Низкоуровневая сериализация SOAP                                   |
+| Export                                         | Назначение                                                              |
+| ---------------------------------------------- | ----------------------------------------------------------------------- |
+| `WshcmClient`                                  | Подключение и `callMethod(object, method, args)` через Kestrel или SOAP |
+| `WshcmApi`                                     | Файлы, XML объекты, XQuery, запуск агентов и сведения о стенде          |
+| `WshcmRuntimeError`, `WshcmObjectError`        | Ошибки с `.status` / `.details`                                         |
+| `WshcmObjectDeleteError`, `WshcmRunAgentError` | Ошибки удаления и запуска с известным ID, фазой и статусом              |
+| `wshcmSchemas`                                 | Входные schemas общего SDK                                              |
+| `Evaluator`                                    | Временный серверный модуль для выполнения BorisScript                   |
+| `WshcmDownloader`                              | Скачивание файлов и каталогов HCM по чанкам                             |
+| `WshcmUploader`                                | Пакетная загрузка файлов через серверные BS resources                   |
+| `WshcmRequestError`, `UnauthorizedError`       | Ошибки HTTP, сети, timeout и аутентификации                             |
+| `WshcmSoapFault`, `WshcmException`             | SOAP fault с серверной диагностикой и общая ошибка SDK                  |
+| `WshcmDispatchError`                           | Ошибка evaluator с признаком отправки кода                              |
+| `renderRequest`, `parseResponse`               | Низкоуровневая сериализация SOAP                                        |
 
 Типы опций экспортируются вместе с JavaScript declarations. Минимальный пример
 для доверенного тестового стенда, с реквизитами из environment:
@@ -366,7 +365,7 @@ const { report } = await api.systemInfo({ includeReport: true });
 
 Маршрут `/api/boristype/builds/<transportId>/` выбирает весь комплект серверных инструментов. `getBundledKestrelIdentity()` возвращает ожидаемые `transportId` и `buildId`. Первый вычисляется при сборке, второй соответствует MVID DLL. SDK уже содержит оба значения. Клиенты с разными комплектами работают на одной ноде независимо. Вызов `client.getTransportStatus()` проверяет свой маршрут без установки. При отсутствии поколения он возвращает ошибку с HTTP 404, при отключении администратором — 410.
 
-`initialize()` и первая операция SDK при необходимости устанавливают своё поколение через административный SOAP. При `transportInstall: "manual"` автоматическая установка отключена. Перед отправкой операции SDK сверяет живой статус с поставляемой сборкой. Низкоуровневый `provisionKestrelComponent(soapClient)` возвращает квитанцию установки с `installedTransportId`, `installedBuildId` и статусом `active` или `restart_required`. После установки проверьте доступность маршрута.
+`initialize()` и первая операция SDK при необходимости устанавливают своё поколение через административный SOAP. При `transportInstall: "manual"` автоматическая установка отключена. Перед отправкой операции SDK сверяет живой статус с поставляемой сборкой. Метод `client.installKestrel()` (также доступен как `provisionKestrelComponent(client)`) возвращает квитанцию установки с `installedTransportId`, `installedBuildId` и статусом `active` или `restart_required`. После установки проверьте доступность маршрута.
 
 В `runtime` статуса входят `installed`, `loaded` и `disabled` для поколений транспорта, `loader.active` и `loader.installed` для ревизий загрузчика. При `registration: "hot"` перезапустите ноду при ближайшей возможности. Если загрузчик обновлён на диске, `restart` меняется на `"required"`. Обработчик `onRestartRecommended(reason)` получает `"recommended"` или `"required"`, когда запрошенное поколение уже доступно. Если клиент завершился ошибкой `restart_required` до отправки операции, перезапустите ноду и повторите команду.
 

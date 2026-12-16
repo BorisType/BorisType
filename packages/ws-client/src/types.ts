@@ -10,9 +10,9 @@ export type WshcmValue = string | boolean | bigint | number | null | undefined |
  * Опции для создания WSHCM-клиента
  */
 export interface WshcmClientOptions {
-  /** Experimental Kestrel JSON adapter. SOAP remains the default. */
+  /** Defaults to Kestrel. Set "soap" to use the legacy SP-XML transport. */
   transport?: "soap" | "kestrel";
-  /** "manual" forbids automatic installation over SOAP. */
+  /** Defaults to "auto". "manual" forbids automatic installation over SOAP. */
   transportInstall?: "auto" | "manual";
   /** Warn about temporary registration or a pending loader update. The requested generation is usable. */
   onRestartRecommended?: (restart: "recommended" | "required") => void;

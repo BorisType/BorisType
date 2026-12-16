@@ -1,4 +1,4 @@
-import { getBundledKestrelIdentity, provisionKestrelComponent, transportStatus, type TransportStatus } from "./hcm/runtime/kestrel.js";
+import { getBundledKestrelIdentity, stageKestrelComponent, transportStatus, type TransportStatus } from "./hcm/runtime/kestrel.js";
 import { kestrelTransportId } from "./hcm/runtime/kestrel-pin.js";
 import * as https from "https";
 import * as http from "http";
@@ -19,7 +19,7 @@ const statusPath = transportRoot + "/status";
 const DEFAULT_REQUEST_TIMEOUT = 30_000;
 
 /**
- * Клиент для работы с WebSoft HCM через SP-XML API
+ * Клиент для работы с WebSoft HCM через Kestrel или SOAP
  *
  * @example
  * ```typescript
@@ -41,6 +41,7 @@ const DEFAULT_REQUEST_TIMEOUT = 30_000;
  * ```
  */
 export class WshcmClient {
+  static readonly defaultTransport = "kestrel";
   private readonly transport: "soap" | "kestrel";
   private ready = false;
   private preparing?: Promise<void>;
@@ -58,7 +59,7 @@ export class WshcmClient {
    */
   constructor(options: WshcmClientOptions) {
     this.options = { ...options };
-    this.transport = options.transport ?? "soap";
+    this.transport = options.transport ?? WshcmClient.defaultTransport;
     if (this.transport !== "soap" && this.transport !== "kestrel") throw new RangeError("Unknown HCM transport");
     if (options.transportInstall !== undefined && options.transportInstall !== "auto" && options.transportInstall !== "manual")
       throw new RangeError("Expected transport.install=auto or manual");
@@ -107,6 +108,12 @@ export class WshcmClient {
     return parsed.data;
   }
 
+  /** Explicit installation always uses the administrative SOAP route, even in manual mode. */
+  installKestrel(options: WshcmRequestOptions = {}) {
+    const soap = this.transport === "soap" ? this : new WshcmClient({ ...this.options, transport: "soap" });
+    return stageKestrelComponent(soap, options);
+  }
+
   private async prepareKestrel(options: WshcmRequestOptions) {
     const expected = await getBundledKestrelIdentity();
     const accept = (live?: TransportStatus) => {
@@ -121,7 +128,7 @@ export class WshcmClient {
       throw new WshcmDispatchError(`Kestrel ${expected.transportId} is missing. Run btc transport install on this node.`, false);
     let staged;
     try {
-      staged = await provisionKestrelComponent(new WshcmClient({ ...this.options, transport: "soap" }), options);
+      staged = await this.installKestrel(options);
     } catch (error) {
       if (
         error instanceof WshcmRequestError &&
@@ -426,4 +433,9 @@ export class WshcmClient {
       req.end();
     });
   }
+}
+
+/** Compatibility entry point for SDK callers that previously passed a SOAP client. */
+export function provisionKestrelComponent(client: WshcmClient, options?: WshcmRequestOptions) {
+  return client.installKestrel(options);
 }

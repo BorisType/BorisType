@@ -6,6 +6,7 @@ import packageInfo from "../package.json";
 
 import { initCommand, buildCommand, linkCommand, artifactCommand, devCommand, pushCommand } from "./cli/commands";
 import type { BtcCompileOptions } from "./core/building/types";
+import { WshcmClient } from "@boristype/ws-client";
 import { transportCommand } from "./cli/commands/transport";
 import { uploadCommand, execCommand } from "./cli/commands/remote";
 import { downloadCommand } from "./cli/commands/download";
@@ -75,7 +76,7 @@ program
   });
 
 function transportOption() {
-  return new Option("--transport <name>", "HCM transport (default: soap)").choices(["soap", "kestrel"]);
+  return new Option("--transport <name>", "HCM transport (default: " + WshcmClient.defaultTransport + ")").choices(["soap", "kestrel"]);
 }
 
 function remoteOptions(command: Command) {

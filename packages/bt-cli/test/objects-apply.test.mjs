@@ -79,9 +79,13 @@ test("apply refuses an inconsistent acknowledgement or dropped response and neve
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   t.after(() => new Promise((done) => server.close(done)));
   const apply = () =>
-    promisify(execFile)(process.execPath, [cli, "objects", "apply", file, "--host", "127.0.0.1", "--port", String(server.address().port)], {
-      cwd: root,
-    });
+    promisify(execFile)(
+      process.execPath,
+      [cli, "objects", "apply", file, "--transport", "soap", "--host", "127.0.0.1", "--port", String(server.address().port)],
+      {
+        cwd: root,
+      },
+    );
   assert.deepEqual(JSON.parse((await apply()).stdout), receipt);
   for (let i = 0; i < 2; i++) {
     await assert.rejects(apply(), (err) => err.code === 1 && /outcome unknown/i.test(err.stderr));
@@ -134,7 +138,7 @@ test("Kestrel apply sends local UTF-8 XML for preview and save and never redispa
   const apply = (...args) =>
     promisify(execFile)(
       process.execPath,
-      [cli, "objects", "apply", file, "--transport", "kestrel", "--host", "127.0.0.1", "--port", String(server.address().port), ...args],
+      [cli, "objects", "apply", file, "--host", "127.0.0.1", "--port", String(server.address().port), ...args],
       { cwd: root },
     );
   assert.equal(JSON.parse((await apply("--dry-run")).stdout).status, "would_create");

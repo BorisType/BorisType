@@ -7,6 +7,7 @@
  * @module core/pushing/config
  */
 
+import { WshcmClient } from "@boristype/ws-client";
 import * as path from "node:path";
 import { parsePropertiesFile } from "../utils/properties";
 import type { PushConnectionOptions, PartialPushConnectionOptions } from "./types";
@@ -56,7 +57,7 @@ export function resolvePushConnectionOptions(cwd: string, cliOptions: PartialPus
 
   return {
     transportInstall: cliOptions.transportInstall ?? configOptions.transportInstall ?? "auto",
-    transport: cliOptions.transport ?? configOptions.transport ?? "soap",
+    transport: cliOptions.transport ?? configOptions.transport ?? WshcmClient.defaultTransport,
     https: cliOptions.https ?? configOptions.https ?? DEFAULTS.https,
     host: cliOptions.host ?? configOptions.host ?? DEFAULTS.host,
     port: cliOptions.port ?? configOptions.port ?? DEFAULTS.port,
