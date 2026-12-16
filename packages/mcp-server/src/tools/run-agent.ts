@@ -8,7 +8,7 @@ export function registerRunAgentTool(server: McpServer, api: WshcmApi): void {
     {
       description:
         "Launch an existing BorisScript server_agent by exact decimal agentId on standalone HCM. params overrides declared string parameters for this run. objectId sets OBJECT_ID and objectIds sets semicolon-delimited OBJECTS_ID_STR. " +
-        "Default async returns {agentId,status:'accepted'}. Sync waits for the thread up to waitTimeoutMs (default 5000, max 20000) and returns ended or wait_timeout. Verify the agent's business effects separately. Wait expiry and connection loss do not cancel the run.",
+        "Default async returns accepted. When available, threadId is the exact decimal ActiveThread.UniqueThreadId for correlation with agent logs. Sync waits for the thread up to waitTimeoutMs (default 5000, max 20000) and returns ended or wait_timeout. Verify the agent's business effects separately. Wait expiry and connection loss do not cancel the run.",
       inputSchema: wshcmSchemas.runAgent,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     },

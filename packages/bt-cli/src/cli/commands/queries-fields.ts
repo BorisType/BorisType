@@ -35,7 +35,7 @@ async function runAgentCommand(
     ended: "agent thread ended",
     wait_timeout: "wait expired",
   };
-  console.log(`Agent ${result.agentId}: ${descriptions[result.status]}`);
+  console.log(`Agent ${result.agentId}: ${descriptions[result.status]}${result.threadId ? ` (thread ${result.threadId})` : ""}`);
 }
 
 async function listCustomFields(objectType: string, options: OutputOptions & { offset?: number; limit?: number }) {

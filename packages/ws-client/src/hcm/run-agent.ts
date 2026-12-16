@@ -53,7 +53,11 @@ export const runAgentInputSchema = z
 
 export type RunAgentInput = z.input<typeof runAgentInputSchema>;
 
-const resultSchema = z.strictObject({ agentId: objectIdSchema, status: z.enum(["accepted", "ended", "wait_timeout"]) });
+const resultSchema = z.strictObject({
+  agentId: objectIdSchema,
+  threadId: objectIdSchema.optional(),
+  status: z.enum(["accepted", "ended", "wait_timeout"]),
+});
 export type RunAgentResult = z.output<typeof resultSchema>;
 
 const errorFields = z.strictObject({ code: z.string().max(100), message: z.string().max(2000) });

@@ -31,7 +31,7 @@ for (const transport of ["soap", "kestrel"])
     t.after(async () => {
       await client.close();
       await evaluator.close();
-      for (const file of [name, newer, link]) if (stand.exists(path(file))) stand.exec("unlink", path(file));
+      for (const file of [link, name, newer]) if (stand.exists(path(file))) stand.exec("unlink", path(file));
       assert.deepEqual(stand.evaluators(), baseline);
     });
     await sdk.initialize();
