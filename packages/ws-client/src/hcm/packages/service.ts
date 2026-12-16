@@ -3,6 +3,7 @@ import { z } from "zod";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PackageContents, comparePackagePage, type PackageComparison } from "./compare.js";
 import { inspectPackageArchive, readPackageBytes, type PackageArchiveInspection } from "./archive.js";
 import { uploadPackage, downloadPackage, hashRemotePackage } from "./transfer.js";
 import type { WshcmEvaluator } from "../types.js";
@@ -66,6 +67,7 @@ export interface PackageInspectionItem {
   name?: string;
   nameTruncated?: boolean;
   conflict?: boolean;
+  comparison?: PackageComparison;
   versionMismatch?: boolean;
   alreadyImported?: boolean;
   serverVersion?: string;
@@ -75,10 +77,10 @@ export interface PackageInspectionItem {
   hasLists?: boolean;
   deletionCount?: number;
 }
-async function inspectImportArchive(source: string | Buffer) {
+async function inspectImportArchive(source: string | Buffer, contents?: PackageContents) {
   let archive: PackageArchiveInspection;
   try {
-    archive = await inspectPackageArchive(source);
+    archive = await inspectPackageArchive(source, contents?.visit);
   } catch (cause) {
     throw new WshcmPackageError(
       {
@@ -445,6 +447,7 @@ export class WshcmPackages {
     const args = canonicalHandles(packageSchemas.inspectPackage.parse(input));
     let lastKnownOperation: PackageOperation | undefined;
     return this.run(async () => {
+      const contents = args.compare ? new PackageContents() : undefined;
       let inspectionId = args.inspectionId;
       let state: Inspection | undefined;
       if (inspectionId) {
@@ -461,13 +464,22 @@ export class WshcmPackages {
         const receipt = await this.getOperation({ operationId: inspectionId });
         if (receipt.accountId !== state.operation.accountId || receipt.targetId !== state.operation.targetId)
           throw new Error("Inspection context changed");
+        if (contents) {
+          const bytes = await readPackageBytes(state.artifact.localPath);
+          if (createHash("sha256").update(bytes).digest("hex") !== state.sha256) throw new Error("Inspection archive changed");
+          await inspectPackageArchive(bytes, contents.visit);
+        }
       } else {
         const inputPath = args.inputPath ?? args.localPath;
         const source =
           inputPath === undefined
             ? { path: (await this.artifacts.get(args.artifactId!)).localPath, root: undefined }
             : await this.paths.locate("packages", inputPath, "Import");
-        const { artifact, result } = await this.artifacts.captureChecked(source.path, inspectImportArchive, source.root);
+        const { artifact, result } = await this.artifacts.captureChecked(
+          source.path,
+          (path) => inspectImportArchive(path, contents),
+          source.root,
+        );
         inspectionId = args.operationId ?? randomUUID();
         const sourceId = inspectionId;
         const draft = { ...result, artifact, sourceId, sha256: artifact.sha256 };
@@ -528,14 +540,16 @@ export class WshcmPackages {
         this.inspections.set(inspectionId, state);
         this.operationArtifacts.set(inspectionId, { artifact });
       }
-      const items = state.items.slice(args.offset, args.offset + args.limit);
+      const limit = contents ? Math.min(25, args.limit) : args.limit;
+      const items = structuredClone(state.items.slice(args.offset, args.offset + limit));
+      if (contents) await comparePackagePage(this.evaluator, contents, items);
       return {
         inspectionId,
         artifact: { ...state.artifact },
         operation: structuredClone(state.operation),
-        items: structuredClone(items),
+        items,
         offset: args.offset,
-        limit: args.limit,
+        limit,
         total: state.items.length,
       };
     }).catch((error: unknown) => {

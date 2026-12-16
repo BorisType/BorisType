@@ -14,26 +14,6 @@ function BtStartupCheckKey(objectType, id) {
         throw 'Expected a canonical positive decimal object ID: ' + id;
 }
 
-function BtStartupOpen(id, url) {
-    try { return OpenDoc(url); }
-    catch (openError) {
-        var message = String(openError);
-        // SQL storage reports the missing object ID. Physical storage reports
-        // the missing file. An unreadable document or form must never be replaced.
-        var sqlError = 'unibridge error: spxml_err:#2 Object ';
-        var load = 'LoadObjectUrl: ' + id + '`';
-        var mssqlError = sqlError + 'wt_data ' + id + ' not found...';
-        var operation = 'operation: `' + load;
-        var missing = (StrBegins(message, sqlError + 'not found') && StrContains(message, load)) ||
-            StrBegins(message, mssqlError + '\r\n' + operation) ||
-            StrBegins(message, mssqlError + '\n' + operation);
-        if (!missing && !DefaultDb.UseSqlStorage)
-            missing = StrBegins(message, 'File not found\r\n') || StrBegins(message, 'Файл не найден\r\n');
-        if (!missing || UrlExists(url)) throw openError;
-        return undefined;
-    }
-}
-
 function BtStartupCheckDoc(doc, id, objectType, formUrl) {
     if (StrInt(doc.DocID) != id || StrInt(doc.TopElem.Child('id').Value) != id)
         throw 'Object identity differs from the requested ID';

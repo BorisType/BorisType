@@ -14,6 +14,7 @@ const MAX_ENTRIES = 10000;
 const DESCRIPTOR_FORM = "x-local://wtv/wtv_form_download_packages.xmd";
 const TYPES = new Set(["objects", "courses", "web", "custom_file"]);
 interface XmlNode {
+  raw?: string;
   name: string;
   text: string;
   children: XmlNode[];
@@ -82,7 +83,7 @@ function validateExtraFields(bytes: Buffer, rawName: Buffer, expectedName: strin
   }
 }
 
-function xmlDocument(bytes: Buffer): XmlNode {
+function xmlDocument(bytes: Buffer, capture: boolean): XmlNode {
   if (bytes.length > MAX_XML_BYTES) throw new Error("Package XML size exceeds 32 MiB limit");
   let xml: string;
   try {
@@ -107,6 +108,10 @@ function xmlDocument(bytes: Buffer): XmlNode {
     if (declaration.version !== "1.0" || (declaration.encoding && !/^utf-?8$/i.test(declaration.encoding)))
       throw new Error("Only UTF-8 XML 1.0 is supported");
   });
+  let start = 0;
+  parser.on("opentagstart", () => {
+    if (capture && stack.length === 2 && root?.name === "data") start = xml.lastIndexOf("<", parser.position - 1);
+  });
   parser.on("opentag", (tag) => {
     if (stack.length >= 64 || ++nodes > 250000) throw new Error("Package XML structure limit exceeded");
     for (const [name, value] of Object.entries(tag.attributes)) {
@@ -128,7 +133,8 @@ function xmlDocument(bytes: Buffer): XmlNode {
   parser.on("text", appendText);
   parser.on("cdata", appendText);
   parser.on("closetag", () => {
-    stack.pop();
+    const node = stack.pop()!;
+    if (capture && stack.length === 2 && root?.name === "data") node.raw = xml.slice(start, parser.position);
   });
   parser.write(xml).close();
   if (!root || stack.length) throw new Error("Incomplete package XML");
@@ -161,7 +167,7 @@ function addId(ids: Set<string>, value: string): string {
   return id;
 }
 
-async function readArchive(bytes: Buffer, depth: number, budget: Budget): Promise<Archive> {
+async function readArchive(bytes: Buffer, depth: number, budget: Budget, capture: boolean): Promise<Archive> {
   if (depth > 2) throw new Error("Package ZIP depth limit exceeded");
   if (bytes.length > MAX_ARCHIVE_BYTES) throw new Error("Package ZIP size exceeds 128 MiB limit");
   const zip: ZipFile = await fromBufferPromise(bytes, {
@@ -242,8 +248,8 @@ async function readArchive(bytes: Buffer, depth: number, budget: Budget): Promis
         throw new Error("Package ZIP size or CRC32 integrity mismatch");
       const content = retain ? Buffer.concat(chunks, actualBytes) : undefined;
       const looksLikeZip = prefix.length === 4 && (prefix.readUInt32LE() === 0x04034b50 || prefix.readUInt32LE() === 0x06054b50);
-      const nested = content && (/\.zip$/i.test(name) || looksLikeZip) ? await readArchive(content, depth + 1, budget) : undefined;
-      const xml = content && /\.xml$/i.test(name) ? xmlDocument(content) : undefined;
+      const nested = content && (/\.zip$/i.test(name) || looksLikeZip) ? await readArchive(content, depth + 1, budget, capture) : undefined;
+      const xml = content && /\.xml$/i.test(name) ? xmlDocument(content, capture) : undefined;
       archive.set(name, { directory, ...(nested ? { archive: nested } : {}), ...(xml ? { xml } : {}) });
     }
   } finally {
@@ -260,7 +266,8 @@ async function readArchive(bytes: Buffer, depth: number, budget: Budget): Promis
   return archive;
 }
 
-function fillObjects(part: PackageArchivePart, data: XmlNode, ids: Set<string>): void {
+type VisitObject = (id: string, type: string, xml: string, code: string) => void;
+function fillObjects(part: PackageArchivePart, data: XmlNode, ids: Set<string>, visit?: VisitObject): void {
   if (data.name !== "data") throw new Error("Object package must contain data/update.xml");
   const basic = child(data, "basic")!;
   if (scalar(basic, "id") !== part.id) throw new Error("Object package ID does not match descriptor");
@@ -293,8 +300,10 @@ function fillObjects(part: PackageArchivePart, data: XmlNode, ids: Set<string>):
         if (!/^[a-z][a-z0-9_]*s$/.test(section.name) || section.text.trim()) throw new Error("Unsupported object package section");
         for (const object of section.children) {
           if (`${object.name}s` !== section.name) throw new Error("Object type does not match its catalog");
+          const id = addId(ids, scalar(object, "id")!);
+          visit?.(id, object.name, object.raw!, object.name === "web_mode" ? (scalar(object, "code", false) ?? "") : "");
           part.objects.push({
-            id: addId(ids, scalar(object, "id")!),
+            id,
             type: object.name,
             name: scalar(object, "name", false) ?? scalar(object, "code", false) ?? "",
           });
@@ -303,7 +312,7 @@ function fillObjects(part: PackageArchivePart, data: XmlNode, ids: Set<string>):
   }
 }
 
-function inspectContents(archive: Archive): PackageArchivePart[] {
+function inspectContents(archive: Archive, visit?: VisitObject): PackageArchivePart[] {
   const descriptor = archive.get("desc.xml")?.xml;
   const ids = new Set<string>();
   const packageIds = new Set<string>();
@@ -341,7 +350,7 @@ function inspectContents(archive: Archive): PackageArchivePart[] {
       if (item.type === "objects") {
         const data = target.archive?.get("update.xml")?.xml ?? target.xml;
         if (!data) throw new Error("Object package update.xml is missing");
-        fillObjects(item, data, ids);
+        fillObjects(item, data, ids, visit);
       } else if (!target.archive) throw new Error("File package target must be a ZIP archive");
       packages.push(item);
     }
@@ -349,7 +358,7 @@ function inspectContents(archive: Archive): PackageArchivePart[] {
     const data = archive.get("update.xml")?.xml;
     if (!data) throw new Error("Package archive descriptor is missing");
     const item = part(scalar(child(data, "basic")!, "id")!, "objects", "update.xml");
-    fillObjects(item, data, ids);
+    fillObjects(item, data, ids, visit);
     packages.push(item);
   }
   return packages;
@@ -379,9 +388,9 @@ export async function readPackageBytes(localPath: string, sourceDirectory?: stri
 }
 
 /** Inspect bounded ZIP bytes in memory. Entry paths are never used as filesystem destinations. */
-export async function inspectPackageArchive(source: string | Buffer): Promise<PackageArchiveInspection> {
+export async function inspectPackageArchive(source: string | Buffer, visit?: VisitObject): Promise<PackageArchiveInspection> {
   const bytes = typeof source === "string" ? await readPackageBytes(source) : source;
   const budget: Budget = { totalEntries: 0, expandedBytes: 0 };
-  const archive = await readArchive(bytes, 1, budget);
-  return { packages: inspectContents(archive), ...budget };
+  const archive = await readArchive(bytes, 1, budget, !!visit);
+  return { packages: inspectContents(archive, visit), ...budget };
 }

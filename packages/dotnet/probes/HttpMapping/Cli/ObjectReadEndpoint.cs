@@ -36,6 +36,7 @@ internal static class ObjectReadEndpoint
                 AdminAccess.BindAuthor(scope, actor);
                 json = operation switch
                 {
+                    "package_target" => ReadLibrary(scope, "objects.bs", "BtPackageTarget", input.GetRawText()),
                     "page_tree" => ReadLibrary(scope, "objects.bs", "BtPageTree", input.GetRawText()),
                     "object_links" => ReadLibrary(scope,"objects.bs","BtObjectLinks",input.GetRawText()),
                     "get_form" => ReadForm(scope, Text(input, "formUrl")!),
@@ -84,6 +85,15 @@ internal static class ObjectReadEndpoint
     {
         op = input.ValueKind == JsonValueKind.Object ? Text(input, "operation") : null;
         if (op is "get_object" or "page_tree") return ValidId(Text(input, "id"));
+        if (op == "package_target")
+        {
+            if (input.TryGetProperty("id", out _))
+                return ValidId(Text(input, "id")) && Text(input, "objectType") is { Length: <= 128 } type &&
+                    Regex.IsMatch(type, @"\A[a-z][a-z0-9_]*\z");
+            return input.TryGetProperty("ids", out var ids) && ids.ValueKind == JsonValueKind.Array &&
+                ids.GetArrayLength() <= 50 && ids.EnumerateArray().All(v => v.ValueKind == JsonValueKind.String && ValidId(v.GetString())) &&
+                Text(input, "mode") is { Length: <= 256 };
+        }
         if (op == "object_links") return ValidLinks(input);
         if (op == "get_form") return ValidFormUrl(Text(input, "formUrl"));
         if (op is not ("list_types" or "list_data_types") ||

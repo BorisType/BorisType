@@ -246,7 +246,8 @@ test("export/inspect/import through the registered tools retain immutable bytes 
   assert.ok(Date.parse(exported.file.expiresAt) > Date.now());
   const source = exported.file.path;
   assert.deepEqual(await readFile(source), bytes);
-  const preview = await call(client, "inspect_package", { inputPath: source, limit: 1 });
+  const preview = await call(client, "inspect_package", { inputPath: source, limit: 1, compare: true });
+  assert.equal(preview.nextPage.arguments.compare, true);
   assert.equal(preview.items.length, 1);
   assert.equal(preview.total, 2);
   await writeFile(source, "changed original");

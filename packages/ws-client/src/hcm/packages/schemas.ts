@@ -93,6 +93,7 @@ export const packageSchemas = {
     ),
   inspectPackage: z
     .strictObject({
+      compare: z.boolean().optional(),
       ...operation,
       artifactId: z.uuid().optional(),
       inputPath: packagePath

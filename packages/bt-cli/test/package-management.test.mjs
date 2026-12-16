@@ -143,6 +143,10 @@ test("package inspection reports page conflicts and a lost import can be found b
     inspected.items.map((item) => [item.id, item.conflict]),
     [[exactId, true]],
   );
+  assert.equal(inspected.items[0].comparison, undefined);
+  const compared = JSON.parse((await run("inspect", "release.zip", "--compare", "--json")).stdout);
+  assert.equal(compared.limit, 25);
+  assert.equal(compared.items[1].comparison.status, "conflict");
   // Import only needs read access to the ZIP, even when no temporary directory is available.
   env.TMPDIR = env.TEMP = env.TMP = join(cwd, "release.zip");
   const startImport = requests.length;

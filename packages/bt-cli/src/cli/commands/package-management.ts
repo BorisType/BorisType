@@ -93,7 +93,7 @@ async function exportPackage(options: ExportOptions) {
   checkStatus(result.status);
 }
 
-function showInspection(result: InspectPackageResult) {
+function showInspection(result: InspectPackageResult, compare?: boolean) {
   console.log(`SHA-256         ${result.artifact.sha256}`);
   console.log(`Items           ${result.items.length} of ${result.total} (offset ${result.offset})`);
   for (const item of result.items) {
@@ -101,6 +101,14 @@ function showInspection(result: InspectPackageResult) {
       console.log(
         `Object  ${item.id}  ${item.type}  ${JSON.stringify(item.name)}  [${item.packageId}]${item.conflict ? "  ID conflict" : ""}`,
       );
+      const c = item.comparison;
+      if (c) {
+        console.log("  " + c.status + (c.incomplete ? " (incomplete)" : ""));
+        if (c.changedFields?.length) console.log("  Fields", JSON.stringify(c.changedFields));
+        if (c.missingIds?.length) console.log("  Missing IDs", c.missingIds.join(", "));
+        if (c.unreadableIds?.length) console.log("  Unreadable IDs", c.unreadableIds.join(", "));
+        if (c.missingMode) console.log("  Missing mode", JSON.stringify(c.missingMode));
+      }
     } else {
       const details = [
         item.serverVersion && `HCM ${item.serverVersion}`,
@@ -115,14 +123,19 @@ function showInspection(result: InspectPackageResult) {
     }
   }
   const next = result.offset + result.items.length;
-  if (next < result.total) console.log(`Next page       --offset ${next} --limit ${result.limit}`);
+  if (next < result.total) console.log(`Next page       --offset ${next} --limit ${result.limit}${compare ? " --compare" : ""}`);
 }
 
-async function inspectPackage(path: string, options: RemoteOptions & { offset?: number; limit?: number }) {
-  const input = packageSchemas.inspectPackage.parse({ inputPath: path, offset: options.offset, limit: options.limit });
+async function inspectPackage(path: string, options: RemoteOptions & { offset?: number; limit?: number; compare?: boolean }) {
+  const input = packageSchemas.inspectPackage.parse({
+    inputPath: path,
+    offset: options.offset,
+    limit: options.limit,
+    compare: options.compare,
+  });
   const result = await withPlatformApi(options, ({ packages }) => packages.inspectPackage(input));
   if (options.json) console.log(jsonOutput(result));
-  else showInspection(result);
+  else showInspection(result, options.compare);
 }
 
 async function importPackage(path: string, options: ImportOptions) {
@@ -204,6 +217,7 @@ export function registerPackageManagement(program: Command, remoteOptions: (comm
     .option("--include-assessment-items", "Include questions of selected assessment sections")
     .action(exportPackage);
   command("inspect <zip>", "Preview package contents and conflicts on the target server")
+    .option("--compare", "Compare up to 25 preview rows with the target node and check dependencies")
     .option("--offset <number>", "Number of preview items to skip (default 0)", Number)
     .option("--limit <number>", "Maximum number of preview items to display (1–1000, default 100)", Number)
     .action(inspectPackage);
