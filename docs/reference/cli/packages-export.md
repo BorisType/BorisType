@@ -37,3 +37,5 @@ btc packages export --schema "$schema_id" --out saved.zip --json
 ## Связанные страницы
 
 [`btc packages inspect`](./packages-inspect.md) · [`btc packages status`](./packages-status.md) · [`wshcm_export_package`](../mcp/wshcm_export_package.md) · [Все команды](./)
+
+[Проверка состава перед экспортом](./packages-check.md)

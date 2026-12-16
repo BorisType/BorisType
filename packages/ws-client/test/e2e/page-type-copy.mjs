@@ -154,6 +154,18 @@ try {
           (await run(process.execPath, [cli, "objects", ...args, "--json", "--transport", transport], { cwd: local, timeout: 60000 }))
             .stdout,
         );
+      await writeFile(join(local, "ids.txt"), [src.id, parent.id, src.custom].join("\n"));
+      const { stdout } = await run(process.execPath, [cli, "packages", "check", "--ids", "ids.txt", "--json", "--transport", transport], {
+        cwd: local,
+        timeout: 60000,
+      });
+      const composition = JSON.parse(stdout);
+      assert.ok(composition.missingIds.includes(child.id));
+      assert.ok(composition.links.some((l) => l.basis === "member" && l.targetId === child.id && !l.included));
+      assert.ok(composition.links.some((l) => l.basis === "member" && l.targetId === parent.id && l.included));
+      assert.ok(composition.links.some((l) => l.basis === "wvar" && l.targetId === child.id && !l.included));
+      assert.ok(composition.links.some((l) => l.basis === "mode" && l.targetId === src.id && l.included));
+      assert.deepEqual(await originals(initial), before);
       const graph = await command("references", parent.id, "--depth", "2");
       assert.ok(graph.links.some((l) => l.basis === "wvar" && l.targetId === child.id));
       assert.ok(graph.links.some((l) => l.basis === "mode" && l.targetId === src.id));

@@ -184,12 +184,18 @@ export function registerPackageTools(server: McpServer, api: WshcmApi): void {
   const receipt =
     " Choose a UUID operationId before dispatch. UUID handles are canonicalized to lowercase. After timeout, check wshcm_get_package_operation on the same HCM and account before retrying. Timeout does not stop native work.";
   const links =
-    " includeRelatedObjects uses native XMD/foreign links only; wvars/mode resolvers and complete dependency closure are not implemented.";
+    " includeRelatedObjects uses native XMD/foreign links only; use wshcm_check_package_dependencies for mode and wvars before export.";
   function register<K extends keyof typeof packageSchemas>(name: string, method: K, description: string, annotations = mutation) {
     server.registerTool("wshcm_" + name, { description, inputSchema: boundedInput(packageSchemas[method]), annotations }, (input) =>
       packageResult(() => api.packages[method](input as never), method, input as RecordValue),
     );
   }
+  register(
+    "check_package_dependencies",
+    "checkDependencies",
+    "Check direct references against objectIds or saved schemaId on the source node. Inspect links with included, missingIds, incomplete and nextOffset (limit 1-50). Includes XMD, template settings and page membership by code. Does not export, change membership or check the target node.",
+    read,
+  );
   register(
     "list_package_schemas",
     "listSchemas",

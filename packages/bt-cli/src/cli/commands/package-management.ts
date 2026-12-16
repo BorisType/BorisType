@@ -161,6 +161,37 @@ export function registerPackageManagement(program: Command, remoteOptions: (comm
   const command = (name: string, description: string) =>
     remoteOptions(packages.command(name).description(description)).option("--json", "Print the SDK result as JSON");
   const idsHelp = "Object IDs, one decimal ID per line or a JSON array of strings (use - for stdin)";
+  command("check", "Check package membership against direct dependencies on the source node")
+    .option("--schema <id>", "Check all members of this saved schema")
+    .option("--ids <file>", idsHelp)
+    .option("--offset <number>", "Number of source documents to skip", Number)
+    .option("--limit <number>", "Number of source documents to inspect (1-50, default 25)", Number)
+    .action(async (options) => {
+      const input = packageSchemas.checkDependencies.parse({
+        schemaId: options.schema,
+        objectIds: await readIds(options.ids),
+        offset: options.offset,
+        limit: options.limit,
+      });
+      const result = await withPlatformApi(options, ({ packages }) => packages.checkDependencies(input), "direct");
+      if (options.json) return console.log(jsonOutput(result));
+      console.log("Checked " + result.scope.sourceIds.length + " of " + result.scope.objectCount + " objects");
+      for (const link of result.links)
+        console.log(
+          (link.included ? "included" : "missing") +
+            " " +
+            link.sourceId +
+            " / " +
+            link.field +
+            " -> " +
+            link.targetId +
+            " (" +
+            link.basis +
+            ")",
+        );
+      if (result.incomplete) console.error("Partial check. Review --json for skipped fields and unreadable objects.");
+      if (result.nextOffset !== null) console.error("Next page: --offset " + result.nextOffset);
+    });
   command("export", "Export selected objects and custom fields, or the contents of a saved schema")
     .requiredOption("--out <zip>", "Create a new ZIP file in the project")
     .option("--schema <id>", "Export this saved schema")

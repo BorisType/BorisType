@@ -185,3 +185,10 @@ test("package inspection reports page conflicts and a lost import can be found b
   assert.equal(lastImport.operationId, result.operationId);
   assert.deepEqual(lastImport.selectedObjects, { [exactId]: true });
 });
+
+test("packages check refuses ambiguous composition before connecting", async (t) => {
+  const { cwd, requests, run } = await stand(t);
+  await writeFile(join(cwd, "ids.txt"), exactId);
+  await assert.rejects(run("check", "--ids", "ids.txt", "--schema", "release"), /objectIds or schemaId/);
+  assert.deepEqual(requests, []);
+});
