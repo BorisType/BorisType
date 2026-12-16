@@ -37,6 +37,8 @@
 | [`btc logs tail`](./logs-tail.md)                 | Показать последние строки и следить за записью        | [`wshcm_read_log`](../mcp/wshcm_read_log.md)                 |
 | [`btc logs search`](./logs-search.md)             | Найти строки по фрагменту текста                      | [`wshcm_read_log`](../mcp/wshcm_read_log.md)                 |
 | [`btc resources inspect`](./resources-inspect.md) | Сравнить ресурс HCM с файлом на ноде                  | [`wshcm_inspect_resource`](../mcp/wshcm_inspect_resource.md) |
+| [`btc cache page`](./cache-page.md)               | Сверить кеш main и сбросить одну копию на ноде        | [`wshcm_page_cache`](../mcp/wshcm_page_cache.md)             |
+| [`btc cache document`](./cache-document.md)       | Сверить и обновить кеш документа на ноде              | [`wshcm_document_cache`](../mcp/wshcm_document_cache.md)     |
 
 ## Документы и типы страниц
 

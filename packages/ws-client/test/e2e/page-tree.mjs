@@ -28,8 +28,8 @@ const editor = async (id) => {
   const { session_token } = await portal({ action: "init_step_1" });
   return portal({ action: "get_web_mode", web_mode_id: id, session_token });
 };
-async function rendered(id, query = "") {
-  const url = "http://" + host + "/_wt/" + code;
+async function rendered(id, query = "", node = host) {
+  const url = "http://" + node + "/_wt/" + code;
   const headers = { Authorization: "Basic " + Buffer.from(username + ":" + password).toString("base64") };
   const res = await fetch(url + query, { headers });
   assert.equal(res.status, 200);
@@ -41,6 +41,37 @@ async function rendered(id, query = "") {
     html += await content.text();
   }
   return html;
+}
+// Optional peer must be a separate HCM process, with its own files and the same database.
+const peer = process.env.WSHCM_PEER;
+async function reconcile(id, marker, expected, transport) {
+  if (!peer) return;
+  const other = new WshcmClient({ ...config, host: peer, transport });
+  const client = other.createEvaluator();
+  try {
+    await other.initialize();
+    if (transport === "soap") await client.initialize();
+    const { cache } = new WshcmApi(client);
+    const local = await api.cache.page({ id });
+    const remote = await cache.page({ id });
+    assert.notEqual(local.node, remote.node);
+    assert.equal(remote.entries.length, 1);
+    const { cacheId, siteId, locale, memory } = remote.entries[0];
+    assert.equal(memory, "different");
+    assert.equal(local.entries[0].cacheId, cacheId);
+    assert.equal(local.entries[0].memory, "same");
+    assert.equal((await rendered(id, "", peer)).includes(marker), !expected);
+    assert.equal((await cache.page({ id, evict: id })).status, "not_attempted");
+    const evicted = await cache.page({ id, evict: cacheId });
+    assert.equal(evicted.status, "evicted", JSON.stringify(evicted));
+    assert.equal(evicted.entries[0].memory, "missing");
+    assert.equal((await rendered(id, "", peer)).includes(marker), expected);
+    assert.equal((await cache.page({ id, evict: cacheId })).status, "unchanged");
+    assert.deepEqual(await api.cache.page({ id }), local);
+    console.log("Verified main", local.node, remote.node, siteId, locale, transport);
+  } finally {
+    await client.close();
+  }
 }
 async function exercise(id, page, stack) {
   const textId = "6561728362502425936";
@@ -54,6 +85,8 @@ async function exercise(id, page, stack) {
     return result.blockId;
   };
   assert.ok(!(await rendered(id, "?fcache=1")).includes(marker));
+  assert.ok(!(await rendered(id)).includes(marker));
+  if (peer) assert.ok(!(await rendered(id, "", peer)).includes(marker));
   const blockId = await change(api, { action: "insert", templateId: textId, parentId: stack.id, position: 2, settings: set(marker) });
   const after = await checkTree(id);
   assert.equal(after.blocks.find((b) => b.id === stack.id).children[0][1], blockId);
@@ -65,6 +98,7 @@ async function exercise(id, page, stack) {
   assert.ok(!(await rendered(id)).includes(marker));
   assert.ok((await rendered(id, "?fcache=1")).includes(marker));
   assert.ok((await rendered(id)).includes(marker));
+  await reconcile(id, marker, true, "kestrel");
   assert.equal(await change(api2, move), blockId);
   assert.equal((await checkTree(id)).blocks.find((b) => b.id === stack.id).children[0][0], blockId);
   const updated = "EDITED_" + marker;
@@ -73,6 +107,7 @@ async function exercise(id, page, stack) {
   await change(api, { action: "remove", blockId });
   assert.ok(!(await rendered(id, "?fcache=1")).includes(marker));
   assert.ok(!(await rendered(id)).includes(marker));
+  await reconcile(id, marker, false, "soap");
   const group = await change(api2, { action: "insert", parentId: stack.id, templateId: stack.templateId });
   const nested = await change(api, { action: "insert", parentId: group, templateId: textId, settings: set(marker) });
   await change(api2, { action: "remove", blockId: group, subtree: true });

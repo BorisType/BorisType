@@ -1,6 +1,6 @@
 ---
 name: websoft-hcm
-description: Use when developing or troubleshooting WebSoft HCM and BorisScript integrations involving x-local/x-app/file URLs, filesystem paths, SQL blobs, LoadUrlData, storage hooks, numeric formatting, StrSignedInt, large IDs, XQuery SQL-to-XML conversion, BorisScript string comparison, OpenCodeLib caching, server logs and auth-events, .NET calls, Kestrel authentication or stale mapping assemblies, or XLSX import and editing.
+description: Use when developing or troubleshooting WebSoft HCM and BorisScript integrations involving x-local/x-app/file URLs, filesystem paths, SQL blobs, LoadUrlData, storage hooks, numeric formatting, StrSignedInt, large IDs, XQuery SQL-to-XML conversion, BorisScript string comparison, WTLP page and main zone caching, OpenCodeLib caching, server logs and auth-events, .NET calls, Kestrel authentication or stale mapping assemblies, or XLSX import and editing.
 ---
 
 # WebSoft HCM
@@ -22,6 +22,7 @@ description: Use when developing or troubleshooting WebSoft HCM and BorisScript 
 
 - Для префиксов, регистра и неразрывных пробелов прочитай
   [строки BorisScript](references/strings.md).
+- Если дочернего OWT нет на странице WTLP или предпросмотр отличается от портала, проверь [дерево блоков и кеш main](references/wtlp-main.md).
 - Для JS-библиотек и устаревшего кода по прежнему URL прочитай
   [OpenCodeLib](references/code-libraries.md).
 - Для `EnableLog`, `LogEvent`, `FileStream` и `auth-events` прочитай
