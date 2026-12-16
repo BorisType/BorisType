@@ -1,8 +1,8 @@
-# Транспорт Kestrel для CLI и SDK
+# Транспорт Kestrel для CLI, MCP и SDK
 
-Kestrel позволяет `btc` и `@boristype/ws-client` вызывать инструменты в процессе WebSoft HCM по HTTP. Компонент BorisType регистрирует маршруты в существующем веб-сервере HCM. Используйте тот же адрес и порт, по которым доступна нода. Отдельный сервис запускать не нужно.
+Kestrel позволяет `btc`, MCP и `@boristype/ws-client` вызывать инструменты в процессе WebSoft HCM по HTTP. Компонент BorisType регистрирует маршруты в существующем веб-сервере HCM. Используйте тот же адрес и порт, по которым доступна нода. Отдельный сервис запускать не нужно.
 
-**По умолчанию используется SOAP.** Kestrel включается в CLI или SDK явно. Штатный [сервер MCP через stdio](./mcp-server.md) пока подключается к HCM по SOAP. Его [`wshcm_runtime_status`](../reference/mcp/wshcm_runtime_status.md) проверяет файловую DLL BorisType.FileSystem. Состояние загрузчика Kestrel показывает [`btc transport status`](../reference/cli/transport-status.md).
+**По умолчанию используется SOAP.** Kestrel включается явно. В [сервере MCP](./mcp-server.md#kestrel) выберите `--transport kestrel`. Для диагностики загрузчика используйте [`wshcm_runtime_status`](../reference/mcp/wshcm_runtime_status.md) в MCP через Kestrel или [`btc transport status`](../reference/cli/transport-status.md) в CLI.
 
 ## Перед подключением
 

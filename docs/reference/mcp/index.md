@@ -13,7 +13,7 @@
 | Инструмент                                            | Задача                                                  | CLI                                        |
 | ----------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------ |
 | [`wshcm_get_system_info`](./wshcm_get_system_info.md) | Узнать версии HCM, ОС и СУБД                            | [`btc system info`](../cli/system-info.md) |
-| [`wshcm_runtime_status`](./wshcm_runtime_status.md)   | Проверить и подготовить файловую DLL                    | —                                          |
+| [`wshcm_runtime_status`](./wshcm_runtime_status.md)   | Проверить Kestrel или подготовить файловую DLL          | —                                          |
 | [`wshcm_xquery`](./wshcm_xquery.md)                   | Получить строки каталога или результат SQL              | [`btc xquery`](../cli/xquery.md)           |
 | [`wshcm_execute`](./wshcm_execute.md)                 | Выполнить BorisScript и прочитать возвращённое значение | [`btc exec`](../cli/exec.md)               |
 | [`wshcm_run_agent`](./wshcm_run_agent.md)             | Запустить существующего серверного агента               | [`btc agents run`](../cli/agents-run.md)   |

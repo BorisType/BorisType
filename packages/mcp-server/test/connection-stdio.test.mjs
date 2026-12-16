@@ -11,6 +11,8 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
+import { getBundledKestrelIdentity } from "@boristype/ws-client";
+import { liveTransport } from "../../ws-client/test/helpers/kestrel.mjs";
 import { TransferFiles } from "../../ws-client/build/hcm/transfer-files.js";
 import { PackageArtifactStore } from "../../ws-client/build/hcm/packages/artifacts.js";
 import { objectPackage } from "../../ws-client/test/helpers/package-fixtures.mjs";
@@ -507,11 +509,54 @@ test("CLI EOF before any tool makes zero backend requests", { timeout: 5000 }, a
   assert.equal(stderr(), "");
 });
 
+test(
+  "stdio Kestrel checks status offline, honors manual install and uses direct calls without an evaluator",
+  { timeout: 9000 },
+  async (t) => {
+    const expected = await getBundledKestrelIdentity();
+    const base = "/api/boristype/v" + expected.version;
+    const paths = [];
+    let state = 404;
+    const http = createServer((req, res) => {
+      paths.push(req.url);
+      assert.equal(req.headers.cookie, undefined);
+      if (req.url === base + "/status") {
+        if (state !== 200) return res.writeHead(state).end();
+        return res.writeHead(200, { "x-boristype-transport": "1" }).end(JSON.stringify(liveTransport(expected, true)));
+      }
+      if (req.url === base + "/system/info") {
+        return res.writeHead(200, { "x-boristype-system-info": "1" }).end(JSON.stringify("WT version: fixture"));
+      }
+      res.writeHead(500).end();
+    });
+    http.listen(0, "127.0.0.1");
+    await once(http, "listening");
+    t.after(() => http.close());
+    const { client, call, stderr } = await openSession(t, http.address().port, "--transport", "kestrel", "--transport-install", "manual");
+    const tools = await client.listTools();
+    assert.equal(tools.tools.find((t) => t.name === "wshcm_runtime_status").annotations.readOnlyHint, true);
+    assert.deepEqual(paths, []);
+    assert.equal((await call("wshcm_runtime_status", {})).status, "missing");
+    const failure = await call("wshcm_get_system_info", {}, true);
+    assert.match(failure.error.message, /btc transport install/);
+    assert.deepEqual(paths, [base + "/status", base + "/status"]);
+    state = 200;
+    const info = await call("wshcm_get_system_info", {});
+    assert.equal(info.summary.hcmVersion, "fixture");
+    assert.deepEqual(await call("wshcm_runtime_status", {}), { status: "active", ...liveTransport(expected, true) });
+    await client.close();
+    assert.match(stderr(), /restart_recommended/);
+    assert.deepEqual(paths.slice(2), [base + "/status", base + "/system/info", base + "/status"]);
+  },
+);
+
 test("invalid connection options fail before starting stdio", () => {
   for (const args of [
     ["--connection-timeout-ms", "0"],
     ["--connection-timeout-ms", "1.2"],
     ["--port", "80junk"],
+    ["--transport", "http"],
+    ["--transport-install", "always"],
     ["--host", "user:secret@localhost"],
   ]) {
     const proc = spawnSync(process.execPath, [cli, ...args], { input: "", encoding: "utf8", timeout: 4000 });

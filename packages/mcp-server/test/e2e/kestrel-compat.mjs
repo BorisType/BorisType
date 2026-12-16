@@ -1,5 +1,5 @@
 // Optional on a disposable node. Pass the roots of trusted, already built older checkouts.
-// This supplies an SDK evaluator to createServer. The ordinary stdio launcher still uses SOAP.
+// This supplies an SDK evaluator to createServer. The stdio launcher is exercised separately.
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { test } from "node:test";
