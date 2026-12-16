@@ -10,6 +10,7 @@ const script = readFileSync(new URL("../../resources/page-tree.bs", import.meta.
 const settings = z.array(z.strictObject({ name: z.string(), value: z.string(), type: z.string() })).max(512);
 const response = z.strictObject({
   id,
+  revision: z.string().regex(/^[0-9a-f]{64}$/),
   code: z.string().min(1),
   name: z.string(),
   useFcache: z.boolean(),
@@ -34,7 +35,7 @@ const response = z.strictObject({
   limited: z.boolean(),
   bytes: z.number().optional(),
 });
-const layouts = new Set([vertical, horizontal, tabs, container]);
+export const layouts = new Set([vertical, horizontal, tabs, container]);
 
 export type PageTree = Awaited<ReturnType<typeof readPageTree>>;
 export async function readPageTree(evaluator: WshcmEvaluator, key: string) {
@@ -113,6 +114,7 @@ export async function readPageTree(evaluator: WshcmEvaluator, key: string) {
   for (const b of blocks) if (!reached.has(b.id)) issues.push({ kind: "unreachable", id: b.id });
   return {
     id: key,
+    revision: page.revision,
     code: page.code,
     name: page.name,
     useFcache: page.useFcache,

@@ -92,6 +92,7 @@ test("MCP CLI → stdio → SOAP → local HCM filesystem", { timeout: 180_000 }
         "wshcm_create_directory",
         "wshcm_delete_file",
         "wshcm_edit_file",
+        "wshcm_edit_page_tree",
         "wshcm_get_file_info",
         "wshcm_list_directory",
         "wshcm_move_file",

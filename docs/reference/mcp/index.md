@@ -22,20 +22,21 @@
 
 ## [Каталоги, формы и документы](../mcp-objects.md)
 
-| Инструмент                                                          | Задача                                                    | CLI                                                                                                  |
-| ------------------------------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| [`wshcm_list_object_types`](./wshcm_list_object_types.md)           | Найти тип документа, имя каталога и URL формы             | [`btc objects types`](../cli/objects-types.md)                                                       |
-| [`wshcm_list_object_data_types`](./wshcm_list_object_data_types.md) | Найти определения связей между типами                     | [`btc objects data-types`](../cli/objects-data-types.md)                                             |
-| [`wshcm_get_form`](./wshcm_get_form.md)                             | Прочитать XMD с раскрытым наследованием                   | [`btc objects form`](../cli/objects-form.md)                                                         |
-| [`wshcm_get_object`](./wshcm_get_object.md)                         | Получить XML, ревизию и токен чтения документа            | [`btc objects get`](../cli/objects-get.md)                                                           |
-| [`wshcm_get_object_references`](./wshcm_get_object_references.md)   | Показать исходящие ссылки документа                       | [`btc objects references`](../cli/objects-references.md)                                             |
-| [`wshcm_get_object_usages`](./wshcm_get_object_usages.md)           | Найти поля, ссылающиеся на ID                             | [`btc objects usages`](../cli/objects-usages.md)                                                     |
-| [`wshcm_patch_object`](./wshcm_patch_object.md)                     | Изменить выбранные поля по XML                            | [`btc objects patch`](../cli/objects-patch.md)                                                       |
-| [`wshcm_copy_object`](./wshcm_copy_object.md)                       | Создать копию документа и получить новый ID               | [`btc objects copy`](../cli/objects-copy.md)                                                         |
-| [`wshcm_copy_page_type`](./wshcm_copy_page_type.md)                 | Скопировать тип страницы LPE вместе с элементами шаблонов | [`btc page-types copy`](../cli/page-types-copy.md)                                                   |
-| [`wshcm_get_page_tree`](./wshcm_get_page_tree.md)                   | Показать дерево блоков, настройки и ошибки размещения     | [`btc page-types tree`](../cli/page-types-tree.md)                                                   |
-| [`wshcm_save_object`](./wshcm_save_object.md)                       | Создать документ или заменить его целиком                 | [`btc objects create`](../cli/objects-create.md), [`btc objects replace`](../cli/objects-replace.md) |
-| [`wshcm_delete_object`](./wshcm_delete_object.md)                   | Переместить документ в корзину                            | [`btc objects trash`](../cli/objects-trash.md)                                                       |
+| Инструмент                                                          | Задача                                                     | CLI                                                                                                  |
+| ------------------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| [`wshcm_list_object_types`](./wshcm_list_object_types.md)           | Найти тип документа, имя каталога и URL формы              | [`btc objects types`](../cli/objects-types.md)                                                       |
+| [`wshcm_list_object_data_types`](./wshcm_list_object_data_types.md) | Найти определения связей между типами                      | [`btc objects data-types`](../cli/objects-data-types.md)                                             |
+| [`wshcm_get_form`](./wshcm_get_form.md)                             | Прочитать XMD с раскрытым наследованием                    | [`btc objects form`](../cli/objects-form.md)                                                         |
+| [`wshcm_get_object`](./wshcm_get_object.md)                         | Получить XML, ревизию и токен чтения документа             | [`btc objects get`](../cli/objects-get.md)                                                           |
+| [`wshcm_get_object_references`](./wshcm_get_object_references.md)   | Показать исходящие ссылки документа                        | [`btc objects references`](../cli/objects-references.md)                                             |
+| [`wshcm_get_object_usages`](./wshcm_get_object_usages.md)           | Найти поля, ссылающиеся на ID                              | [`btc objects usages`](../cli/objects-usages.md)                                                     |
+| [`wshcm_patch_object`](./wshcm_patch_object.md)                     | Изменить выбранные поля по XML                             | [`btc objects patch`](../cli/objects-patch.md)                                                       |
+| [`wshcm_copy_object`](./wshcm_copy_object.md)                       | Создать копию документа и получить новый ID                | [`btc objects copy`](../cli/objects-copy.md)                                                         |
+| [`wshcm_copy_page_type`](./wshcm_copy_page_type.md)                 | Скопировать тип страницы LPE вместе с элементами шаблонов  | [`btc page-types copy`](../cli/page-types-copy.md)                                                   |
+| [`wshcm_get_page_tree`](./wshcm_get_page_tree.md)                   | Показать дерево блоков, настройки и ошибки размещения      | [`btc page-types tree`](../cli/page-types-tree.md)                                                   |
+| [`wshcm_edit_page_tree`](./wshcm_edit_page_tree.md)                 | Вставить, переместить, настроить или удалить блок страницы | [`btc page-types edit`](../cli/page-types-edit.md)                                                   |
+| [`wshcm_save_object`](./wshcm_save_object.md)                       | Создать документ или заменить его целиком                  | [`btc objects create`](../cli/objects-create.md), [`btc objects replace`](../cli/objects-replace.md) |
+| [`wshcm_delete_object`](./wshcm_delete_object.md)                   | Переместить документ в корзину                             | [`btc objects trash`](../cli/objects-trash.md)                                                       |
 
 ## [Настраиваемые поля и страницы](../mcp-custom-fields.md)
 

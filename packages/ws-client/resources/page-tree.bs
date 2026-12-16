@@ -81,5 +81,6 @@ function BtPageTree(json) {
             result.unreadableIds.push(ref);
         }
     }
+    result.revision = StrLowerCase(HexData(SHA256(EncodeJson(result))));
     return EncodeJson(result);
 }

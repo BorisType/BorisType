@@ -38,6 +38,13 @@ internal static class ObjectMutationEndpoint
             return (string)scope.Invoke(BmCallType.Method, "CallCodeUrlFunction",
                 [Library, "BtCopyHttpPageType", copy.Id, copy.Code, copy.Name ?? ""], typeof(string));
         }
+        if (mode.ValueKind == JsonValueKind.String && mode.ValueEquals("edit_page"))
+        {
+            var json = input.GetRawText();
+            if (Encoding.UTF8.GetByteCount(json) > 128 * 1024 || !CanonicalId(input.GetProperty("id").GetString() ?? ""))
+                throw new InvalidDataException("Invalid page edit request");
+            return (string)scope.Invoke(BmCallType.Method, "CallCodeUrlFunction", [Library, "BtEditPage", json], typeof(string));
+        }
         var req = ParseRequest(input);
         if (req.Mode == "copy")
             return (string)scope.Invoke(BmCallType.Method, "CallCodeUrlFunction",

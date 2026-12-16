@@ -11,7 +11,7 @@ import { uploadCommand, execCommand } from "./cli/commands/remote";
 import { downloadCommand } from "./cli/commands/download";
 import { objectsApplyCommand } from "./cli/commands/objects";
 import { systemInfoCommand } from "./cli/commands/system";
-import { pageTreeCommand, copyPageTypeCommand, registerObjectManagement } from "./cli/commands/object-management";
+import { editPageCommand, pageTreeCommand, copyPageTypeCommand, registerObjectManagement } from "./cli/commands/object-management";
 import { registerPackageManagement } from "./cli/commands/package-management";
 import { registerQueriesFields } from "./cli/commands/queries-fields";
 import { jsonOutput } from "./cli/commands/platform";
@@ -131,6 +131,11 @@ const pageTypes = program.command("page-types").description("Manage LPE page typ
 remoteOptions(pageTypes.command("tree <id>").description("Read ordered page zones, blocks and template issues"))
   .option("--json", "Include block settings and template IDs")
   .action(pageTreeCommand);
+remoteOptions(pageTypes.command("edit <id>").description("Edit one block or subtree and verify the stored page tree"))
+  .requiredOption("--change <json>", "Insert, move, update or remove a block (use - for stdin)")
+  .option("--if-match <revision>", "Require the revision from page-types tree")
+  .option("--json", "Print status and saved or deleted IDs")
+  .action(editPageCommand);
 remoteOptions(pageTypes.command("copy <id>").description("Copy a page type with its template elements and print the new page ID"))
   .requiredOption("--code <code>", "Unused code for the copied page")
   .option("--name <name>", "Name for the copy (defaults to the source name)")

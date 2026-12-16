@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { Option, type Command } from "commander";
 import { wshcmSchemas, type ObjectLinksResult, type ObjectDataTypesInput, type ObjectTypesInput } from "@boristype/ws-client";
 import type { PushCommandOptions } from "../../core/pushing/types";
-import { jsonOutput, readUtf8, withPlatformApi } from "./platform";
+import { jsonOutput, readJsonOption, readUtf8, withPlatformApi } from "./platform";
 
 type Options = PushCommandOptions & { json?: boolean };
 type XmlOptions = Options & { out?: string };
@@ -50,6 +50,23 @@ function printMutation(result: XmlResult & { id: string; writeStatus: string; ch
   console.log(`${result.root} ${result.id} — ${status}`);
   process.stdout.write(result.xml);
   if (!result.xml.endsWith("\n")) process.stdout.write("\n");
+}
+
+export async function editPageCommand(id: string, options: MutationOptions & { change: string }) {
+  const input = wshcmSchemas.pageTypes.edit.parse({
+    id,
+    change: await readJsonOption(options.change, "--change"),
+    ifMatch: options.ifMatch,
+  });
+  const result = await withPlatformApi(options, (api) => api.pageTypes.edit(input));
+  if (options.json) console.log(jsonOutput(result));
+  else {
+    console.log(result.status, result.blockId ?? "", result.verified ? "verified" : "unverified");
+    if (result.savedIds.length) console.log("Saved", result.savedIds.join(", "));
+    if (result.deletedIds.length) console.log("Deleted", result.deletedIds.join(", "));
+    if (result.error) console.error(result.error);
+  }
+  if (!result.verified) process.exitCode = 1;
 }
 
 export async function pageTreeCommand(id: string, options: Options) {
