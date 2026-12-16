@@ -57,6 +57,7 @@ test("MCP advertises its implemented tools", async (t) => {
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(({ name }) => name).sort(), [
     "wshcm_add_package_objects",
+    "wshcm_check_package_dependencies",
     "wshcm_copy_object",
     "wshcm_copy_page_type",
     "wshcm_create_directory",

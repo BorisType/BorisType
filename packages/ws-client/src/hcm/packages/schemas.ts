@@ -46,6 +46,14 @@ const settings = z.strictObject({
     .optional(),
 });
 export const packageSchemas = {
+  checkDependencies: z
+    .strictObject({
+      schemaId: schemaId.optional(),
+      objectIds: ids.optional(),
+      offset: z.number().int().min(0).max(9999).default(0),
+      limit: z.number().int().min(1).max(50).default(25),
+    })
+    .refine((v) => !!v.schemaId !== !!v.objectIds, "Choose objectIds or schemaId"),
   listSchemas: z.strictObject(page),
   getSchema: z.strictObject({ schemaId, ...page }),
   saveSchema: z
@@ -114,6 +122,7 @@ export const packageSchemas = {
 /** One-shot SDK/CLI import. The MCP import schema continues to require an inspection handle. */
 export const importPackageFileSchema = packageSchemas.importPackage.omit({ inspectionId: true }).extend({ inputPath: packagePath });
 export type ImportPackageFileInput = z.input<typeof importPackageFileSchema>;
+export type CheckPackageDependenciesInput = z.input<typeof packageSchemas.checkDependencies>;
 export type ListPackageSchemasInput = z.input<typeof packageSchemas.listSchemas>;
 export type GetPackageSchemaInput = z.input<typeof packageSchemas.getSchema>;
 export type SavePackageSchemaInput = z.input<typeof packageSchemas.saveSchema>;

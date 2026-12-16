@@ -11,6 +11,7 @@ import { packagePlatform, packageExportPlatform } from "../../ws-client/test/hel
 import { objectPackage } from "../../ws-client/test/helpers/package-fixtures.mjs";
 
 const names = [
+  "check_package_dependencies",
   "list_package_schemas",
   "get_package_schema",
   "save_package_schema",
@@ -47,7 +48,7 @@ test("registered package tools advertise exact SDK inputs and honest effects", a
   const client = await connect(t);
   const { tools } = await client.listTools();
   const packages = tools.filter((tool) => names.includes(tool.name.replace("wshcm_", "")));
-  assert.equal(packages.length, 10);
+  assert.equal(packages.length, 11);
   for (const tool of packages) {
     if ("operationId" in tool.inputSchema.properties) {
       assert.match(tool.description, /handles are canonicalized to lowercase/);
@@ -56,7 +57,10 @@ test("registered package tools advertise exact SDK inputs and honest effects", a
     }
     assert.equal(tool.inputSchema.additionalProperties, false);
     assert.equal(tool.annotations.idempotentHint, false);
-    assert.equal(tool.annotations.readOnlyHint, /wshcm_(list_package_schemas|get_package_schema|get_package_operation)$/.test(tool.name));
+    assert.equal(
+      tool.annotations.readOnlyHint,
+      /wshcm_(check_package_dependencies|list_package_schemas|get_package_schema|get_package_operation)$/.test(tool.name),
+    );
     assert.equal(
       tool.annotations.destructiveHint,
       /wshcm_(save_package_schema|delete_package_schema|add_package_objects|remove_package_objects|import_package)$/.test(tool.name),

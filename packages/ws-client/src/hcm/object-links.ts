@@ -41,6 +41,7 @@ const response = z.strictObject({
   bytes: z.number().int().nonnegative(),
   limited: z.boolean(),
   more: z.boolean(),
+  ambiguousPages: z.number().int().min(0).max(50).default(0),
   templates: z.array(templateData).max(50).default([]),
   links: z
     .array(
@@ -50,19 +51,29 @@ const response = z.strictObject({
         field: z.string().min(1),
         targetId: id,
         catalog: z.string(),
-        basis: z.literal("xmd"),
+        basis: z.enum(["xmd", "member"]),
       }),
     )
     .max(256),
 });
 
-type Link = Omit<z.output<typeof response>["links"][number], "basis"> & { basis: "xmd" | "mode" | "wvar" };
+type Link = Omit<z.output<typeof response>["links"][number], "basis"> & { basis: "xmd" | "mode" | "wvar" | "member" };
 export type ObjectLinksResult = Awaited<ReturnType<typeof objectLinks>>;
 
-export async function objectLinks(evaluator: WshcmEvaluator, input: Omit<z.output<typeof usageInput>, "id"> & { id?: string }) {
+export async function objectLinks(
+  evaluator: WshcmEvaluator,
+  input: Omit<z.output<typeof usageInput>, "id"> & { id?: string; includePageMembers?: boolean },
+) {
   const { catalog: sourceCatalog = "", offset = 0, limit = 25, sourceIds = [] } = input;
   const targetId = input.id ?? "";
-  const request = { sourceIds, catalog: sourceCatalog, offset, limit, targetId };
+  const request = {
+    sourceIds,
+    catalog: sourceCatalog,
+    offset,
+    limit,
+    targetId,
+    ...(input.includePageMembers ? { includePageMembers: true } : {}),
+  };
   const wire = evaluator.directObjectRead
     ? await evaluator.directObjectRead("object_links", request)
     : await evaluator.eval(buildScript(script + "\nreturn EncodeJson(BtObjectLinks('${request}'));", { request: JSON.stringify(request) }));
@@ -73,12 +84,14 @@ export async function objectLinks(evaluator: WshcmEvaluator, input: Omit<z.outpu
   const ids = page.sourceIds;
   if (
     (sourceCatalog ? ids.length > limit : ids.length !== sourceIds.length || ids.some((key, i) => key !== sourceIds[i])) ||
-    page.links.some((l) => !ids.includes(l.sourceId) || (targetId && l.targetId !== targetId)) ||
+    page.links.some(
+      (l) => !ids.includes(l.sourceId) || (l.basis === "member" && !input.includePageMembers) || (targetId && l.targetId !== targetId),
+    ) ||
     page.unreadableIds.some((key) => !ids.includes(key))
   )
     throw new Error("Object links response outside the requested scope");
   const links: Link[] = page.links.filter((link) => catalog.safeParse(link.catalog).success);
-  let skipped = page.links.length - links.length;
+  let skipped = page.links.length - links.length + page.ambiguousPages;
   const textMatches: Array<Pick<Link, "sourceId" | "sourceType" | "field">> = [];
   for (const { sourceId, sourceType, modeId, values, matches } of page.templates) {
     if (!ids.includes(sourceId)) throw new Error("Template outside the requested scope");

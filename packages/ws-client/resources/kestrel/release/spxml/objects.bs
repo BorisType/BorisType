@@ -985,6 +985,15 @@ function BtDeleteObjectOfType(req, root) {
     }
 }
 
+function BtPushLink(state, link) {
+    state.bytes += StrLen(EncodeJson(link));
+    if (ArrayCount(state.links) >= 256 || state.bytes > 230000) {
+        state.limited = true;
+        return;
+    }
+    state.links.push(link);
+}
+
 // Inspect the resolved form. Never evaluate a foreign array or open the referenced document.
 function BtLinkFields(node, path, depth, state, sourceId, sourceType, targetId) {
     var i;
@@ -1019,12 +1028,8 @@ function BtLinkFields(node, path, depth, state, sourceId, sourceType, targetId) 
         id = StrInt(child.Value);
         if (targetId != '' && id != targetId) continue;
         link = {sourceId:sourceId,sourceType:sourceType,field:field,targetId:id,catalog:catalog,basis:'xmd'};
-        state.bytes += StrLen(EncodeJson(link));
-        if (ArrayCount(state.links) >= 256 || state.bytes > 230000) {
-            state.limited = true;
-            return;
-        }
-        state.links.push(link);
+        BtPushLink(state, link);
+        if (state.limited) return;
     }
 }
 
@@ -1065,9 +1070,34 @@ function BtTemplateLinks(root, state, sourceId, targetId) {
     else state.templates.push(item);
 }
 
+// Reverse membership used only for explicit preflight. A page can own OWTs with no XMD link to them.
+function BtPageMembers(root, state, sourceId) {
+    var code = root.code.Value;
+    if (code == null || code == '') {
+        state.ambiguousPages++;
+        return;
+    }
+    var literal = XQueryLiteral(code);
+    var pages = ArraySelectAll(ArrayRange(XQuery("for $p in web_modes where $p/code = " + literal + " return $p/Fields('id')"),0,2));
+    if (ArrayCount(pages) != 1 || StrInt(pages[0].id.Value) != sourceId) {
+        state.ambiguousPages++;
+        return;
+    }
+    var row;
+    var link;
+    var rows = ArraySelectAll(ArrayRange(XQuery("for $x in override_web_templates where $x/mode = " + literal + " order by $x/id return $x/Fields('id','mode')"),0,257));
+    for (row in rows) {
+        if (row.mode.Value != code) continue;
+        link = {sourceId:sourceId,sourceType:'web_mode',field:'code',targetId:StrInt(row.id.Value),catalog:'override_web_templates',basis:'member'};
+        BtPushLink(state, link);
+        if (state.limited) return;
+    }
+    if (ArrayCount(rows) >= 257) state.limited = true;
+}
+
 function BtObjectLinks(json) {
     var req = ParseJson(json);
-    var state = {sourceIds:req.sourceIds,templates:[],links:[],unreadableIds:[],fields:0,bytes:0,limited:false,more:false};
+    var state = {sourceIds:req.sourceIds,templates:[],ambiguousPages:0,links:[],unreadableIds:[],fields:0,bytes:0,limited:false,more:false};
     var rows;
     var i;
     var doc;
@@ -1085,6 +1115,8 @@ function BtObjectLinks(json) {
             doc = OpenDoc(UrlFromDocID(Int(id)));
             if (StrInt(doc.DocID) != id) throw 'Unexpected object';
             BtLinkFields(doc.TopElem, '', 1, state, id, doc.TopElem.Name, req.targetId);
+            if (!state.limited && doc.TopElem.Name == 'web_mode' && req.HasProperty('includePageMembers') && req.includePageMembers == true)
+                BtPageMembers(doc.TopElem, state, id);
             if (!state.limited) BtTemplateLinks(doc.TopElem, state, id, req.targetId);
         } catch (err) {
             state.unreadableIds.push(id);

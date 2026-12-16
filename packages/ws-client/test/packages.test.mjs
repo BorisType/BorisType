@@ -1274,3 +1274,45 @@ test("a destination claimed during export keeps its contents and the recoverable
   assert.equal(await readFile(outputPath, "utf8"), "other publisher");
   assert.deepEqual((await readdir(dir)).sort(), ["private", "ready.zip"]);
 });
+
+test("dependency check uses the entire membership for each source page without exporting or adding objects", async () => {
+  const a = "9007199254740993",
+    b = "9007199254740994",
+    c = "9007199254740995";
+  const service = new sdk.WshcmPackages({
+    directObjectRead: async (op, request) => {
+      assert.equal(op, "object_links");
+      assert.equal(request.includePageMembers, true);
+      assert.deepEqual(request.sourceIds, [a]);
+      const link = { sourceId: a, sourceType: "web_mode", field: "code", catalog: "override_web_templates", basis: "member" };
+      return JSON.stringify({
+        sourceIds: [a],
+        unreadableIds: [],
+        links: [
+          { ...link, targetId: b },
+          { ...link, targetId: c },
+        ],
+        fields: 5,
+        bytes: 0,
+        more: false,
+        limited: false,
+      });
+    },
+  });
+  const result = await service.checkDependencies({ objectIds: [a, b], limit: 1 });
+  assert.deepEqual(result.missingIds, [c]);
+  assert.deepEqual(
+    result.links.map((l) => l.included),
+    [true, false],
+  );
+  assert.equal(result.nextOffset, 1);
+  assert.ok(result.incomplete);
+  for (const input of [
+    {},
+    { objectIds: [a], schemaId: "x" },
+    { objectIds: [a], includeRelatedObjects: true },
+    { objectIds: [a], limit: 51 },
+  ]) {
+    await assert.rejects(service.checkDependencies(input));
+  }
+});

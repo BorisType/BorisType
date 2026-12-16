@@ -59,15 +59,16 @@
 
 ## [Пакеты объектов и ZIP](../mcp-packages.md)
 
-| Инструмент                                                          | Задача                                         | CLI                                                  |
-| ------------------------------------------------------------------- | ---------------------------------------------- | ---------------------------------------------------- |
-| [`wshcm_list_package_schemas`](./wshcm_list_package_schemas.md)     | Найти сохранённую схему пакета                 | —                                                    |
-| [`wshcm_get_package_schema`](./wshcm_get_package_schema.md)         | Прочитать состав, настройки и ревизию схемы    | —                                                    |
-| [`wshcm_save_package_schema`](./wshcm_save_package_schema.md)       | Создать схему или изменить настройки           | —                                                    |
-| [`wshcm_add_package_objects`](./wshcm_add_package_objects.md)       | Добавить объекты в схему                       | —                                                    |
-| [`wshcm_remove_package_objects`](./wshcm_remove_package_objects.md) | Исключить объекты из схемы                     | —                                                    |
-| [`wshcm_delete_package_schema`](./wshcm_delete_package_schema.md)   | Удалить схему с сохранением объектов           | —                                                    |
-| [`wshcm_export_package`](./wshcm_export_package.md)                 | Собрать ZIP на исходном стенде                 | [`btc packages export`](../cli/packages-export.md)   |
-| [`wshcm_inspect_package`](./wshcm_inspect_package.md)               | Проверить состав и конфликты на целевом стенде | [`btc packages inspect`](../cli/packages-inspect.md) |
-| [`wshcm_import_package`](./wshcm_import_package.md)                 | Применить проверенный снимок ZIP               | [`btc packages import`](../cli/packages-import.md)   |
-| [`wshcm_get_package_operation`](./wshcm_get_package_operation.md)   | Проверить квитанцию операции по UUID           | [`btc packages status`](../cli/packages-status.md)   |
+| Инструмент                                                                  | Задача                                         | CLI                                                  |
+| --------------------------------------------------------------------------- | ---------------------------------------------- | ---------------------------------------------------- |
+| [`wshcm_list_package_schemas`](./wshcm_list_package_schemas.md)             | Найти сохранённую схему пакета                 | —                                                    |
+| [`wshcm_get_package_schema`](./wshcm_get_package_schema.md)                 | Прочитать состав, настройки и ревизию схемы    | —                                                    |
+| [`wshcm_save_package_schema`](./wshcm_save_package_schema.md)               | Создать схему или изменить настройки           | —                                                    |
+| [`wshcm_add_package_objects`](./wshcm_add_package_objects.md)               | Добавить объекты в схему                       | —                                                    |
+| [`wshcm_remove_package_objects`](./wshcm_remove_package_objects.md)         | Исключить объекты из схемы                     | —                                                    |
+| [`wshcm_delete_package_schema`](./wshcm_delete_package_schema.md)           | Удалить схему с сохранением объектов           | —                                                    |
+| [`wshcm_export_package`](./wshcm_export_package.md)                         | Собрать ZIP на исходном стенде                 | [`btc packages export`](../cli/packages-export.md)   |
+| [`wshcm_check_package_dependencies`](./wshcm_check_package_dependencies.md) | Найти пропущенные зависимости перед экспортом  | [`btc packages check`](../cli/packages-check.md)     |
+| [`wshcm_inspect_package`](./wshcm_inspect_package.md)                       | Проверить состав и конфликты на целевом стенде | [`btc packages inspect`](../cli/packages-inspect.md) |
+| [`wshcm_import_package`](./wshcm_import_package.md)                         | Применить проверенный снимок ZIP               | [`btc packages import`](../cli/packages-import.md)   |
+| [`wshcm_get_package_operation`](./wshcm_get_package_operation.md)           | Проверить квитанцию операции по UUID           | [`btc packages status`](../cli/packages-status.md)   |

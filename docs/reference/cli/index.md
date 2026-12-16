@@ -81,12 +81,13 @@
 
 ## Перенос пакетов
 
-| Команда                                         | Действие                                                             | MCP                                                                    |
-| ----------------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| [`btc packages export`](./packages-export.md)   | Собрать ZIP из выбранных объектов, определений или сохранённой схемы | [`wshcm_export_package`](../mcp/wshcm_export_package.md)               |
-| [`btc packages inspect`](./packages-inspect.md) | Проверить ZIP и увидеть конфликты на целевом стенде                  | [`wshcm_inspect_package`](../mcp/wshcm_inspect_package.md)             |
-| [`btc packages import`](./packages-import.md)   | Импортировать в HCM локальный ZIP или выбранную часть его состава    | [`wshcm_import_package`](../mcp/wshcm_import_package.md)               |
-| [`btc packages status`](./packages-status.md)   | Проверить квитанцию операции над пакетом по UUID                     | [`wshcm_get_package_operation`](../mcp/wshcm_get_package_operation.md) |
+| Команда                                         | Действие                                                             | MCP                                                                              |
+| ----------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| [`btc packages export`](./packages-export.md)   | Собрать ZIP из выбранных объектов, определений или сохранённой схемы | [`wshcm_export_package`](../mcp/wshcm_export_package.md)                         |
+| [`btc packages check`](./packages-check.md)     | Найти пропущенные зависимости перед экспортом                        | [`wshcm_check_package_dependencies`](../mcp/wshcm_check_package_dependencies.md) |
+| [`btc packages inspect`](./packages-inspect.md) | Проверить ZIP и увидеть конфликты на целевом стенде                  | [`wshcm_inspect_package`](../mcp/wshcm_inspect_package.md)                       |
+| [`btc packages import`](./packages-import.md)   | Импортировать в HCM локальный ZIP или выбранную часть его состава    | [`wshcm_import_package`](../mcp/wshcm_import_package.md)                         |
+| [`btc packages status`](./packages-status.md)   | Проверить квитанцию операции над пакетом по UUID                     | [`wshcm_get_package_operation`](../mcp/wshcm_get_package_operation.md)           |
 
 ## Проект и поставка кода
 

@@ -18,6 +18,7 @@ import {
   type PackageSchema,
   type PackageSchemaSummary,
 } from "./contracts.js";
+import { objectLinks } from "../object-links.js";
 import { packageNative } from "./native.js";
 import { PackageArtifactStore, type PackageArtifact } from "./artifacts.js";
 import { TransferFiles, type TransferFile, type TransferFileOptions } from "../transfer-files.js";
@@ -177,6 +178,36 @@ export class WshcmPackages {
         status: "not_attempted",
       });
     return xml;
+  }
+  async checkDependencies(input: Input<"checkDependencies">) {
+    const { objectIds, schemaId, offset, limit } = packageSchemas.checkDependencies.parse(input);
+    return this.run(async () => {
+      // Never infer absence from a page of members. Fetch the full saved selection first.
+      const schema = schemaId ? await this.read({ schemaId, offset: 0, limit: 1000 }) : undefined;
+      if (schema && schema.objects.length !== schema.objectCount)
+        throw new WshcmPackageError({
+          code: "InputLimit",
+          message: "Supply the complete ID list for schemas with more than 1000 members",
+          phase: "input",
+          status: "not_attempted",
+        });
+      const members = new Set(objectIds ?? schema!.objects.map((o) => o.id));
+      const sourceIds = [...members].slice(offset, offset + limit);
+      const page = sourceIds.length ? await objectLinks(this.evaluator, { sourceIds, includePageMembers: true }) : undefined;
+      const links = (page?.links ?? []).map((l) => ({ ...l, included: members.has(l.targetId) }));
+      const nextOffset = offset + limit < members.size ? offset + limit : null;
+      return {
+        ...(schema ? { schemaId: schema.schemaId, revision: schema.revision } : {}),
+        scope: { sourceIds, offset, limit, objectCount: members.size, fields: page?.scope.fields ?? 0 },
+        links,
+        missingIds: [...new Set(links.filter((l) => !l.included).map((l) => l.targetId))],
+        skipped: page?.skipped ?? 0,
+        unreadableIds: page?.unreadableIds ?? [],
+        limited: page?.limited ?? false,
+        incomplete: !!page?.incomplete || offset > 0 || nextOffset !== null,
+        nextOffset,
+      };
+    });
   }
   async listSchemas(input: Input<"listSchemas"> = {}): Promise<PackagePage<PackageSchemaSummary>> {
     const args = canonicalHandles(packageSchemas.listSchemas.parse(input));

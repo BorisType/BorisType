@@ -129,6 +129,7 @@ export default defineConfig({
               { text: "remove_package_objects", link: "/reference/mcp/wshcm_remove_package_objects" },
               { text: "delete_package_schema", link: "/reference/mcp/wshcm_delete_package_schema" },
               { text: "export_package", link: "/reference/mcp/wshcm_export_package" },
+              { text: "check_package_dependencies", link: "/reference/mcp/wshcm_check_package_dependencies" },
               { text: "inspect_package", link: "/reference/mcp/wshcm_inspect_package" },
               { text: "import_package", link: "/reference/mcp/wshcm_import_package" },
               { text: "get_package_operation", link: "/reference/mcp/wshcm_get_package_operation" },
@@ -213,6 +214,7 @@ export default defineConfig({
             collapsed: true,
             items: [
               { text: "packages export", link: "/reference/cli/packages-export" },
+              { text: "packages check", link: "/reference/cli/packages-check" },
               { text: "packages inspect", link: "/reference/cli/packages-inspect" },
               { text: "packages import", link: "/reference/cli/packages-import" },
               { text: "packages status", link: "/reference/cli/packages-status" },

@@ -400,3 +400,9 @@ Windows/MSSQL и другие HCM. Часть закрыта product acceptance 
   сценарий; его API не подменяет проверенный вызов `tools.create_list_package`.
 - [MCP tool resources/resource_link](https://modelcontextprotocol.io/specification/2025-11-25/server/tools).
 - [MCP binary resources](https://modelcontextprotocol.io/specification/2025-11-25/server/resources).
+
+## Проверка состава до экспорта
+
+`WshcmPackages.checkDependencies` сравнивает прямые связи очередной страницы с полным множеством ID. Пагинация участников при чтении схемы ограничена 1000, поэтому частичный состав отклоняется. Подмена пропущенных ID предположением об автоматическом включении привела бы к ложному результату. Проверка не участвует в экспорте и не изменяет `includeRelatedObjects`.
+
+В `object-links.bs` дополнительный проход по `override_web_templates.mode` включён только для проверки пакета. Основание — та же выборка в `copy_web_mode` (`wtv/wtv_tools_lp.xml`), см. [проверку правил шаблонов](./xml-objects.md). На HCM 2025.2.1333 в `page-type-copy.mjs` состав включал страницу, родителя и общий шаблон. SOAP и Kestrel v6 нашли пропущенного ребёнка по принадлежности и по `block_container.owt_id`. Исходные XML не изменились.

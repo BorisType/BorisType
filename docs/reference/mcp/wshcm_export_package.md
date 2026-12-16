@@ -44,3 +44,5 @@
 ## Связанные страницы
 
 [Все инструменты MCP](./) · [Пакеты объектов и ZIP](../mcp-packages.md) · [`btc packages export`](../cli/packages-export.md)
+
+[Проверка состава перед экспортом](./wshcm_check_package_dependencies.md)
