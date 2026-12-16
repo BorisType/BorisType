@@ -10,15 +10,16 @@
 
 ## [Стенд, запросы и выполнение кода](../mcp-execution.md)
 
-| Инструмент                                            | Задача                                                  | CLI                                                                       |
-| ----------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------- |
-| [`wshcm_get_system_info`](./wshcm_get_system_info.md) | Узнать версии HCM, ОС и СУБД                            | [`btc system info`](../cli/system-info.md)                                |
-| [`wshcm_runtime_status`](./wshcm_runtime_status.md)   | Проверить Kestrel или подготовить файловую DLL          | —                                                                         |
-| [`wshcm_xquery`](./wshcm_xquery.md)                   | Получить строки каталога или результат SQL              | [`btc xquery`](../cli/xquery.md)                                          |
-| [`wshcm_execute`](./wshcm_execute.md)                 | Выполнить BorisScript и прочитать возвращённое значение | [`btc exec`](../cli/exec.md)                                              |
-| [`wshcm_run_agent`](./wshcm_run_agent.md)             | Запустить существующего серверного агента               | [`btc agents run`](../cli/agents-run.md)                                  |
-| [`wshcm_list_logs`](./wshcm_list_logs.md)             | Найти журналы ноды                                      | [`btc logs list`](../cli/logs-list.md)                                    |
-| [`wshcm_read_log`](./wshcm_read_log.md)               | Прочитать последние строки или продолжить поиск         | [`btc logs tail`](../cli/logs-tail.md), [`search`](../cli/logs-search.md) |
+| Инструмент                                              | Задача                                                  | CLI                                                                       |
+| ------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------- |
+| [`wshcm_get_system_info`](./wshcm_get_system_info.md)   | Узнать версии HCM, ОС и СУБД                            | [`btc system info`](../cli/system-info.md)                                |
+| [`wshcm_runtime_status`](./wshcm_runtime_status.md)     | Проверить Kestrel или подготовить файловую DLL          | —                                                                         |
+| [`wshcm_xquery`](./wshcm_xquery.md)                     | Получить строки каталога или результат SQL              | [`btc xquery`](../cli/xquery.md)                                          |
+| [`wshcm_execute`](./wshcm_execute.md)                   | Выполнить BorisScript и прочитать возвращённое значение | [`btc exec`](../cli/exec.md)                                              |
+| [`wshcm_run_agent`](./wshcm_run_agent.md)               | Запустить существующего серверного агента               | [`btc agents run`](../cli/agents-run.md)                                  |
+| [`wshcm_list_logs`](./wshcm_list_logs.md)               | Найти журналы ноды                                      | [`btc logs list`](../cli/logs-list.md)                                    |
+| [`wshcm_read_log`](./wshcm_read_log.md)                 | Прочитать последние строки или продолжить поиск         | [`btc logs tail`](../cli/logs-tail.md), [`search`](../cli/logs-search.md) |
+| [`wshcm_inspect_resource`](./wshcm_inspect_resource.md) | Сравнить ресурс HCM с файлом на ноде                    | [`btc resources inspect`](../cli/resources-inspect.md)                    |
 
 ## [Каталоги, формы и документы](../mcp-objects.md)
 

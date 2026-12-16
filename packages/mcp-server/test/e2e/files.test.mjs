@@ -129,6 +129,7 @@ test("MCP CLI → stdio → SOAP → local HCM filesystem", { timeout: 180_000 }
         "wshcm_remove_package_objects",
         "wshcm_export_package",
         "wshcm_inspect_package",
+        "wshcm_inspect_resource",
         "wshcm_import_package",
         "wshcm_get_package_operation",
       ].sort(),

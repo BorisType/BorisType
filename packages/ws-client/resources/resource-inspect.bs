@@ -1,0 +1,46 @@
+// Keep both reads on the same node. UrlFileSize reports disk length even on a SQL-backed root.
+function BtInspectResource(url) {
+    var core = tools.dotnet_host.Object.GetAssembly("mscorlib");
+    var node = String(core.CallClassStaticMethod("System.Environment","get_MachineName",[]));
+    var result = {node:node,logical:{status:"unreadable"},physical:{status:"unreadable"}};
+    var path;
+    try {
+        path = UrlToFilePath(url);
+        var cursor = path;
+        var parent;
+        var attrs;
+        while (cursor != "") {
+            if (FileExists(cursor)) {
+                attrs = core.CallClassStaticMethod("System.IO.File","GetAttributes",[cursor]).ToString();
+                if (StrContains(attrs,"ReparsePoint")) return EncodeJson(result);
+            }
+            parent = ParentDirectory(cursor);
+            if (parent == cursor) break;
+            cursor = parent;
+        }
+        if (IsDirectory(path)) return EncodeJson(result);
+    } catch (resolveError) { return EncodeJson(result); }
+
+    try {
+        if (!FileExists(path)) result.physical = {status:"missing"};
+        else {
+            var size = FileSize(path);
+            if (size > 262144) result.physical = {status:"too_large"};
+            else {
+                var file = size == 0 ? "" : LoadFileDataRange(path,0,size);
+                if (StrLen(file) == size && FileSize(path) == size)
+                    result.physical = {status:"ok",data:Base64Encode(file)};
+            }
+        }
+    } catch (fileError) {}
+    try {
+        // The storage provider may import a file into SQL on this call.
+        var data = LoadUrlData(url);
+        if (StrLen(data) > 262144) result.logical = {status:"too_large"};
+        else result.logical = {status:"ok",data:Base64Encode(data)};
+    } catch (urlError) {
+        try { if (!UrlExists(url)) result.logical = {status:"missing"}; }
+        catch (existsError) {}
+    }
+    return EncodeJson(result);
+}

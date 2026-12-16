@@ -17,6 +17,7 @@ export type { WshcmUploaderOptions, UploadProgressCallback } from "./uploader.js
 
 export { cleanExpiredSharedFiles } from "./hcm/shared-file-cleanup.js";
 export type { TransferFile, TransferFileOptions } from "./hcm/transfer-files.js";
+export type { ResourceInspection } from "./hcm/resources.js";
 export type { PageTree } from "./hcm/page-tree.js";
 export type { ObjectLinksResult } from "./hcm/object-links.js";
 export { WshcmApi } from "./hcm/api.js";

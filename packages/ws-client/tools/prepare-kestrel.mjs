@@ -13,7 +13,7 @@ const cli = join(dotnet, "probes/HttpMapping/Cli");
 const loader = join(dotnet, "probes/HttpMapping/Loader");
 const loaderRevision = 1;
 const loaderAssembly = "BorisType.CliLoader.V" + loaderRevision;
-const release = 9;
+const release = 10;
 const assembly = "BorisType.CliTransport.V" + release;
 const destination = join(repo, "packages/ws-client/resources/kestrel");
 const pin = join(cli, "release-inputs.json");
@@ -62,6 +62,11 @@ async function sourceDigest(scriptsOnly = false) {
       "custom-field-definitions.bs",
       "run-agent.bs",
       "package-operation.bs",
+      "resource-inspect.bs",
+      "object-open.bs",
+      "package-target.bs",
+      "page-tree.bs",
+      "page-edit.bs",
       "object-patch.bs",
       "object-revision.bs",
       "object-operation.bs",
