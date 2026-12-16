@@ -1208,7 +1208,116 @@ function BtPageTree(json) {
             result.unreadableIds.push(ref);
         }
     }
+    result.revision = StrLowerCase(HexData(SHA256(EncodeJson(result))));
     return EncodeJson(result);
+}
+
+function BtPageBlock(key, code) {
+    var doc = OpenDoc(UrlFromDocID(Int(key)));
+    if (StrInt(doc.DocID) != key || doc.TopElem.Name != 'override_web_template' || doc.TopElem.mode.Value != code)
+        throw 'Block does not belong to this page';
+    return doc;
+}
+
+function BtPreparePageBlock(doc, patch, newId) {
+    var t = doc.TopElem;
+    if (patch.zone == '') throw 'Empty zone';
+    t.zone = patch.zone;
+    t.weight = patch.weight;
+    if (patch.parentId == null) t.parent_id.Clear();
+    else t.parent_id = Int(patch.parentId);
+    var shared = OpenDoc(UrlFromDocID(t.custom_web_template_id));
+    if (shared.TopElem.Name != 'custom_web_template') throw 'Invalid shared template';
+    var item;
+    var base;
+    var local;
+    var value;
+    for (item in patch.settings) {
+        value = item.value;
+        if (newId != null) {
+            if (item.name == 'block_container.owt_id' && value == '@new') value = newId;
+            if (item.name == 'macro_stack_vertical.__service__zones' || item.name == 'macro_stack_horizontal.__service__zones' ||
+                item.name == 'macro_tabs.__service__zones') value = StrReplace(value, '@new', '0x' + StrHexInt(Int(newId)));
+        }
+        base = shared.TopElem.wvars.GetOptChildByKey(item.name);
+        local = t.wvars.GetOptChildByKey(item.name);
+        if (base != undefined) {
+            local = t.wvars.ObtainChildByKey(item.name);
+            local.AssignElem(base);
+        } else if (local == undefined) throw 'Unknown template setting: ' + item.name;
+        local.value = value;
+    }
+    t.changed = true;
+    t.cache_refresh = true;
+}
+
+function BtEditPage(json) {
+    var response = {status:'not_attempted',blockId:null,savedIds:[],deletedIds:[],error:''};
+    try {
+        var req = ParseJson(json);
+        var tree = ParseJson(BtPageTree(json));
+        if (tree.limited || ArrayCount(tree.unreadableIds) != 0 || tree.revision != req.revision) throw 'Page revision mismatch or incomplete tree';
+        var page = OpenDoc(UrlFromDocID(Int(req.id)));
+        if (page.TopElem.Name != 'web_mode' || page.TopElem.code.Value != tree.code) throw 'Unexpected page';
+        var block;
+        var members = {};
+        for (block in tree.blocks) members.SetProperty(block.id,true);
+        var created;
+        var key;
+        if (req.blockId == '@new') {
+            var template = OpenDoc(UrlFromDocID(Int(req.templateId)));
+            if (StrInt(template.DocID) != req.templateId || template.TopElem.Name != 'custom_web_template') throw 'Invalid template ID';
+            created = OpenNewDoc('x-local://wtv/wtv_override_web_template.xmd');
+            created.TopElem.mode = tree.code;
+            created.TopElem.custom_web_template_id = template.DocID;
+            tools.common_filling('custom_web_template',created.TopElem,template.DocID);
+            created.TopElem.access.enable_anonymous_access = page.TopElem.access.enable_anonymous_access;
+            created.TopElem.web_design_id = page.TopElem.web_design_id;
+            created.BindToDb(DefaultDb);
+            response.blockId = StrInt(created.DocID);
+        } else {
+            if (!members.HasProperty(req.blockId)) throw 'Unknown block';
+            response.blockId = req.blockId;
+        }
+        var link;
+        for (key in req.deletes) {
+            if (!members.HasProperty(key)) throw 'Cannot delete a foreign block';
+            for (link in page.TopElem.template_links) {
+                if (link.source_template_id.Value == Int(key) || link.target_template_id.Value == Int(key))
+                    throw 'Block in use by web_mode.template_links: ' + key;
+            }
+            BtPageBlock(key, tree.code);
+        }
+        var docs = [];
+        var doc;
+        var patch;
+        for (patch in req.updates) {
+            if (patch.id == '@new' && created != undefined) doc = created;
+            else {
+                if (!members.HasProperty(patch.id)) throw 'Unknown block';
+                doc = BtPageBlock(patch.id,tree.code);
+            }
+            if (patch.parentId != null && !members.HasProperty(patch.parentId)) throw 'Unknown parent';
+            BtPreparePageBlock(doc,patch,created == undefined ? null : response.blockId);
+            docs.push(doc);
+        }
+        for (doc in docs) {
+            response.status = 'unknown';
+            doc.Save();
+            response.savedIds.push(StrInt(doc.DocID));
+        }
+        for (key in req.deletes) {
+            BtPageBlock(key,tree.code);
+            response.status = 'unknown';
+            DeleteDoc(UrlFromDocID(Int(key)),false);
+            response.deletedIds.push(key);
+        }
+        response.status = 'saved';
+    } catch (err) {
+        if (ArrayCount(response.savedIds) + ArrayCount(response.deletedIds) > 0) response.status = 'partial';
+        response.error = StrLeftCharRange(String(err),1024);
+    }
+    return EncodeJson(response);
 }
 
 // The component admits the form and supplies its native root. Rebuild the XML

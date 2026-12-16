@@ -55,6 +55,7 @@
 | [`btc objects trash`](./objects-trash.md)           | Переместить документ в корзину HCM                                   | [`wshcm_delete_object`](../mcp/wshcm_delete_object.md)                   |
 | [`btc page-types copy`](./page-types-copy.md)       | Скопировать тип страницы LPE вместе с элементами шаблонов            | [`wshcm_copy_page_type`](../mcp/wshcm_copy_page_type.md)                 |
 | [`btc page-types tree`](./page-types-tree.md)       | Показать дерево блоков, настройки и ошибки размещения                | [`wshcm_get_page_tree`](../mcp/wshcm_get_page_tree.md)                   |
+| [`btc page-types edit`](./page-types-edit.md)       | Вставить, переместить, настроить или удалить блок страницы           | [`wshcm_edit_page_tree`](../mcp/wshcm_edit_page_tree.md)                 |
 
 ## Поля и страницы
 

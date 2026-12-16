@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import type { PageTree } from "@boristype/ws-client";
 import { connectionDiagnostic } from "../connection-error.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { wshcmSchemas, WshcmObjectDeleteError, WshcmObjectError, type WshcmApi } from "@boristype/ws-client";
@@ -126,15 +128,42 @@ export function registerObjectTools(server: McpServer, api: WshcmApi): void {
     },
     (input) => objectResult(() => api.objects.copy(input)),
   );
+  const pageReads = new Map<string, { token: string; tree: PageTree; at: number }>();
   server.registerTool(
     "wshcm_get_page_tree",
     {
       description:
-        "Read a web_mode by id. Follow zones[].ids and ordered blocks[].children by ID. Includes override settings, shared template metadata, unresolved links and cycles. Check issues and incomplete. Page-specific configuration only. No rendering or cache refresh.",
+        "Read a web_mode by id. Follow zones[].ids and ordered blocks[].children by ID. Includes override settings, shared template metadata, unresolved links and cycles. Check issues and incomplete. Page-specific configuration only. A complete valid tree includes a one-use readToken for wshcm_edit_page_tree. No rendering or cache refresh.",
       inputSchema: wshcmSchemas.pageTypes.tree,
       annotations: readAnnotations,
     },
-    (input) => objectResult(() => api.pageTypes.tree(input)),
+    (input) =>
+      objectResult(async () => {
+        const tree = await api.pageTypes.tree(input);
+        pageReads.delete(tree.id);
+        if (tree.incomplete || tree.issues.length) return tree;
+        const token = randomUUID();
+        pageReads.set(tree.id, { tree, token, at: performance.now() });
+        if (pageReads.size > 8) pageReads.delete(pageReads.keys().next().value!);
+        return { ...tree, readToken: token };
+      }),
+  );
+  server.registerTool(
+    "wshcm_edit_page_tree",
+    {
+      description:
+        "Apply one insert, move, update or remove to a page read with wshcm_get_page_tree. Use the page id and fresh session readToken. Specify parentId with optional slot, or a root zone. Position and slot start at 1. Settings are local named values. Set subtree explicitly to remove descendants. Multiple saves can partially succeed. Check status, savedIds, deletedIds and verified. No automatic cache rebuild.",
+      inputSchema: wshcmSchemas.pageTypes.edit.omit({ ifMatch: true }).extend({ readToken: wshcmSchemas.objects.patch.shape.readToken }),
+      annotations: writeAnnotations,
+    },
+    async ({ id, change, readToken }) => {
+      const read = pageReads.get(id);
+      if (!read || read.token !== readToken || performance.now() - read.at >= 1800000)
+        return output({ status: "not_attempted", error: "ReadRequired: get a fresh page tree first" }, true);
+      pageReads.delete(id);
+      const result = await api.pageTypes.edit({ id, change }, read.tree);
+      return output(result, !result.verified);
+    },
   );
   server.registerTool(
     "wshcm_copy_page_type",

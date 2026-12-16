@@ -1,3 +1,4 @@
+import { pageEditInput } from "./page-edit.js";
 import { referenceInput, usageInput } from "./object-links.js";
 import { logSchemas } from "./logs.js";
 import { packageSchemas } from "./packages/schemas.js";
@@ -149,6 +150,7 @@ export const wshcmSchemas = {
   packages: packageSchemas,
   customFields: customFieldSchemas,
   pageTypes: {
+    edit: pageEditInput,
     tree: z.strictObject({ id: objectId }),
     copy: z.strictObject({
       id: objectId,

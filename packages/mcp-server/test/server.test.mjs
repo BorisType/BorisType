@@ -65,6 +65,7 @@ test("MCP advertises its implemented tools", async (t) => {
     "wshcm_delete_object",
     "wshcm_delete_package_schema",
     "wshcm_edit_file",
+    "wshcm_edit_page_tree",
     "wshcm_execute",
     "wshcm_export_package",
     "wshcm_get_custom_field_definitions",
@@ -126,6 +127,7 @@ test("MCP advertises its implemented tools", async (t) => {
           wshcm_copy_object: "id",
           wshcm_copy_page_type: "code",
           wshcm_get_page_tree: "id",
+          wshcm_edit_page_tree: "readToken",
           wshcm_delete_object: "id",
           wshcm_get_object: "id",
           wshcm_get_object_references: "id",
@@ -373,4 +375,35 @@ test("aggregate edit JSON budget is enforced before any evaluator call", async (
   assert.equal(result.isError, true);
   assert.match(result.content[0].text, /Request JSON exceeds/);
   assert.equal(calls, 0);
+});
+
+test("page reads scope a single edit to a session, even after partial failure", async (t) => {
+  const id = "9007199254740993";
+  const tree = {
+    id,
+    code: "home",
+    name: "Home",
+    revision: hash,
+    useFcache: true,
+    blocks: [],
+    templates: [],
+    unreadableIds: [],
+    limited: false,
+  };
+  const replies = [wire(tree), wire({ status: "partial", blockId: "987", savedIds: ["987"], deletedIds: [], error: "failed second save" })];
+  const client = await connect(t, () => replies.shift());
+  const read = await client.callTool({ name: "wshcm_get_page_tree", arguments: { id } });
+  const { readToken } = JSON.parse(read.content[0].text);
+  assert.ok(readToken);
+  const edit = {
+    name: "wshcm_edit_page_tree",
+    arguments: { id, readToken, change: { action: "insert", templateId: "123", zone: "main" } },
+  };
+  const denied = await (await connect(t)).callTool(edit);
+  assert.match(denied.content[0].text, /ReadRequired/);
+  const result = await client.callTool(edit);
+  assert.equal(result.isError, true);
+  assert.equal(JSON.parse(result.content[0].text).status, "partial");
+  assert.match((await client.callTool(edit)).content[0].text, /ReadRequired/);
+  assert.equal(replies.length, 0);
 });

@@ -26,7 +26,17 @@ async function read(blocks, templates = [{ id: cid, code: "macro_stack_vertical"
     directObjectRead: async (op, input) => {
       assert.equal(op, "page_tree");
       assert.equal(input.id, id);
-      return JSON.stringify({ id, code: "home", name: "Home", useFcache: true, blocks, templates, unreadableIds: [], limited: false });
+      return JSON.stringify({
+        id,
+        revision: "b".repeat(64),
+        code: "home",
+        name: "Home",
+        useFcache: true,
+        blocks,
+        templates,
+        unreadableIds: [],
+        limited: false,
+      });
     },
   });
   return api.pageTypes.tree({ id });

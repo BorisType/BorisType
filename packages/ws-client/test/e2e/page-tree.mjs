@@ -28,6 +28,60 @@ const editor = async (id) => {
   const { session_token } = await portal({ action: "init_step_1" });
   return portal({ action: "get_web_mode", web_mode_id: id, session_token });
 };
+async function rendered(id, query = "") {
+  const url = "http://" + host + "/_wt/" + code;
+  const headers = { Authorization: "Basic " + Buffer.from(username + ":" + password).toString("base64") };
+  const res = await fetch(url + query, { headers });
+  assert.equal(res.status, 200);
+  let html = await res.text();
+  if (html.includes('id="deferred"')) {
+    assert.ok(html.includes("stepto=" + id));
+    const content = await fetch(url, { method: "POST", headers, body: new URLSearchParams({ stepto: id }) });
+    assert.equal(content.status, 200);
+    html += await content.text();
+  }
+  return html;
+}
+async function exercise(id, page, stack) {
+  const textId = "6561728362502425936";
+  const marker = "OWT_PROBE_" + code;
+  const raw = async (key) => evaluate("return EncodeJson(OpenDoc(UrlFromDocID(Int('" + key + "'))).TopElem.Xml);");
+  const sharedBefore = await raw(textId);
+  const set = (value) => [{ name: "block_text.rtf_text", value }];
+  const change = async (client, edit) => {
+    const result = await client.pageTypes.edit({ id, change: edit });
+    assert.ok(result.verified, JSON.stringify(result));
+    return result.blockId;
+  };
+  assert.ok(!(await rendered(id, "?fcache=1")).includes(marker));
+  const blockId = await change(api, { action: "insert", templateId: textId, parentId: stack.id, position: 2, settings: set(marker) });
+  const after = await checkTree(id);
+  assert.equal(after.blocks.find((b) => b.id === stack.id).children[0][1], blockId);
+  const move = { action: "move", blockId, parentId: stack.id, position: 1 };
+  const conflict = await api2.pageTypes.edit({ id, change: { action: "insert", parentId: stack.id, templateId: textId } }, page);
+  assert.equal(conflict.status, "not_attempted");
+  assert.match(conflict.error, /revision/);
+  assert.ok((await rendered(id, "?lpe_preview=1")).includes(marker));
+  assert.ok(!(await rendered(id)).includes(marker));
+  assert.ok((await rendered(id, "?fcache=1")).includes(marker));
+  assert.ok((await rendered(id)).includes(marker));
+  assert.equal(await change(api2, move), blockId);
+  assert.equal((await checkTree(id)).blocks.find((b) => b.id === stack.id).children[0][0], blockId);
+  const updated = "EDITED_" + marker;
+  await change(api2, { action: "update", blockId, settings: set(updated) });
+  assert.ok((await rendered(id, "?lpe_preview=1")).includes(updated));
+  await change(api, { action: "remove", blockId });
+  assert.ok(!(await rendered(id, "?fcache=1")).includes(marker));
+  assert.ok(!(await rendered(id)).includes(marker));
+  const group = await change(api2, { action: "insert", parentId: stack.id, templateId: stack.templateId });
+  const nested = await change(api, { action: "insert", parentId: group, templateId: textId, settings: set(marker) });
+  await change(api2, { action: "remove", blockId: group, subtree: true });
+  const last = await checkTree(id);
+  assert.ok(!last.blocks.some((b) => [blockId, nested, group].includes(b.id)));
+  assert.equal(last.blocks.length, page.blocks.length);
+  assert.equal(await raw(textId), sharedBefore);
+  console.log("Verified insert, conflict, move, update, delete, subtree, deferred main and fcache.");
+}
 const source = "6873392342463553796";
 const code = "bt_tree_" + randomUUID().replaceAll("-", "");
 const vertical = "macro_stack_vertical.__service__zones";
@@ -71,6 +125,7 @@ try {
     const page = await checkTree(id);
     const stack = page.blocks.find((b) => !b.parentId);
     const childId = stack.children[0][0];
+    await exercise(id, page, stack);
     assert.ok(!original.blocks.some((b) => b.id === stack.id));
     await evaluate(`var d=OpenDoc(UrlFromDocID(Int('${stack.id}')));if(d.TopElem.mode.Value!='${code}')throw 'Wrong mode';
    d.TopElem.wvars.GetChildByKey('${vertical}').value='[]';d.Save();return EncodeJson(true);`);
