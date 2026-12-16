@@ -83,9 +83,12 @@ try {
 
     const agentArgs = ["agents", "run", id, "--object-id", id, "--object-ids", id, "--params", '{"note":"проверка"}'];
     const sync = await command(transport, [...agentArgs, "--wait", "5000"]);
-    assert.deepEqual(sync, { agentId: id, status: "ended" });
+    assert.match(sync.threadId, /^[1-9][0-9]{0,19}$/);
+    assert.deepEqual(sync, { agentId: id, threadId: sync.threadId, status: "ended" });
     const accepted = await command(transport, agentArgs);
-    assert.deepEqual(accepted, { agentId: id, status: "accepted" });
+    assert.match(accepted.threadId, /^[1-9][0-9]{0,19}$/);
+    assert.notEqual(accepted.threadId, sync.threadId);
+    assert.deepEqual(accepted, { agentId: id, threadId: accepted.threadId, status: "accepted" });
     assert.equal(
       await evaluator.eval(
         `var d = OpenDoc(UrlFromDocID(Int('${id}'))); return d.TopElem.wvars.GetChildByKey('note').value.Value == 'baseline';`,

@@ -162,7 +162,7 @@ test("unknown tools reject with a protocol error", async (t) => {
 
 test("run_agent returns the native wait receipt without replaying the launch", async (t) => {
   const agentId = "7349577710243911718";
-  const receipt = { agentId, status: "wait_timeout" };
+  const receipt = { agentId, status: "wait_timeout", threadId: "2021440872888725827" };
   let calls = 0;
   const client = await connect(t, () => {
     calls++;

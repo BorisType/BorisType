@@ -54,6 +54,22 @@ test("sync agent launch reports ending and a wait timeout as distinct receipts",
   }
 });
 
+test("thread IDs are exact strings and optional when the platform cannot report them", async () => {
+  const threadId = "2021440872888725827";
+  for (const mode of ["async", "sync"]) {
+    const status = mode === "async" ? "accepted" : "ended";
+    const response = { agentId, status, threadId };
+    const result = await runAgent({ eval: async () => JSON.stringify(response) }, { agentId, mode });
+    assert.deepEqual(result, response);
+  }
+  for (const value of [0, Number(threadId), "-1", "0", "18446744073709551616"]) {
+    await assert.rejects(
+      runAgent({ eval: async () => JSON.stringify({ agentId, status: "accepted", threadId: value }) }, { agentId }),
+      (error) => error.details.phase === "response",
+    );
+  }
+});
+
 test("agent launch preserves native validation failures", async () => {
   const details = {
     agentId,

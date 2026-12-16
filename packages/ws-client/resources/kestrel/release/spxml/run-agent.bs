@@ -34,9 +34,13 @@ function BtRunAgent(request) {
         if (!agent.run_agent(objectId, request.objectsIds, Date(), false, 'Release')) {
             return BtRunAgentFailure(agentId, phase, 'not_started', 'LaunchRejected', 'HCM rejected the agent launch');
         }
-        if (request.mode == 'async') {
-            return {agentId:agentId, status:'accepted'};
-        }
+        var receipt = {agentId:agentId, status:'accepted'};
+        // Optional diagnostic. Older hosts may not expose this property after dispatch.
+        try {
+            var threadId = agent.obj.Object.UniqueThreadId;
+            if (DataType(threadId) == 'integer' && threadId != 0) receipt.threadId = StrInt(threadId);
+        } catch (idError) {}
+        if (request.mode == 'async') return receipt;
         phase = 'wait';
         var worker = agent.obj.Object;
         var waitStart = GetCurTicks();
@@ -47,7 +51,8 @@ function BtRunAgent(request) {
             Sleep(interval);
             remaining = Min(remaining - interval, request.waitTimeoutMs - (GetCurTicks() - waitStart));
         }
-        return {agentId:agentId, status:worker.IsRunning ? 'wait_timeout' : 'ended'};
+        receipt.status = worker.IsRunning ? 'wait_timeout' : 'ended';
+        return receipt;
     } catch (err) {
         if (phase == 'validation') {
             return BtRunAgentFailure(agentId, phase, 'not_started', 'ValidationFailed', 'HCM could not prepare the agent launch');

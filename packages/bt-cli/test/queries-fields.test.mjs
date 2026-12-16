@@ -133,15 +133,17 @@ test("xquery reads UTF-8 files or stdin and preserves exact rows and truncation 
 test("agents run preserves exact contexts, maps wait to sync and reports uncertain dispatch without replay", async (t) => {
   const id = "9007199254740993";
   const { run, calls } = await fixture(t, (n) => {
-    if (n < 3) return stringResult(JSON.stringify({ agentId: id, status: n === 1 ? "accepted" : "wait_timeout" }));
+    if (n < 3)
+      return stringResult(JSON.stringify({ agentId: id, status: n === 1 ? "accepted" : "wait_timeout", threadId: "2021440872888725827" }));
   });
   const args = ["agents", "run", id, "--json"];
-  assert.deepEqual(JSON.parse((await run(args)).stdout), { agentId: id, status: "accepted" });
+  assert.deepEqual(JSON.parse((await run(args)).stdout), { agentId: id, status: "accepted", threadId: "2021440872888725827" });
   assert.deepEqual(
     JSON.parse((await run([...args, "--wait", "18", "--object-id", id, "--object-ids", id, "2", "--params", '{"note":"test"}'])).stdout),
     {
       agentId: id,
       status: "wait_timeout",
+      threadId: "2021440872888725827",
     },
   );
   await assert.rejects(run(args), (err) => err.code === 1 && err.stdout === "" && /unknown/i.test(err.stderr));
