@@ -1,6 +1,6 @@
 {
-  "sourceSha256": "0af0e0c43716a0eb866201de15ffa0d43925c433335a11886b2c7690c012df5e",
-  "manifestSha256": "9dba68bf34df0bc24d9bc31df4e25ff86340f236ad198943ccd36b2d72225a2c",
+  "sourceSha256": "5c4c1c70234c40d8339127cf7ce18b02579e589f489d6700a94a0d3912504468",
+  "manifestSha256": "878ff259d397cfc2cee88765cb67cc2f39dd9c87caeab57dab4f838d615e15fd",
   "referencesSha256": {
     "Websoft.Commons.dll": "26dea1597fd15888762f85bbcd1aeabb206853576faae03a7b75a2eede218f3b",
     "Datex.Core.dll": "1a24258584d3f75fd30753c3999ecae98e23318ec5baa893adf0408c5fc53c38",

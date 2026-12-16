@@ -76,5 +76,10 @@ function _btValueProject(value, depth) {
         for (name in value) entries.push([EncodeJson(name), _btValueProject(GetObjectProperty(value, name), depth + 1)]);
         return { entries: entries };
     }
-    throw 'Value projection encountered an unsupported object';
+    // C-runtime boxes String() and Date(). Accept only native JSON strings.
+    if (kind == 'BmObject') {
+        result = EncodeJson(value);
+        if (StrLeftCharRange(result, 1) == '"') return result;
+    }
+    throw 'Value projection encountered an unsupported object: ' + kind;
 }

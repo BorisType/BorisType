@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "buildId": "64ad42a3-3820-4581-94b2-5a5f808e4be0",
+  "version": 2,
+  "buildId": "a669eeff-7588-42cb-bc9d-eabcb4933c6f",
   "loaderRevision": 1,
   "loaderBuildId": "8f448545-43f1-4653-a66e-c8b313724531",
   "files": [
@@ -15,9 +15,9 @@
       "sha256": "35527e5a2a9ba2f63f0ae69c92c36b50479bdde183a016e919d29adf46af2a0a"
     },
     {
-      "path": "release/BorisType.CliTransport.V1.dll",
+      "path": "release/BorisType.CliTransport.V2.dll",
       "bytes": 218624,
-      "sha256": "6106ec1821c9380c5184818a0e14a9007bee39342faec8d26da72e3c76c7ceff"
+      "sha256": "65e9c04894011c988242e1a8a9339286f6b06ea288c112fcf1cf9f918c4f9a03"
     },
     {
       "path": "release/spxml/access.bs",
@@ -61,8 +61,8 @@
     },
     {
       "path": "release/spxml/xquery.bs",
-      "bytes": 5643,
-      "sha256": "e4bb9a9b224db6285d0d052e0036e3399b6d5534b95932a3775257f863961f3e"
+      "bytes": 5864,
+      "sha256": "d3615ced733503f21054a77a93c446ebf7a49637a8b2c7fe0ffbe7588dc3ba14"
     },
     {
       "path": "spxml/component.js",
