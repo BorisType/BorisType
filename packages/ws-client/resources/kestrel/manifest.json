@@ -1,6 +1,6 @@
 {
-  "version": 8,
-  "buildId": "8dc5b167-0c41-4f0c-afce-f348276887ca",
+  "version": 9,
+  "buildId": "0184c361-6664-4e5a-b6a8-54739d0f8657",
   "loaderRevision": 1,
   "loaderBuildId": "8f448545-43f1-4653-a66e-c8b313724531",
   "files": [
@@ -15,9 +15,9 @@
       "sha256": "35527e5a2a9ba2f63f0ae69c92c36b50479bdde183a016e919d29adf46af2a0a"
     },
     {
-      "path": "release/BorisType.CliTransport.V8.dll",
-      "bytes": 220160,
-      "sha256": "bbe2804240a51fbab62745af24c4fe7769024d7b5e22a5d26016dfed33f60896"
+      "path": "release/BorisType.CliTransport.V9.dll",
+      "bytes": 220672,
+      "sha256": "c5e429c6c2463c58b43b6c5c7f5c061f80cd3a2d3ec0df26c73afd1865cf19bc"
     },
     {
       "path": "release/spxml/access.bs",
@@ -41,8 +41,8 @@
     },
     {
       "path": "release/spxml/objects.bs",
-      "bytes": 64856,
-      "sha256": "fe604227cba4b5356aad5040f45aa5cc4f617330daddfec9316fbf71aee505d2"
+      "bytes": 66849,
+      "sha256": "cdc6c6357098b3765de57c5a2489148725fc77e9a3cb3daef6d11bc54ebd3976"
     },
     {
       "path": "release/spxml/package-operation.bs",

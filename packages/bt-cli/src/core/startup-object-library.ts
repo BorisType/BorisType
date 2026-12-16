@@ -24,6 +24,7 @@ export function startupObjectIdentity(filename: string): { objectType: string; i
 export function startupObjectLibrary(): string {
   const resources = path.resolve(__dirname, "../../resources");
   return [
+    require.resolve("@boristype/ws-client/resources/object-open.bs"),
     require.resolve("@boristype/ws-client/resources/object-patch.bs"),
     path.join(resources, "startup-xml.bs"),
     path.join(resources, "startup-objects.bs"),

@@ -130,7 +130,11 @@ function platform() {
     LoadFileDataRange: (path, start, end) => Buffer.from(files.get(path)).subarray(start, end).toString(),
     alert: (line) => logs.push(line),
   };
-  for (const path of ["../../ws-client/resources/object-patch.bs", "../resources/startup-objects.bs"]) {
+  for (const path of [
+    "../../ws-client/resources/object-open.bs",
+    "../../ws-client/resources/object-patch.bs",
+    "../resources/startup-objects.bs",
+  ]) {
     runInNewContext(readFileSync(new URL(path, import.meta.url), "utf8"), context);
   }
   function putFile(path, data) {

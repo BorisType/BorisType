@@ -1,0 +1,40 @@
+// Resolve IDs using the same distinction between absence and an open failure as startup apply.
+function BtPackageOpen(key) {
+    var url = UrlFromDocID(Int(key));
+    if (StrInt(DocIDFromUrl(url)) != key) throw 'Object ID cannot be represented';
+    var doc = BtStartupOpen(key,url);
+    if (doc != undefined && StrInt(doc.DocID) != key) throw 'Unexpected document';
+    return doc;
+}
+
+function BtPackageTarget(json) {
+    var req = ParseJson(json);
+    var doc;
+    if (req.HasProperty('id')) {
+        try {
+            doc = BtPackageOpen(req.id);
+            if (doc != undefined && doc.TopElem.Name != req.objectType)
+                return EncodeJson({id:req.id,status:'conflict'});
+            var form = FetchForm(doc == undefined ? tools.get_object_form_url(req.objectType,false) : doc.FormUrl);
+            if (form.TopElem.Name != req.objectType || form.IsCatalog) throw 'Unexpected form';
+            var xml = doc == undefined ? '' : doc.TopElem.Xml;
+            var schema = form.TopElem.Xml;
+            if (StrLen(xml) > 262144 || StrLen(schema) > 262144) throw 'Document or form exceeds limit';
+            return EncodeJson({id:req.id,status:(doc == undefined ? 'new' : 'existing'),xml:xml,schemaXml:schema});
+        } catch (err) { return EncodeJson({id:req.id,status:'unknown'}); }
+    }
+    var result = {missing:[],unreadable:[],missingMode:false,ambiguousMode:false};
+    var key;
+    for (key in req.ids) {
+        try {
+            doc = BtPackageOpen(key);
+            if (doc == undefined) result.missing.push(key);
+        } catch (err) { result.unreadable.push(key); }
+    }
+    if (req.mode != '') {
+        var rows = ArraySelectAll(ArrayRange(XQuery("for $p in web_modes where $p/code = " + XQueryLiteral(req.mode) + " return $p/Fields('code')"),0,2));
+        result.missingMode = ArrayCount(rows) == 0;
+        result.ambiguousMode = ArrayCount(rows) > 1 || (ArrayCount(rows) == 1 && rows[0].code.Value != req.mode);
+    }
+    return EncodeJson(result);
+}

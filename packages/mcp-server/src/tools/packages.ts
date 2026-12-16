@@ -125,7 +125,9 @@ function present(value: unknown, method: string, input: RecordValue): RecordValu
                 offset: nextOffset,
                 arguments: {
                   ...(method === "getSchema" ? { schemaId: input["schemaId"] } : {}),
-                  ...(method === "inspectPackage" ? { inspectionId: body["inspectionId"] } : {}),
+                  ...(method === "inspectPackage"
+                    ? { inspectionId: body["inspectionId"], ...(input["compare"] ? { compare: true } : {}) }
+                    : {}),
                   offset: nextOffset,
                   limit: Math.max(1, items.length),
                 },
@@ -244,7 +246,7 @@ export function registerPackageTools(server: McpServer, api: WshcmApi): void {
   register(
     "inspect_package",
     "inspectPackage",
-    "Preview an exported artifactId, or pass inputPath (legacy alias localPath) to a ZIP in shared/packages or a project on the MCP host. Use file.path directly across instances sharing that directory. Relative paths use a single project root. On PackageFileNotFound, correct inputPath and retry. Preview uploads the validated copy to the configured HCM before import. Returns inspectionId, artifact, operation and paged items including conflicts and customTemplateTypes. For more rows pass inspectionId/offset/limit. The 24-hour artifact and this instance's inspection are required for import. ZIP 128 MiB, expanded 512 MiB, 10000 entries, depth 2, XML 32 MiB." +
+    "Preview an exported artifactId, or pass inputPath (legacy alias localPath) to a ZIP in shared/packages or a project on the MCP host. Use file.path directly across instances sharing that directory. Relative paths use a single project root. On PackageFileNotFound, correct inputPath and retry. Preview uploads the validated copy to the configured HCM before import. Returns inspectionId, artifact, operation and paged items including conflicts and customTemplateTypes. Use compare:true for object statuses (new, changed, same, conflict, unknown), changed fields and missing direct dependencies, up to 25 rows. For more rows pass inspectionId/offset/limit and keep compare. The 24-hour artifact and this instance's inspection are required for import. ZIP 128 MiB, expanded 512 MiB, 10000 entries, depth 2, XML 32 MiB." +
       receipt,
     temporary,
   );

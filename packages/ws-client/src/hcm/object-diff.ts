@@ -11,11 +11,11 @@ export const diffInput = z
     againstNode: z.literal(true).optional(),
   })
   .refine((v) => [v.xml, v.inputPath, v.againstNode].filter((x) => x !== undefined).length === 1, "Provide xml, inputPath or againstNode");
-type Field = { type: string; multiple: boolean; key?: string; children: Map<string, Field> };
+type Field = { catalog?: string; type: string; multiple: boolean; key?: string; children: Map<string, Field> };
 type Element = { node: ObjectPatchNode; children: Map<string, Element[]> };
 type Change = { path: string; kind: "changed" | "added" | "removed" | "order"; before: string | null; after: string | null };
 
-function readForm(xml: string, root: string) {
+export function readForm(xml: string, root: string) {
   const parser = new SaxesParser();
   // Native XMD method signatures repeat PARAM. Only field metadata is read here.
   parser.on("error", (error) => {
@@ -28,6 +28,7 @@ function readForm(xml: string, root: string) {
   });
   parser.on("opentag", ({ name, attributes: a }) => {
     const field: Field = {
+      catalog: a["FOREIGN-ARRAY"],
       type: a.TYPE ?? "",
       multiple: a.MULTIPLE === "1" || a.MULTIPLE === "true",
       key: a["PRIMARY-KEY"],
@@ -44,7 +45,7 @@ function readForm(xml: string, root: string) {
   return form!;
 }
 
-function documentTree(xml: string, root: string, id: string) {
+export function documentTree(xml: string, root: string, id: string) {
   const parsed = inspectObjectPatchXml(xml, { id });
   if (parsed.root !== root) throw new Error("Document type mismatch");
   const elements: Element[] = [];

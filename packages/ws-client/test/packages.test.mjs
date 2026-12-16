@@ -435,6 +435,19 @@ test("immutable inspection rejects outside selection, repeat/version/type confli
     const service = new sdk.WshcmPackages(p.evaluator, { artifactDirectory: join(dir, "artifacts"), projectDirectory: dir });
     const preview = await service.inspectPackage({ localPath: path, limit: 1 });
     await writeFile(path, "changed source");
+    p.evaluator.directObjectRead = async (op, req) => {
+      assert.equal(op, "package_target");
+      return JSON.stringify({
+        id: req.id,
+        status: "existing",
+        schemaXml: '<cost_center><name TYPE="string"/><id TYPE="integer"/></cost_center>',
+        xml: "<cost_center><id>9007199254740993</id><name>fixture</name></cost_center>",
+      });
+    };
+    const diff = await service.inspectPackage({ inspectionId: preview.inspectionId, compare: true, offset: 1 });
+    assert.equal(diff.items[0].comparison.status, "same");
+    assert.equal(applied, 0);
+    delete p.evaluator.directObjectRead;
     assert.equal(preview.total, 2);
     await assert.rejects(service.importPackage({ inspectionId: preview.inspectionId, objectIds: ["1"] }), /Selection/);
     assert.equal(applied, 0);
@@ -1315,4 +1328,46 @@ test("dependency check uses the entire membership for each source page without e
   ]) {
     await assert.rejects(service.checkDependencies(input));
   }
+});
+
+test("ZIP dependencies distinguish missing pages, unreadable IDs and objects already included", async () => {
+  const { PackageContents, comparePackagePage } = await import("../build/hcm/packages/compare.js");
+  const contents = new PackageContents();
+  const type = "override_web_template";
+  contents.visit(
+    "1",
+    type,
+    "<override_web_template><id>1</id><mode>page</mode><parent_id>2</parent_id><wvars><wvar><name>macro_stack_vertical.__service__zones</name><value>[3,4]</value></wvar></wvars></override_web_template>",
+    "",
+  );
+  contents.visit("2", type, "", "");
+  const probe = {
+    directObjectRead: async (_op, input) => {
+      if (input.id === "1")
+        return JSON.stringify({
+          id: "1",
+          status: "new",
+          xml: "",
+          schemaXml: '<override_web_template><parent_id TYPE="integer" FOREIGN-ARRAY="override_web_templates"/></override_web_template>',
+        });
+      if (input.id) return JSON.stringify({ id: input.id, status: "unknown" });
+      assert.deepEqual(input.ids, ["3", "4"]);
+      return JSON.stringify({ missing: ["3"], unreadable: ["4"], missingMode: input.mode === "page", ambiguousMode: false });
+    },
+  };
+  const items = ["1", "2"].map((id) => ({ kind: "object", id, type }));
+  await comparePackagePage(probe, contents, items);
+  assert.deepEqual(items[0].comparison, {
+    status: "new",
+    changedFields: undefined,
+    incomplete: true,
+    missingIds: ["3"],
+    unreadableIds: ["4"],
+    missingMode: "page",
+  });
+  contents.visit("5", "web_mode", "", "page");
+  contents.xml.set("2", "<override_web_template><id>2</id></override_web_template>");
+  await comparePackagePage(probe, contents, items);
+  assert.equal(items[0].comparison.missingMode, undefined);
+  assert.deepEqual(items[1].comparison, { status: "unknown", incomplete: true });
 });
