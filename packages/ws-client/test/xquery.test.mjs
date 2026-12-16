@@ -26,11 +26,13 @@ function evaluatorFor(items, observe = () => {}) {
           return typeof value;
         },
         ObjectType(value) {
+          if (value instanceof Box) return "BmObject";
           if (value instanceof XmlDocument) return "XmDoc";
           return value?.__xml ? "XmElem" : Array.isArray(value) ? "JsArray" : "JsObject";
         },
         GetObjectProperty: (value, name) => value[name],
         EncodeJson: (value) => JSON.stringify(value, (_, child) => (typeof child === "bigint" ? child.toString() : child)) ?? "{}",
+        StrLeftCharRange: (s, count) => s.slice(0, count),
         StrCharCount: (value) => [...value].length,
       };
       const value = vm.runInNewContext(`(function() { ${code}\n})()`, context, { timeout: 2000 });
@@ -39,6 +41,23 @@ function evaluatorFor(items, observe = () => {}) {
     },
   };
 }
+
+class Box {
+  constructor(value) {
+    this.toJSON = () => value;
+  }
+}
+
+test("only JSON strings cross the projection as native boxed scalars", async () => {
+  const id = "1105387902724063494";
+  const text = 'Я"\\\r\n';
+  const rows = [new Box(id), { items: [new Box(text), new Box("2026-12-05")] }];
+  const result = await adapter.executeXQuery(evaluatorFor(rows), "query");
+  assert.deepEqual(result.rows, [id, { items: [text, "2026-12-05"] }]);
+  for (const invalid of [null, 42, [], { key: "value" }]) {
+    await assert.rejects(adapter.executeXQuery(evaluatorFor([new Box(invalid)]), "query"), /unsupported object/);
+  }
+});
 
 class XmlDocument {
   constructor(root) {

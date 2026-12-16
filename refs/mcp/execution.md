@@ -6,6 +6,31 @@
 `wshcm_execute` отвечает за JSON presentation и `isError`.
 Компилятор TS→BS и managed file runtime не участвуют.
 
+## Значения String и Date на Linux HCM 2025.2.1333
+
+На C-runtime с SDK из `5de0fc25` оба примера из #106 и #107 завершались
+с `phase: "result"`. Проба `var x = String(42); return [DataType(x), ObjectType(x), EncodeJson(x)];`
+дала `["object","BmObject","\"42\""]`. Для `Date("05.12.2026 12:00:00")`
+в третьем поле была JSON-строка с датой `2026-12-05T12:00:00+00:00`.
+Метод `valueOf()` у этих объектов здесь недоступен.
+
+[DataType](https://wshcm-docs.boristype.dev/datex/common/7172076235998782781.html),
+[ObjectType](https://wshcm-docs.boristype.dev/datex/common/7172076235998782782.html),
+[EncodeJson](https://wshcm-docs.boristype.dev/datex/common/7172076235998782728.html)
+и [wshcmx/types, lib/core/index.d.ts](https://github.com/wshcmx/types/blob/1d76d40c87ad6a9c249bd16f1bfea035dd815940/lib/core/index.d.ts)
+описывают функции. Конкретная пара типов и формат даты установлены пробой.
+Для `BmObject` принимаем только строковый результат JSON. Остальные объекты
+по-прежнему проходят обычные ограничения глубины и числа значений либо
+отклоняются на этапе проекции.
+
+После исправления `btc exec` и `wshcm_execute` на SOAP и Kestrel проверены
+на отдельных значениях и в группах, включая ID `1105387902724063494`,
+дату без времени и дату со смещением. `throw` сохранил фазу `execution`,
+циклический результат — `result`. См. [нативный тест](../../packages/mcp-server/test/e2e/execute.mjs).
+Общая проекция входит в установленный `xquery.bs`, поэтому комплект
+Kestrel получил номер 2. Проверка из #123 с v1 и новой v2 прошла до
+и после рестарта, загрузчик остался тем же.
+
 ## Решение и границы
 
 Запрос нужен для библиотечных вызовов и небольших диагностических скриптов.

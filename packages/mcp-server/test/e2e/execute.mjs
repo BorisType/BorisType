@@ -105,6 +105,16 @@ test("BorisScript execution through CLI/stdio/SOAP on the existing local stand",
     const date = await execute('return OptDate("2025-02-03T04:05:06");');
     assert.match(date.value, /^2025-02-03T04:05:06/);
   });
+  await check("String and Date wrappers retain their native JSON text at any depth", async () => {
+    const id = "1105387902724063494";
+    assert.deepEqual(await execute("return String(42);"), { ok: true, value: "42" });
+    const stamp = await execute("return Date('05.12.2026 12:00:00');");
+    assert.match(stamp.value, /^2026-12-05T12:00:00[+-]\d\d:\d\d$/);
+    const result = await execute(
+      `return {id:String(Int("${id}")),items:[String(null),new String("abc"),Date("05.12.2026"),new Date("05.12.2026 12:00:00")]};`,
+    );
+    assert.deepEqual(result, { ok: true, value: { id, items: ["", "abc", "2026-12-05", stamp.value] } });
+  });
   await check("nonfinite real is a presentation error", async () => {
     const result = await execute('return Real("NaN");', true);
     assert.equal(result.error.phase, "presentation");
