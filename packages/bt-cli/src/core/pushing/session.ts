@@ -19,7 +19,7 @@ import type { PushConnectionOptions } from "./types";
  * Persistent сессия для push-операций на WSHCM сервер
  *
  * Держит один WshcmClient + один Evaluator на всё время жизни сессии.
- * Поддерживает reconnect при network-ошибках (1 retry).
+ * В режиме SOAP поддерживает reconnect при сетевых ошибках (одна попытка).
  *
  * @example
  * ```typescript
@@ -71,14 +71,14 @@ export class DeploySession {
     });
     await this.client.initialize();
     this.evaluator = this.client.createEvaluator();
-    if (this.connectionOptions.transport !== "kestrel") await this.evaluator.initialize();
+    if (this.connectionOptions.transport === "soap") await this.evaluator.initialize();
     this.initialized = true;
   }
 
   /**
    * Выполняет push: загрузка dist + reinit модулей
    *
-   * При network-ошибке пытается выполнить reconnect и повторный push (1 retry).
+   * Повторный push после сетевой ошибки разрешён только в режиме SOAP.
    *
    * @param distPath - путь к папке dist
    */
@@ -90,7 +90,7 @@ export class DeploySession {
     try {
       await this.executePush(distPath);
     } catch (error) {
-      if (this.connectionOptions.transport !== "kestrel" && this.isNetworkError(error)) {
+      if (this.connectionOptions.transport === "soap" && this.isNetworkError(error)) {
         logger.warning("⚠️ Network error during push, attempting reconnect...");
         try {
           await this.reconnect();

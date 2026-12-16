@@ -6,7 +6,7 @@
 { "id": "7349586349801536169", "inputPath": "objects/cost_center/7349586349801536169.xml" }
 ```
 
-Для сравнения с тем же ID на другой ноде передайте `againstNode: true`. До запуска MCP задайте в окружении `WSHCM_COMPARE_HOST`, `WSHCM_COMPARE_USERNAME` и `WSHCM_COMPARE_PASSWORD`. Дополнительно доступны `WSHCM_COMPARE_PORT`, `WSHCM_COMPARE_HTTPS` (`true` или `false`) и `WSHCM_COMPARE_TRANSPORT` (`soap` по умолчанию, `kestrel` требует уже установленного поколения). Параметры подключения не передаются в аргументах инструмента. Подключение открывается по требованию.
+Для сравнения с тем же ID на другой ноде передайте `againstNode: true`. До запуска MCP задайте в окружении `WSHCM_COMPARE_HOST`, `WSHCM_COMPARE_USERNAME` и `WSHCM_COMPARE_PASSWORD`. Дополнительно доступны `WSHCM_COMPARE_PORT`, `WSHCM_COMPARE_HTTPS` (`true` или `false`) и `WSHCM_COMPARE_TRANSPORT` (`kestrel` по умолчанию, `soap` по явному выбору. На второй ноде автоустановка отключена). Параметры подключения не передаются в аргументах инструмента. Подключение открывается по требованию.
 
 ## Чтение результата
 

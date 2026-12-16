@@ -8,7 +8,7 @@ import { localStand } from "./stand.mjs";
 test("managed edit preserves bytes and refuses stale or ambiguous patches through real MCP/SOAP", { timeout: 120_000 }, async (t) => {
   const stand = localStand();
   const baseline = new Set(stand.evaluators());
-  const { client, transport } = stand.createClient();
+  const { client, transport } = stand.createClient({ args: ["--transport", "soap"] });
   let owned;
   stand.exec("mkdir", "--", stand.directory);
   t.after(async () => {

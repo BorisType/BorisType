@@ -7,7 +7,7 @@ import { localStand } from "./stand.mjs";
 test("MCP CLI → stdio → SOAP → local HCM filesystem", { timeout: 180_000 }, async (t) => {
   const stand = localStand();
   const baseline = new Set(stand.evaluators());
-  const { client, transport } = stand.createClient();
+  const { client, transport } = stand.createClient({ args: ["--transport", "soap"] });
   let ownedEvaluator;
   let closed = false;
   let failed = false;
@@ -231,7 +231,7 @@ test("MCP CLI → stdio → SOAP → local HCM filesystem", { timeout: 180_000 }
 
   for (const signal of ["SIGTERM", "SIGINT"]) {
     await check(`CLI uses no evaluator before ${signal} plus EOF`, async () => {
-      const { client: signalClient, transport: signalTransport } = stand.createClient();
+      const { client: signalClient, transport: signalTransport } = stand.createClient({ args: ["--transport", "soap"] });
       try {
         await signalClient.connect(signalTransport, { timeout: 35_000 });
         assert.deepEqual(stand.evaluators(), [...baseline]);

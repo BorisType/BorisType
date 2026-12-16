@@ -28,6 +28,8 @@ test("btc logs lists, tails and searches without downloading a file", async (t) 
         fileURLToPath(new URL("../build/index.js", import.meta.url)),
         "logs",
         ...args,
+        "--transport",
+        "soap",
         "--host",
         "127.0.0.1",
         "--port",

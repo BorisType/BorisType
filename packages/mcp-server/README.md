@@ -33,7 +33,7 @@ TypeScript CLI: версия 7 использует новый native compiler �
 
 ## Транспорт HCM
 
-По умолчанию используется SOAP. Флаги `--transport kestrel --transport-install manual` относятся к соединению с HCM. Сам MCP продолжает работать через stdio. Для одноразовой ноды `auto` разрешает установку через административный SOAP при первом обычном вызове. Для общей ноды используйте `manual` и `btc transport install` с соответствующим SDK.
+По умолчанию используется Kestrel. Требуются HCM с .NET 9 и полный администратор. Для прежнего режима задайте `--transport soap` или `WSHCM_TRANSPORT=soap`. Сам MCP продолжает работать через stdio. Для одноразовой ноды `auto` разрешает установку через административный SOAP при первом обычном вызове. Для общей ноды выберите `--transport-install manual` до первого обращения и `btc transport install` с соответствующим SDK.
 
 В режиме Kestrel `wshcm_runtime_status({})` только проверяет поколение. Возможны `active`, `missing` и `conflict`. При `active` проверьте `runtime.registration` и `runtime.restart`. Предупреждения идут в stderr. [Подробная настройка](https://boristype.github.io/BorisType/guides/mcp-server#kestrel).
 
@@ -1030,7 +1030,7 @@ x-local://wt/myapp/src/index.bs   — файл проекта
 | `--package-artifact-directory` | —                         | Абсолютный каталог локальных ZIP и метаданных         | `~/.boristype/package-artifacts` |
 | `--shared-directory`           | —                         | Общий каталог ZIP и XML на машине MCP                 | `~/.boristype/shared`            |
 | `--project-directory`          | —                         | Запасной корень проекта при отсутствии корней клиента | —                                |
-| `--transport`                  | `WSHCM_TRANSPORT`         | `soap` или `kestrel`                                  | `soap`                           |
+| `--transport`                  | `WSHCM_TRANSPORT`         | `soap` или `kestrel`                                  | `kestrel`                        |
 | `--transport-install`          | `WSHCM_TRANSPORT_INSTALL` | `auto` или `manual`                                   | `auto`                           |
 | `--connection-timeout-ms`      | —                         | Deadline setup/probe на HTTP-запрос                   | `5000`                           |
 

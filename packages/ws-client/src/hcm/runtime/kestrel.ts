@@ -127,7 +127,7 @@ function drop_self() {
 }
 
 /** Publish only this npm package's fixed transport; the caller confirms activation over HTTP. */
-export async function provisionKestrelComponent(soap: WshcmClient, options: WshcmRequestOptions = {}) {
+export async function stageKestrelComponent(soap: WshcmClient, options: WshcmRequestOptions = {}) {
   await soap.initialize(options);
   const admin = { eval: (script: string) => runOnce(soap, script, options) };
   if ((await admin.eval("return true;")) !== true) throw new Error("CLI installation requires an authenticated full administrator");

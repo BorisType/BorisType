@@ -1,12 +1,14 @@
+import { WshcmClient, provisionKestrelComponent } from "../build/index.js";
+import { createServer } from "node:http";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { provisionKestrelComponent, getBundledKestrelIdentity } from "../build/hcm/runtime/kestrel.js";
+import { stageKestrelComponent, getBundledKestrelIdentity } from "../build/hcm/runtime/kestrel.js";
 import { installerFixture } from "./helpers/kestrel.mjs";
 
 test("expired or denied provisioning removes the admission module without sending installer bytes", async () => {
   for (const config of [{ age: 121 }, { age: -1 }, { admin: false }]) {
     const { soap, files, uploads } = installerFixture(() => assert.fail("unexpected installation"), config);
-    await assert.rejects(provisionKestrelComponent(soap), /admin|expired/i);
+    await assert.rejects(stageKestrelComponent(soap), /admin|expired/i);
     assert.equal(uploads.length, 1);
     assert.doesNotMatch(uploads[0], /[A-Za-z0-9+/]{200}/);
     assert.equal(files.size, 0);
@@ -24,11 +26,39 @@ test("fixed bootstrap is deleted before staging, even if the response is lost", 
       if (lost) throw new Error("Unacknowledged publication");
       return { status: "restart_required", installedTransportId: transportId, installedBuildId: buildId, changed: true };
     });
-    const attempt = provisionKestrelComponent(soap);
+    const attempt = stageKestrelComponent(soap);
     if (lost) await assert.rejects(attempt, /Unacknowledged publication/);
     else assert.equal((await attempt).installedBuildId, expected.buildId);
     assert.equal(stages, 1);
     assert.equal(uploads.length, 3);
     assert.equal(files.size, 0);
   }
+});
+
+test("explicit provisioning uses SOAP once even with the default client in manual mode", async (t) => {
+  const requests = [];
+  const server = createServer((req, res) => {
+    requests.push(req.url);
+    res.end();
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  t.after(() => server.close());
+  const client = new WshcmClient({
+    host: "127.0.0.1",
+    port: server.address().port,
+    username: "test",
+    password: "test",
+    overHttps: false,
+    transportInstall: "manual",
+  });
+  let stages = 0;
+  const { soap } = installerFixture(({ transportId, buildId }) => {
+    stages++;
+    return { status: "active", installedTransportId: transportId, installedBuildId: buildId, changed: true };
+  });
+  t.mock.method(WshcmClient.prototype, "callMethod", soap.callMethod);
+  assert.equal((await provisionKestrelComponent(client)).status, "active");
+  assert.equal(stages, 1);
+  assert.deepEqual(requests, ["/spxml_web/main.htm"]);
+  assert.ok(client.createEvaluator().directFileCall);
 });

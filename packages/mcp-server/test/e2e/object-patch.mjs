@@ -52,7 +52,7 @@ test("partial XML patch through built CLI, stdio and native SOAP", { timeout: 18
     const client = new Client({ name: "boristype-object-patch-e2e", version: "1.0.0" }, { supportedProtocolVersions: ["2025-11-25"] });
     const transport = new StdioClientTransport({
       command: process.execPath,
-      args: [fileURLToPath(new URL("packages/mcp-server/build/cli.js", root))],
+      args: [fileURLToPath(new URL("packages/mcp-server/build/cli.js", root)), "--transport", "soap"],
       env: {
         NODE_USE_ENV_PROXY: "0",
         WSHCM_HOST: process.env.WSHCM_HOST ?? "localhost",

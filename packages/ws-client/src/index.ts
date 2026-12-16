@@ -1,10 +1,10 @@
 /**
- * WSHCM Client - клиент для работы с WebSoft HCM через SP-XML API
+ * WSHCM Client - клиент для работы с WebSoft HCM через Kestrel или SOAP
  *
  * @module wshcm
  */
 
-export { WshcmClient } from "./client.js";
+export { WshcmClient, provisionKestrelComponent } from "./client.js";
 export { Evaluator, type EvaluatorInitializeOptions } from "./evaluator.js";
 export { executeXQuery } from "./xquery.js";
 export type { XQueryOptions, XQueryResult } from "./xquery.js";
@@ -54,6 +54,6 @@ export * from "./hcm/packages/schemas.js";
 export type * from "./hcm/packages/contracts.js";
 export type { PackageArtifact } from "./hcm/packages/artifacts.js";
 export type * from "./hcm/packages/service.js";
-export { provisionKestrelComponent, getBundledKestrelIdentity } from "./hcm/runtime/kestrel.js";
+export { getBundledKestrelIdentity } from "./hcm/runtime/kestrel.js";
 
 export type { TransportStatus } from "./hcm/runtime/kestrel.js";

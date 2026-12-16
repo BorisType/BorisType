@@ -1,3 +1,7 @@
+import { DeploySession } from "../build/core/pushing/session.js";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { liveTransport } from "../../ws-client/test/helpers/kestrel.mjs";
 import { getBundledKestrelIdentity } from "../../ws-client/build/hcm/runtime/kestrel.js";
 import assert from "node:assert/strict";
@@ -29,7 +33,7 @@ async function fixture(t, handle) {
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   t.after(() => new Promise((done) => server.close(done)));
-  const connection = ["--transport", "kestrel", "--host", "127.0.0.1", "--port", String(server.address().port)];
+  const connection = ["--host", "127.0.0.1", "--port", String(server.address().port)];
   function run(args, stdin = "") {
     return new Promise((resolve, reject) => {
       const proc = execFile(process.execPath, [cli, "files", ...args], { timeout: 10000 }, (error, stdout, stderr) =>
@@ -152,4 +156,35 @@ test("files read returns exact text and JSON metadata, and search retains its co
   ]);
   assert.deepEqual(JSON.parse(found.stdout), { root, apiVersion: 2, ...search });
   assert.deepEqual(calls.at(-1).options, { pattern: "*.txt", excludePatterns: ["vendor/**"], query: "Я", maxEntries: 10 });
+});
+
+test("a push with no transport uses direct upload once even when the reply is lost", async (t) => {
+  const identity = await getBundledKestrelIdentity();
+  const requests = [];
+  const server = createServer((req, res) => {
+    requests.push(req.url);
+    if (req.url === transportPath + "/status") {
+      return res.writeHead(200, { "x-boristype-transport": "1" }).end(JSON.stringify(liveTransport(identity)));
+    }
+    req.resume();
+    res.destroy();
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const dir = await mkdtemp(join(tmpdir(), "btc-default-push-"));
+  const session = new DeploySession({
+    https: false,
+    host: "127.0.0.1",
+    port: server.address().port,
+    username: "fixture",
+    password: "fixture",
+  });
+  t.after(async () => {
+    await session.close();
+    server.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  await writeFile(join(dir, "file.txt"), "hello");
+  await session.initialize();
+  await assert.rejects(session.push(dir), /socket hang up|network|ECONNRESET|request failed/i);
+  assert.deepEqual(requests, [transportPath + "/status", transportPath + "/files"]);
 });

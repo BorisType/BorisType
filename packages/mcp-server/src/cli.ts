@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { WshcmClient } from "@boristype/ws-client";
 import { resolve } from "node:path";
 import { Option, program } from "commander";
 import { startServer } from "./server.js";
@@ -16,7 +17,7 @@ function comparison() {
     WSHCM_COMPARE_USERNAME: username,
     WSHCM_COMPARE_PASSWORD: password,
     WSHCM_COMPARE_HTTPS: https,
-    WSHCM_COMPARE_TRANSPORT: transport = "soap",
+    WSHCM_COMPARE_TRANSPORT: transport = WshcmClient.defaultTransport,
   } = process.env;
   if (!host) return;
   if (!username || !password) throw new Error("Set separate WSHCM_COMPARE_USERNAME and WSHCM_COMPARE_PASSWORD for comparison");
@@ -42,7 +43,12 @@ program
   .requiredOption("--username <username>", "Username for authentication", process.env["WSHCM_USERNAME"] ?? "user1")
   .requiredOption("--password <password>", "Password for authentication", process.env["WSHCM_PASSWORD"] ?? "user1")
   .option("--https", "Use HTTPS instead of HTTP", process.env["WSHCM_HTTPS"] === "true")
-  .addOption(new Option("--transport <name>", "HCM transport").choices(["soap", "kestrel"]).env("WSHCM_TRANSPORT").default("soap"))
+  .addOption(
+    new Option("--transport <name>", "HCM transport")
+      .choices(["soap", "kestrel"])
+      .env("WSHCM_TRANSPORT")
+      .default(WshcmClient.defaultTransport),
+  )
   .addOption(
     new Option("--transport-install <mode>", "Kestrel installation policy")
       .choices(["auto", "manual"])

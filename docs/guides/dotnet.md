@@ -7,7 +7,7 @@ API 2 несовместим с alpha.3 / API 1; комплект поставл
 
 Для XQuery и работы с XML документов эта DLL не нужна.
 
-При выборе [Kestrel в CLI, MCP или SDK](./kestrel.md) файловые запросы обслуживает
+По умолчанию в [CLI, MCP и SDK через Kestrel](./kestrel.md) файловые запросы обслуживает
 сборка `BorisType.CliTransport.<transportId>.dll`
 по маршруту `/api/boristype/builds/<transportId>/files`. Состояние этого компонента показывает
 [`btc transport status`](../reference/cli/transport-status.md).

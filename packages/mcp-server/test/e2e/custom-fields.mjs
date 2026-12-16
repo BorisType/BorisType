@@ -23,6 +23,7 @@ test("custom field definitions work through stdio and preserve the shared regist
   const common = { objectType: "subdivision" };
   const { client, transport } = stand.createClient();
   const hcm = new WshcmClient({
+    transport: "soap",
     host: stand.host,
     port: 80,
     overHttps: false,
@@ -473,7 +474,7 @@ return EncodeJson(EncodeJson(root.Xml == custom_templates.Xml));
       image: stand.image,
       imageId: stand.imageId,
       templateId,
-      carrier: "CLI/stdio/SOAP",
+      carrier: "CLI/stdio/Kestrel",
       verified:
         "preview, save, advanced settings, visibility evaluation, page access, rename, order, conflict, template discovery and removal, no-op",
     }),

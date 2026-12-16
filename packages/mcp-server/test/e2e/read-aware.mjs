@@ -7,8 +7,8 @@ import { localStand } from "./stand.mjs";
 test("read grants, line ranges and nine file tools on the local C runtime", { timeout: 120000 }, async (t) => {
   const stand = localStand();
   const baseline = new Set(stand.evaluators());
-  const first = stand.createClient();
-  const second = stand.createClient();
+  const first = stand.createClient({ args: ["--transport", "soap"] });
+  const second = stand.createClient({ args: ["--transport", "soap"] });
   stand.exec("mkdir", "--", stand.directory);
   t.after(async () => {
     const errors = [];

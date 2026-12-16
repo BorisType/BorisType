@@ -8,7 +8,7 @@ import { localStand } from "./stand.mjs";
 test("MCP search → BS path resolver → installed .NET DLL", { timeout: 120_000 }, async (t) => {
   const stand = localStand();
   const baseline = new Set(stand.evaluators());
-  const { client, transport } = stand.createClient();
+  const { client, transport } = stand.createClient({ args: ["--transport", "soap"] });
   let owned;
   stand.exec("mkdir", "-p", "--", `${stand.directory}/sub`, `${stand.directory}/vendor`);
   t.after(async () => {

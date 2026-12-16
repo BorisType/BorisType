@@ -32,11 +32,12 @@ test("SOAP response preserves UTF-8 characters split across HTTP chunks", { time
     username: "fixture",
     password: "fixture",
     requestTimeout: 2000,
+    transport: "soap",
   });
   assert.equal(await client.callMethod("tools", "fixture"), expected);
 });
 
-async function fixture(t, handler, transport) {
+async function fixture(t, handler, transport = "soap") {
   const server = createServer((request, response) => {
     request.resume();
     handler(request, response);
@@ -321,7 +322,7 @@ test("Kestrel v1 RPC requires a matching component and never sends session cooki
   assert.equal(calls, 2);
 });
 
-test("Kestrel files use the direct endpoint before evaluator setup and never retry via RPC", async (t) => {
+test("default Kestrel files use the direct endpoint before evaluator setup and never retry via RPC", async (t) => {
   const identity = await getBundledKestrelIdentity();
   const requests = [];
   const server = createServer(async (req, res) => {
@@ -344,7 +345,6 @@ test("Kestrel files use the direct endpoint before evaluator setup and never ret
     username: "test",
     password: "test",
     overHttps: false,
-    transport: "kestrel",
   });
   const files = new WshcmApi(client.createEvaluator()).files;
   const path = "x-local://data_local/project";
@@ -422,7 +422,7 @@ test("concurrent initializations share one node check, and probing a missing nod
   assert.deepEqual(paths, [transportPath + "/status", transportPath + "/status"]);
 });
 
-test("a status denial, unavailable node or unrelated HTTP handler never initiates installation or a write", async (t) => {
+test("default Kestrel never falls back to SOAP on denial, an unavailable node or an unrelated HTTP handler", async (t) => {
   let status = 0;
   const paths = [];
   const server = createServer((req, res) => {
@@ -432,7 +432,6 @@ test("a status denial, unavailable node or unrelated HTTP handler never initiate
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   t.after(() => new Promise((done) => server.close(done)));
   const c = new WshcmClient({
-    transport: "kestrel",
     host: "127.0.0.1",
     port: server.address().port,
     overHttps: false,

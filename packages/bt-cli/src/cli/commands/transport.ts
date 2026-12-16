@@ -1,4 +1,4 @@
-import { getBundledKestrelIdentity, provisionKestrelComponent, WshcmClient, WshcmRequestError } from "@boristype/ws-client";
+import { getBundledKestrelIdentity, WshcmClient, WshcmRequestError } from "@boristype/ws-client";
 import { resolvePushConnectionOptions, warnTemporaryRegistration } from "../../core/pushing/config";
 import type { PushCommandOptions } from "../../core/pushing/types";
 
@@ -6,10 +6,9 @@ const shortId = (id: string) => id.slice(0, 12);
 
 export async function transportCommand(action: "install" | "status", options: PushCommandOptions & { json?: boolean }) {
   const { https, ...connection } = resolvePushConnectionOptions(process.cwd(), options);
-  const base = { ...connection, overHttps: https };
   const expected = await getBundledKestrelIdentity();
-  const client = new WshcmClient({ ...base, transport: "kestrel", transportInstall: "manual" });
-  const receipt = action === "install" ? await provisionKestrelComponent(new WshcmClient({ ...base, transport: "soap" })) : undefined;
+  const client = new WshcmClient({ ...connection, overHttps: https, transport: "kestrel", transportInstall: "manual" });
+  const receipt = action === "install" ? await client.installKestrel() : undefined;
   let current;
   try {
     current = await client.getTransportStatus();

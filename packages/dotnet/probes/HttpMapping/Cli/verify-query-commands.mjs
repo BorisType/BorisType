@@ -14,7 +14,7 @@ const { WSHCM_HOST: host, WSHCM_USERNAME: username, WSHCM_PASSWORD: password } =
 assert.ok(host && username && password, "Set WSHCM_HOST, WSHCM_USERNAME and WSHCM_PASSWORD for the disposable node");
 const port = Number(process.env.WSHCM_PORT || 80);
 const overHttps = process.env.WSHCM_HTTPS === "true";
-const control = new WshcmClient({ host, port, overHttps, username, password });
+const control = new WshcmClient({ transport: "soap", host, port, overHttps, username, password });
 const evaluator = control.createEvaluator();
 const cli = fileURLToPath(new URL("../../../../bt-cli/build/index.js", import.meta.url));
 const run = promisify(execFile);

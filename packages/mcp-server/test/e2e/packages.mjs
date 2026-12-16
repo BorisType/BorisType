@@ -39,7 +39,7 @@ test(
       password: process.env.WSHCM_PASSWORD,
       requestTimeout: 60000,
     };
-    const soap = new WshcmClient(options);
+    const soap = new WshcmClient({ ...options, transport: "soap" });
     const e = soap.createEvaluator();
     const ev = async (code) => JSON.parse(await e.eval(code));
     const client = new Client({ name: "package-native-acceptance", version: "1" }, { supportedProtocolVersions: ["2025-11-25"] });
@@ -47,7 +47,7 @@ test(
     t.after(() => rm(exportDirectory, { recursive: true, force: true }));
     const transport = new StdioClientTransport({
       command: process.execPath,
-      args: [fileURLToPath(new URL("../../build/cli.js", import.meta.url)), "--shared-directory", exportDirectory],
+      args: [fileURLToPath(new URL("../../build/cli.js", import.meta.url)), "--transport", "soap", "--shared-directory", exportDirectory],
       env: {
         ...process.env,
         NODE_USE_ENV_PROXY: "0",

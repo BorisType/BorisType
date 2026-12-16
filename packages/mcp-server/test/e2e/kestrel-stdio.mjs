@@ -17,9 +17,8 @@ assert.notEqual(second.transportId, first.transportId);
 
 const stand = localStand();
 const helpers = stand.evaluators();
-const args = ["--transport", "kestrel", "--transport-install", "auto"];
-const old = stand.createClient({ args });
-const newer = stand.createClient({ args, entry: resolve(checkout, "packages/mcp-server/build/cli.js") });
+const old = stand.createClient();
+const newer = stand.createClient({ entry: resolve(checkout, "packages/mcp-server/build/cli.js") });
 const docker = (cmd) => execFileSync("docker", [cmd, stand.container], { timeout: 60000 });
 
 async function ready() {
@@ -67,7 +66,6 @@ async function transfer() {
     overHttps: false,
     username: process.env.WSHCM_E2E_USERNAME,
     password: process.env.WSHCM_E2E_PASSWORD,
-    transport: "kestrel",
     transportInstall: "manual",
   });
   const upload = sdk.createEvaluator().directFileCall;
