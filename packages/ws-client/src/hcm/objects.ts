@@ -6,7 +6,7 @@ import { LocalFileError } from "./local-file-access.js";
 import { z } from "zod";
 import type { WshcmEvaluator } from "./types.js";
 import { buildScript } from "./load.js";
-import { inspectObjectPatchXml, inspectObjectXml, objectRequestBytes, objectXmlBytes } from "./object-xml.js";
+import { projectDeclaration, inspectObjectPatchXml, inspectObjectXml, objectRequestBytes, objectXmlBytes } from "./object-xml.js";
 import { ObjectReadState, type ObjectSnapshot } from "./object-state.js";
 import { editPage } from "./page-edit.js";
 import { readPageTree, type PageTree } from "./page-tree.js";
@@ -268,6 +268,15 @@ export class WshcmObjects {
       const { snapshot, output } = await this.readObject(input, args);
       return { ...output, readToken: this.reads.record(snapshot) };
     });
+  }
+
+  async pull(input: Input<"pull">) {
+    const { id } = wshcmSchemas.objects.pull.parse(input);
+    const { snapshot, output } = await this.readObject({ id }, { id });
+    const { root, xml, formUrl } = snapshot;
+    const declaration = projectDeclaration(xml, root, id, formUrl);
+    const file = await this.files.publishDeclaration(root, id, declaration);
+    return { id, root, formUrl, revision: output.revision, file };
   }
 
   async getById(input: ByIdInput<"get">) {

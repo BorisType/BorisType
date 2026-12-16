@@ -93,6 +93,27 @@ export class TransferFiles {
     return location;
   }
 
+  async publishDeclaration(objectType: string, id: string, xml: string) {
+    const path = join("objects", objectType, id + ".xml");
+    const location = await this.locate("objects", path, "Export");
+    if (location.storage !== "project") throw denied("Export", "Expected a project directory");
+    let current = location.root;
+    for (const segment of ["objects", objectType]) {
+      current = join(current, segment);
+      await withParent({ root: location.root, path: current }, async (anchor, verify) => {
+        const dir = join(anchor, segment);
+        try {
+          await mkdir(dir, { mode: 0o700 });
+        } catch (error) {
+          if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+        }
+        if (!(await lstat(dir)).isDirectory()) throw denied("Export", "Expected a project folder without links");
+        await verify();
+      });
+    }
+    return this.publish(await this.destination("objects", location.path), { xml });
+  }
+
   async readXml(input: string) {
     const location = await this.locate("objects", input, "Import");
     const source = await openTransferSource(location.path, "objects", location.root);

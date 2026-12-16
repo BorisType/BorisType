@@ -118,6 +118,11 @@ function printLinks(page: ObjectLinksResult, options: Options) {
 export function registerObjectManagement(objects: Command, remoteOptions: (command: Command) => Command) {
   const command = (name: string, description: string) =>
     remoteOptions(objects.command(name).description(description)).option("--json", "Print structured JSON");
+  command("pull <id>", "Write a new project declaration to objects/<type>/<id>.xml").action(async (id, options) => {
+    const input = wshcmSchemas.objects.pull.parse({ id });
+    const result = await withPlatformApi(options, (api) => api.objects.pull(input), "direct");
+    console.log(options.json ? jsonOutput(result) : result.file.path);
+  });
   command("references <id>", "List outgoing XMD and template references with field paths")
     .option("--depth <number>", "Levels of outgoing references (1-5, default 1)", Number)
     .option("--max-objects <number>", "Maximum documents to inspect (1-50, default 25)", Number)

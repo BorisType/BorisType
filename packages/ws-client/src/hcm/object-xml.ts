@@ -59,7 +59,25 @@ function patchDate(text: string): string {
   return clock;
 }
 
-type Identity = { formUrl?: string; id?: string };
+type Identity = { formUrl?: string; id?: string; omitAudit?: (start: number, end: number) => void };
+
+/** Preserve original entities, CDATA, whitespace and hexadecimal IDs. Only root doc_info belongs to the platform. */
+export function projectDeclaration(xml: string, root: string, id: string, formUrl: string) {
+  let audit: { start: number; end: number } | undefined;
+  const doc = inspectObjectXml(xml, {
+    id,
+    formUrl,
+    omitAudit(start, end) {
+      if (audit) throw new Error("Duplicate doc_info");
+      audit = { start, end };
+    },
+  });
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(root) || doc.root !== root) throw new Error("Unexpected declaration root");
+  if (!audit) return xml;
+  const before = xml.slice(0, audit.start);
+  const after = xml.slice(audit.end);
+  return before.replace(/(?:\r?\n)[ \t]*$/, "") + after;
+}
 type Inspection<T> = { root: string; id?: string; formUrl?: string; nodes: T[] };
 
 /** Validate strict XML 1.0 and identity; collect only bounded native validation metadata. */
@@ -94,6 +112,11 @@ function inspect(xml: string, identity: Identity, patch: boolean): Inspection<Ob
   parser.on("xmldecl", (declaration) => {
     if (declaration.version !== "1.0") throw new Error("Only XML 1.0 is supported");
   });
+  let auditStart = -1;
+  if (identity.omitAudit)
+    parser.on("opentagstart", (tag) => {
+      if (stack.length === 1 && tag.name === "doc_info") auditStart = xml.lastIndexOf("<", parser.position - 1);
+    });
   parser.on("opentag", (tag) => {
     if (nodes.length >= 8192) throw new Error("XML element limit: at most 8192 elements");
     if (stack.length >= 64) throw new Error("XML depth limit: at most 64 levels");
@@ -143,6 +166,10 @@ function inspect(xml: string, identity: Identity, patch: boolean): Inspection<Ob
   });
   parser.on("closetag", () => {
     const { node, children } = stack.pop()!;
+    if (stack.length === 1 && auditStart >= 0) {
+      identity.omitAudit!(auditStart, parser.position);
+      auditStart = -1;
+    }
     const text = trimXmlSpace(node.text);
     node.hasText = text.length > 0;
     const integer = node.hasText ? integerValue(text) : undefined;

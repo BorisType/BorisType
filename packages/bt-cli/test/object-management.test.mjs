@@ -205,3 +205,21 @@ test("types and data-types preserve paging, catalog forms, and both sides of a r
     { offset: 0, limit: 100, objectType: "", primaryObjectType: "collaborator", secondaryObjectType: "cost_center" },
   ]);
 });
+
+test("objects pull creates a guarded project declaration at the exact decimal ID", async (t) => {
+  const raw = "<cost_center><id>0xFFFFFFFFFFFFFFFD</id><name>А &amp; Б</name><doc_info><name>service</name></doc_info></cost_center>";
+  const { run, dir, requests } = await fixture(t, () => ({ ...snapshot, xml: raw }));
+  const result = JSON.parse((await run("pull", id, "--json")).stdout);
+  const path = join(dir, "objects", "cost_center", id + ".xml");
+  assert.equal(result.file.path, path);
+  assert.equal(result.id, id);
+  assert.equal("readToken" in result, false);
+  assert.equal(await readFile(path, "utf8"), raw.replace("<doc_info><name>service</name></doc_info>", ""));
+  await writeFile(path, "my changes");
+  await assert.rejects(run("pull", id), /already exists/);
+  assert.equal(await readFile(path, "utf8"), "my changes");
+  assert.deepEqual(
+    requests.map((r) => r.operation),
+    ["get_object", "get_object"],
+  );
+});
