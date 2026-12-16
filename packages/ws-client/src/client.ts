@@ -239,7 +239,7 @@ export class WshcmClient {
   }
 
   private readonly callPlatform: DirectPlatformCall = async (route, input) => {
-    if (!["objects/mutate", "xquery", "agents/run", "custom-fields", "packages"].includes(route))
+    if (!["objects/mutate", "xquery", "agents/run", "resources/inspect", "custom-fields", "packages"].includes(route))
       throw new WshcmDispatchError("Unknown direct platform operation", false);
     const payload = JSON.stringify(input);
     let response;

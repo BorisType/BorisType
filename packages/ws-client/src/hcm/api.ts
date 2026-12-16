@@ -1,3 +1,4 @@
+import { inspectResource, type ResourceInspection } from "./resources.js";
 import { WshcmRuntimeError } from "./runtime/contracts.js";
 import { WshcmRuntime, type WshcmRuntimeOptions } from "./runtime/runtime.js";
 import type { z } from "zod";
@@ -56,6 +57,11 @@ export class WshcmApi {
   /** Read the native About report; includeReport opts into the full unredacted text. */
   systemInfo(input: z.input<typeof wshcmSchemas.systemInfo> = {}): Promise<SystemInfoResult> {
     return getSystemInfo(this.evaluator, input);
+  }
+
+  /** Compare LoadUrlData with the same node's file. The provider may populate SQL on read. */
+  inspectResource(input: z.input<typeof wshcmSchemas.inspectResource>): Promise<ResourceInspection> {
+    return inspectResource(this.evaluator, input);
   }
 
   /** Execute BorisScript once and project its return value, including XML documents. */

@@ -72,6 +72,7 @@ export default defineConfig({
               { text: "run_agent", link: "/reference/mcp/wshcm_run_agent" },
               { text: "list_logs", link: "/reference/mcp/wshcm_list_logs" },
               { text: "read_log", link: "/reference/mcp/wshcm_read_log" },
+              { text: "inspect_resource", link: "/reference/mcp/wshcm_inspect_resource" },
             ],
           },
           {
@@ -166,6 +167,7 @@ export default defineConfig({
               { text: "logs list", link: "/reference/cli/logs-list" },
               { text: "logs tail", link: "/reference/cli/logs-tail" },
               { text: "logs search", link: "/reference/cli/logs-search" },
+              { text: "resources inspect", link: "/reference/cli/resources-inspect" },
             ],
           },
           {

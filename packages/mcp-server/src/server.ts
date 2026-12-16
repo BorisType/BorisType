@@ -19,6 +19,7 @@ import {
   registerObjectTools,
   registerPackageTools,
   registerRuntimeStatusTool,
+  registerResourceTool,
   registerLogTools,
   registerSystemInfoTool,
   registerExecuteTool,
@@ -79,6 +80,7 @@ export function createServer(
   registerPackageTools(server, api);
   registerRuntimeStatusTool(server, api, kestrel, options.connectionTimeoutMs);
   registerLogTools(server, api);
+  registerResourceTool(server, api);
   registerSystemInfoTool(server, api);
   registerExecuteTool(server, api);
   registerRunAgentTool(server, api);

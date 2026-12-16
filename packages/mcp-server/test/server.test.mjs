@@ -81,6 +81,7 @@ test("MCP advertises its implemented tools", async (t) => {
     "wshcm_get_system_info",
     "wshcm_import_package",
     "wshcm_inspect_package",
+    "wshcm_inspect_resource",
     "wshcm_list_directory",
     "wshcm_list_logs",
     "wshcm_list_object_data_types",
@@ -142,12 +143,26 @@ test("MCP advertises its implemented tools", async (t) => {
           wshcm_xquery: "query",
           wshcm_move_file: "source",
           wshcm_read_log: "name",
+          wshcm_inspect_resource: "url",
           wshcm_execute: "code",
           wshcm_run_agent: "agentId",
         }[tool.name] ?? "path",
       ),
     );
   }
+});
+
+test("resource inspection warns about possible SQL hydration and shows only requested content", async (t) => {
+  const client = await connect(t, () =>
+    JSON.stringify({ node: "demo", logical: { status: "ok", data: "YWJj" }, physical: { status: "missing" } }),
+  );
+  const name = "wshcm_inspect_resource";
+  const tool = (await client.listTools()).tools.find((t) => t.name === name);
+  assert.equal(tool.annotations.readOnlyHint, false);
+  const args = { url: "x-local://wt_data/demo.txt" };
+  const call = async (a) => JSON.parse((await client.callTool({ name, arguments: a })).content[0].text);
+  assert.equal((await call(args)).logical.content, undefined);
+  assert.equal((await call({ ...args, includeContent: true })).logical.content, "abc");
 });
 
 test("log tools use bounded file ranges, return a cursor and reject paths", async (t) => {
