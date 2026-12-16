@@ -73,11 +73,11 @@ export function localStand() {
       assert.match(name, /^unsafe_eval_[a-zA-Z0-9]{32}\.bs$/);
       exec("rm", "--", `${base}/${name}`);
     },
-    createClient() {
+    createClient({ entry = fileURLToPath(new URL("../../build/cli.js", import.meta.url)), args = [] } = {}) {
       const client = new Client({ name: "boristype-hcm-e2e", version: "1.0.0" }, { supportedProtocolVersions: ["2025-11-25"] });
       const transport = new StdioClientTransport({
         command: process.execPath,
-        args: [fileURLToPath(new URL("../../build/cli.js", import.meta.url))],
+        args: [entry, ...args],
         env: {
           NODE_USE_ENV_PROXY: "0",
           WSHCM_HOST: addresses[0],
