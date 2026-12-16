@@ -47,9 +47,10 @@ async function openSession(t, port, ...args) {
   return { client, call, transport, stderr: () => stderr };
 }
 
+// HCM 2025.2.1333 after container recreation (#116) returns a standalone Fault without the module name.
+const missingModuleFault = "<Fault><faultcode>Server</faultcode><faultstring>Internal Server Error</faultstring></Fault>";
 function missingModule(res) {
-  res.writeHead(500);
-  res.end(fault.replace("Native fixture diagnostic", "Evaluator module missing"));
+  res.writeHead(500, { "content-type": "application/soap+xml; charset=utf-8" }).end(missingModuleFault);
 }
 
 async function openOwnedHelperBackend(t) {
@@ -222,7 +223,7 @@ for (const [name, response] of [
   });
 }
 
-test("CLI authentication, network, timeout and HTTP probe failures skip helper upload", { timeout: 6000 }, async (t) => {
+test("CLI authentication, network, timeout and non-SOAP HTTP probe failures skip helper upload", { timeout: 6000 }, async (t) => {
   const { client, hcm, requests, execute } = await openOwnedHelperFixture(t, "--connection-timeout-ms", "300");
   await execute();
   const ownUrl = hcm.installed;
@@ -230,6 +231,7 @@ test("CLI authentication, network, timeout and HTTP probe failures skip helper u
     ["authentication", (res) => res.writeHead(403).end()],
     ["network", (res) => res.destroy()],
     ["timeout", () => {}],
+    ["http", (res) => res.writeHead(500, { "content-type": "text/html" }).end(missingModuleFault)],
     ["http", (res) => res.writeHead(503).end("secret-body")],
   ]) {
     hcm.probe = (_url, res) => response(res);
@@ -240,7 +242,7 @@ test("CLI authentication, network, timeout and HTTP probe failures skip helper u
   await client.close();
   assert.deepEqual(
     requests.slice(3),
-    ["probe", "probe", "probe", "probe", "cleanup"].map((method) => [method, ownUrl]),
+    ["probe", "probe", "probe", "probe", "probe", "cleanup"].map((method) => [method, ownUrl]),
   );
 });
 
