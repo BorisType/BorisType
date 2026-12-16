@@ -36,6 +36,7 @@ internal static class ObjectReadEndpoint
                 AdminAccess.BindAuthor(scope, actor);
                 json = operation switch
                 {
+                    "page_tree" => ReadLibrary(scope, "objects.bs", "BtPageTree", input.GetRawText()),
                     "object_links" => ReadLibrary(scope,"objects.bs","BtObjectLinks",input.GetRawText()),
                     "get_form" => ReadForm(scope, Text(input, "formUrl")!),
                     "get_object" => ReadObject(scope, Text(input, "id")!),
@@ -82,7 +83,7 @@ internal static class ObjectReadEndpoint
     private static bool ValidRequest(JsonElement input, out string? op)
     {
         op = input.ValueKind == JsonValueKind.Object ? Text(input, "operation") : null;
-        if (op == "get_object") return ValidId(Text(input, "id"));
+        if (op is "get_object" or "page_tree") return ValidId(Text(input, "id"));
         if (op == "object_links") return ValidLinks(input);
         if (op == "get_form") return ValidFormUrl(Text(input, "formUrl"));
         if (op is not ("list_types" or "list_data_types") ||

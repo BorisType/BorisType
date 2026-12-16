@@ -88,6 +88,7 @@ export default defineConfig({
               { text: "patch_object", link: "/reference/mcp/wshcm_patch_object" },
               { text: "copy_object", link: "/reference/mcp/wshcm_copy_object" },
               { text: "copy_page_type", link: "/reference/mcp/wshcm_copy_page_type" },
+              { text: "get_page_tree", link: "/reference/mcp/wshcm_get_page_tree" },
               { text: "save_object", link: "/reference/mcp/wshcm_save_object" },
               { text: "delete_object", link: "/reference/mcp/wshcm_delete_object" },
             ],
@@ -181,6 +182,7 @@ export default defineConfig({
               { text: "objects copy", link: "/reference/cli/objects-copy" },
               { text: "objects trash", link: "/reference/cli/objects-trash" },
               { text: "page-types copy", link: "/reference/cli/page-types-copy" },
+              { text: "page-types tree", link: "/reference/cli/page-types-tree" },
             ],
           },
           {

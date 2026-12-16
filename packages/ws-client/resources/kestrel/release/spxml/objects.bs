@@ -1125,6 +1125,92 @@ function BtObjectLinks(json) {
     return EncodeJson(state);
 }
 
+function BtPageId(field) {
+    return field.HasValue && field.Value != 0 ? StrInt(field.Value) : null;
+}
+
+function BtPageSettings(root, defaults, state) {
+    var settings = [];
+    var v;
+    var key;
+    var layout;
+    var value;
+    var entry;
+    for (v in root.wvars) {
+        key = v.name.Value;
+        layout = key == 'macro_stack_vertical.__service__zones' || key == 'macro_stack_horizontal.__service__zones' ||
+            key == 'macro_tabs.__service__zones' || key == 'block_container.owt_id';
+        if (defaults && !layout) continue;
+        value = v.value.HasValue ? v.value.Value : '';
+        if (ArrayCount(settings) >= 512 || StrLen(value) > (layout ? 65536 : 16384)) {
+            state.limited = true;
+            continue;
+        }
+        entry = {name:key,type:v.type.Value,value:value};
+        state.bytes += StrLen(EncodeJson(entry));
+        if (state.bytes > 160000) {
+            state.limited = true;
+            break;
+        }
+        settings.push(entry);
+    }
+    return settings;
+}
+
+function BtPageTree(json) {
+    var request = ParseJson(json);
+    var page = OpenDoc(UrlFromDocID(Int(request.id)));
+    if (StrInt(page.DocID) != request.id || page.TopElem.Name != 'web_mode') throw 'Expected web_mode';
+    var root = page.TopElem;
+    var code = root.code.Value;
+    if (code == null || code == '') throw 'Page has no code';
+    var literal = XQueryLiteral(code);
+    var pages = ArraySelectAll(ArrayRange(XQuery("for $p in web_modes where $p/code = " + literal + " return $p/Fields('id')"),0,2));
+    if (ArrayCount(pages) != 1 || StrInt(pages[0].id.Value) != request.id) throw 'Ambiguous page code';
+    var result = {id:request.id,code:code,name:String(root.name),useFcache:(root.use_fcache.Value == true),
+        blocks:[],templates:[],unreadableIds:[],limited:false,bytes:0};
+    var rows = ArraySelectAll(ArrayRange(XQuery("for $x in override_web_templates where $x/mode = " + literal + " order by $x/weight return $x/Fields('id')"),0,257));
+    var row;
+    var doc;
+    var t;
+    var key;
+    var ref;
+    var seen = {};
+    var shared;
+    var c;
+    for (row in rows) {
+        if (ArrayCount(result.blocks) >= 256) {
+            result.limited = true;
+            break;
+        }
+        key = StrInt(row.id);
+        try {
+            doc = OpenDoc(UrlFromDocID(row.id));
+            t = doc.TopElem;
+            if (StrInt(doc.DocID) != key || t.Name != 'override_web_template' || t.mode.Value != code) throw 'Wrong block';
+            ref = BtPageId(t.custom_web_template_id);
+            result.blocks.push({id:key,code:String(t.code),zone:String(t.zone),weight:t.weight.Value,
+                enabled:t.is_enabled.Value,parentId:BtPageId(t.parent_id),templateId:ref,siteId:BtPageId(t.site_id),
+                designId:BtPageId(t.web_design_id),settings:BtPageSettings(t,false,result)});
+        } catch (err) {
+            result.unreadableIds.push(key);
+            continue;
+        }
+        if (ref == null || seen.HasProperty(ref)) continue;
+        seen.SetProperty(ref,true);
+        try {
+            shared = OpenDoc(UrlFromDocID(Int(ref)));
+            c = shared.TopElem;
+            if (StrInt(shared.DocID) != ref || c.Name != 'custom_web_template') throw 'Wrong shared template';
+            result.templates.push({id:ref,code:String(c.code),name:String(c.name),enabled:c.is_enabled.Value,
+                defaults:BtPageSettings(c,true,result)});
+        } catch (err) {
+            result.unreadableIds.push(ref);
+        }
+    }
+    return EncodeJson(result);
+}
+
 // The component admits the form and supplies its native root. Rebuild the XML
 // plan here for both snapshot and by-ID requests.
 function BtPrepareHttpMutation(metadata, root, xml, expectedXml, expectedSchema) {

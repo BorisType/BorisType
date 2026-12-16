@@ -52,6 +52,34 @@ function printMutation(result: XmlResult & { id: string; writeStatus: string; ch
   if (!result.xml.endsWith("\n")) process.stdout.write("\n");
 }
 
+export async function pageTreeCommand(id: string, options: Options) {
+  const args = wshcmSchemas.pageTypes.tree.parse({ id });
+  const tree = await withPlatformApi(options, (api) => api.pageTypes.tree(args), "direct");
+  if (options.json) return console.log(jsonOutput(tree));
+  const blocks = new Map(tree.blocks.map((b) => [b.id, b]));
+  const templates = new Map(tree.templates.map((t) => [t.id, t.code]));
+  const seen = new Set<string>();
+  function print(key: string, indent: string, slot = "") {
+    const prefix = indent + slot;
+    const block = blocks.get(key);
+    if (!block || seen.has(key)) return console.log(prefix + key + (block ? " (repeated)" : " (missing)"));
+    seen.add(key);
+    const label = block.templateId ? templates.get(block.templateId) : undefined;
+    console.log(
+      prefix + key + " " + JSON.stringify(label ?? "?") + " [" + (block.templateId ?? "-") + "]" + (block.enabled ? "" : " (disabled)"),
+    );
+    block.children.forEach((zone, i) => zone.forEach((child) => print(child, indent + "  ", "[" + (i + 1) + "] ")));
+  }
+  console.log(JSON.stringify(tree.code) + " " + tree.id + " use_fcache=" + tree.useFcache);
+  for (const zone of tree.zones) {
+    console.log(JSON.stringify(zone.name));
+    zone.ids.forEach((key) => print(key, "  "));
+  }
+  for (const key of blocks.keys()) if (!seen.has(key)) print(key, "unplaced ");
+  for (const issue of tree.issues) console.error(issue.kind, issue.id, issue.relatedId ?? issue.path?.join(" -> ") ?? "");
+  if (tree.incomplete) console.error("Partial page. Check --json for limits and unreadable IDs.");
+}
+
 export async function copyPageTypeCommand(id: string, options: Options & { code: string; name?: string }) {
   const input = wshcmSchemas.pageTypes.copy.parse({ id, code: options.code, name: options.name });
   const result = await withPlatformApi(options, (api) => api.pageTypes.copy(input));

@@ -33,6 +33,7 @@
 | [`wshcm_patch_object`](./wshcm_patch_object.md)                     | Изменить выбранные поля по XML                            | [`btc objects patch`](../cli/objects-patch.md)                                                       |
 | [`wshcm_copy_object`](./wshcm_copy_object.md)                       | Создать копию документа и получить новый ID               | [`btc objects copy`](../cli/objects-copy.md)                                                         |
 | [`wshcm_copy_page_type`](./wshcm_copy_page_type.md)                 | Скопировать тип страницы LPE вместе с элементами шаблонов | [`btc page-types copy`](../cli/page-types-copy.md)                                                   |
+| [`wshcm_get_page_tree`](./wshcm_get_page_tree.md)                   | Показать дерево блоков, настройки и ошибки размещения     | [`btc page-types tree`](../cli/page-types-tree.md)                                                   |
 | [`wshcm_save_object`](./wshcm_save_object.md)                       | Создать документ или заменить его целиком                 | [`btc objects create`](../cli/objects-create.md), [`btc objects replace`](../cli/objects-replace.md) |
 | [`wshcm_delete_object`](./wshcm_delete_object.md)                   | Переместить документ в корзину                            | [`btc objects trash`](../cli/objects-trash.md)                                                       |
 
