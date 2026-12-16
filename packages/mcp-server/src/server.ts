@@ -35,7 +35,7 @@ import {
  * @returns сервер без подключённого транспорта
  */
 export function createServer(
-  connection: { evaluator: WshcmEvaluator; client?: WshcmClient },
+  connection: { evaluator: WshcmEvaluator; client?: WshcmClient; comparison?: WshcmEvaluator },
   options: Pick<McpServerOptions, "packageArtifactDirectory" | "sharedDirectory" | "projectDirectory" | "connectionTimeoutMs"> = {},
 ): McpServer {
   const kestrel = connection.evaluator.directFileCall ? connection.client : undefined;
@@ -75,7 +75,7 @@ export function createServer(
   registerMoveFileTool(server, api);
   registerGetFileInfoTool(server, api);
   registerXQueryTool(server, api);
-  registerObjectTools(server, api);
+  registerObjectTools(server, api, connection.comparison ? new WshcmApi(connection.comparison) : undefined);
   registerPackageTools(server, api);
   registerRuntimeStatusTool(server, api, kestrel, options.connectionTimeoutMs);
   registerLogTools(server, api);
@@ -92,6 +92,9 @@ export function createServer(
  */
 export async function startServer(options: McpServerOptions): Promise<void> {
   const connection = new ConnectionManager(options);
+  const comparison = options.comparison
+    ? new ConnectionManager({ ...options.comparison, connectionTimeoutMs: options.connectionTimeoutMs })
+    : undefined;
   let server: McpServer | undefined;
   let shutdownPromise: Promise<void> | undefined;
   let exitCode = 0;
@@ -113,7 +116,7 @@ export async function startServer(options: McpServerOptions): Promise<void> {
     exitCode = Math.max(exitCode, code);
     shutdownPromise ??= Promise.resolve().then(async () => {
       clearInterval(maintenance);
-      const cleanup = connection.close().catch((error: unknown) => {
+      const cleanup = Promise.all([connection.close(), comparison?.close()]).catch((error: unknown) => {
         exitCode = 1;
         process.stderr.write(`Failed to clean up WSHCM connection: ${String(error)}\n`);
       });
@@ -137,7 +140,7 @@ export async function startServer(options: McpServerOptions): Promise<void> {
   process.on("SIGTERM", onSignal);
 
   try {
-    server = createServer({ evaluator: connection, client: connection.client }, options);
+    server = createServer({ evaluator: connection, client: connection.client, comparison }, options);
     clean();
     maintenance = setInterval(clean, 60 * 60 * 1000).unref();
     server.server.onclose = () => {

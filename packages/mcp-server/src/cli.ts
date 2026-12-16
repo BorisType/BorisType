@@ -9,6 +9,30 @@ function decimal(value: string): number {
   return /^\d+$/.test(value) ? Number(value) : NaN;
 }
 
+function comparison() {
+  const {
+    WSHCM_COMPARE_HOST: host,
+    WSHCM_COMPARE_PORT: port,
+    WSHCM_COMPARE_USERNAME: username,
+    WSHCM_COMPARE_PASSWORD: password,
+    WSHCM_COMPARE_HTTPS: https,
+    WSHCM_COMPARE_TRANSPORT: transport = "soap",
+  } = process.env;
+  if (!host) return;
+  if (!username || !password) throw new Error("Set separate WSHCM_COMPARE_USERNAME and WSHCM_COMPARE_PASSWORD for comparison");
+  if (transport !== "soap" && transport !== "kestrel") throw new Error("Expected SOAP or Kestrel comparison transport");
+  if (https !== undefined && https !== "true" && https !== "false") throw new Error("Expected true or false for WSHCM_COMPARE_HTTPS");
+  return {
+    host,
+    port: decimal(port ?? (https === "true" ? "443" : "80")),
+    username,
+    password,
+    https: https === "true",
+    transport,
+    transportInstall: "manual",
+  } as const;
+}
+
 program
   .name("boristype-mcp")
   .description("MCP server for WebSoft HCM documents, custom fields, object packages, files, queries and server-side execution")
@@ -48,6 +72,7 @@ program
       projectDirectory?: string;
     }) => {
       await startServer({
+        comparison: comparison(),
         host: options.host,
         port: decimal(options.port),
         connectionTimeoutMs: options.connectionTimeoutMs === undefined ? undefined : decimal(options.connectionTimeoutMs),

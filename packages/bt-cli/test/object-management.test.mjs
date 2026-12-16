@@ -49,7 +49,7 @@ async function fixture(t, handle, group = "objects") {
       [cli, group, ...args, "--transport", "soap", "--host", "127.0.0.1", "--port", String(server.address().port)],
       { cwd: dir },
     );
-  return { run, dir, requests };
+  return { run, dir, requests, port: server.address().port };
 }
 
 test("objects references and usages keep their direction and exact IDs", async (t) => {
@@ -222,4 +222,13 @@ test("objects pull creates a guarded project declaration at the exact decimal ID
     requests.map((r) => r.operation),
     ["get_object", "get_object"],
   );
+});
+
+test("objects diff reads the matching ID on both endpoints without issuing writes", async (t) => {
+  const source = await fixture(t, () => ({ ...snapshot, schemaXml: "<cost_center/>" }));
+  const other = await fixture(t, () => ({ ...snapshot, xml: xml.replace("Север", "Юг"), schemaXml: "<cost_center/>" }));
+  await writeFile(join(other.dir, "btconfig.properties"), "host=127.0.0.1\nport=" + other.port + "\n");
+  const p = JSON.parse((await source.run("diff", id, "--against", other.dir, "--json")).stdout);
+  assert.deepEqual(p.changes, [{ kind: "changed", path: "name", before: "Север", after: "Юг" }]);
+  for (const f of [source, other]) assert.deepEqual(f.requests, [{ id, operation: "get_object" }]);
 });

@@ -1,3 +1,4 @@
+import { diffInput } from "./object-diff.js";
 import { pageEditInput } from "./page-edit.js";
 import { referenceInput, usageInput } from "./object-links.js";
 import { logSchemas } from "./logs.js";
@@ -172,6 +173,7 @@ export const wshcmSchemas = {
   },
   files: { read, write, edit, list, delete: deleteInput, mkdir, move, info, search: searchInput },
   objects: {
+    diff: diffInput,
     pull: z.strictObject({ id: objectId }),
     references: referenceInput,
     usages: usageInput,

@@ -7,8 +7,9 @@ export async function withEvaluator<T>(
   options: PushCommandOptions,
   action: (evaluator: Evaluator) => Promise<T>,
   direct?: "directFileCall" | "directSystemReport" | "directObjectRead" | "directPlatformCall",
+  directory = process.cwd(),
 ): Promise<T> {
-  const { https, ...connection } = resolvePushConnectionOptions(process.cwd(), options);
+  const { https, ...connection } = resolvePushConnectionOptions(directory, options);
   const client = new WshcmClient({ overHttps: https, ...connection, onRestartRecommended: warnTemporaryRegistration });
   const evaluator = client.createEvaluator();
   if (direct && evaluator[direct]) return action(evaluator);

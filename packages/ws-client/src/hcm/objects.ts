@@ -8,6 +8,7 @@ import type { WshcmEvaluator } from "./types.js";
 import { buildScript } from "./load.js";
 import { projectDeclaration, inspectObjectPatchXml, inspectObjectXml, objectRequestBytes, objectXmlBytes } from "./object-xml.js";
 import { ObjectReadState, type ObjectSnapshot } from "./object-state.js";
+import { compareDocuments } from "./object-diff.js";
 import { editPage } from "./page-edit.js";
 import { readPageTree, type PageTree } from "./page-tree.js";
 import { objectLinks, walkReferences } from "./object-links.js";
@@ -268,6 +269,20 @@ export class WshcmObjects {
       const { snapshot, output } = await this.readObject(input, args);
       return { ...output, readToken: this.reads.record(snapshot) };
     });
+  }
+
+  async diff(input: Input<"diff">, other?: WshcmObjects) {
+    const { id, xml, inputPath, againstNode } = wshcmSchemas.objects.diff.parse(input);
+    if (againstNode && !other) throw new Error("No comparison node configured");
+    const local = inputPath ? await this.files.readXml(inputPath) : xml;
+    const source = await this.readObject({ id }, { id });
+    const target = againstNode ? await other!.readObject({ id }, { id }) : undefined;
+    const result = compareDocuments(source.snapshot, target?.snapshot.xml ?? local!);
+    return {
+      ...result,
+      revision: source.output.revision,
+      ...(target ? { otherRevision: target.output.revision, formsDiffer: source.snapshot.schemaXml !== target.snapshot.schemaXml } : {}),
+    };
   }
 
   async pull(input: Input<"pull">) {

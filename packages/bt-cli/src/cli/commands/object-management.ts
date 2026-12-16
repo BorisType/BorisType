@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { link, open, unlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { Option, type Command } from "commander";
-import { wshcmSchemas, type ObjectLinksResult, type ObjectDataTypesInput, type ObjectTypesInput } from "@boristype/ws-client";
+import { withEvaluator } from "./remote";
+import { parseBtConfigProperties } from "../../core/pushing/config";
+import { WshcmApi, wshcmSchemas, type ObjectLinksResult, type ObjectDataTypesInput, type ObjectTypesInput } from "@boristype/ws-client";
 import type { PushCommandOptions } from "../../core/pushing/types";
 import { jsonOutput, readJsonOption, readUtf8, withPlatformApi } from "./platform";
 
@@ -118,6 +120,31 @@ function printLinks(page: ObjectLinksResult, options: Options) {
 export function registerObjectManagement(objects: Command, remoteOptions: (command: Command) => Command) {
   const command = (name: string, description: string) =>
     remoteOptions(objects.command(name).description(description)).option("--json", "Print structured JSON");
+  command("diff <id>", "Compare HCM fields to local XML or the same ID on another node")
+    .option("--file <path>", "Full XML under this project")
+    .option("--against <directory>", "Separate directory containing the other node's btconfig.properties")
+    .action(async (id, options) => {
+      const input = wshcmSchemas.objects.diff.parse({
+        id,
+        inputPath: options.file,
+        againstNode: options.against !== undefined ? true : undefined,
+      });
+      const target = options.against !== undefined ? resolve(options.against) : undefined;
+      if (target && !parseBtConfigProperties(target).host) throw new Error("--against requires btconfig.properties with a host");
+      const result = await withPlatformApi(
+        options,
+        (api) =>
+          target
+            ? withEvaluator({}, (other) => api.objects.diff(input, new WshcmApi(other).objects), "directObjectRead", target)
+            : api.objects.diff(input),
+        "direct",
+      );
+      if (options.json) return console.log(jsonOutput(result));
+      console.log(result.count + " change(s), excluded " + result.excluded.join(", "));
+      for (const c of result.changes) console.log(c.kind, JSON.stringify(c.path), JSON.stringify(c.before), "->", JSON.stringify(c.after));
+      if (result.formsDiffer) console.error("Forms differ. Compared with primary node field definitions.");
+      if (result.truncated) console.error("Output truncated.");
+    });
   command("pull <id>", "Write a new project declaration to objects/<type>/<id>.xml").action(async (id, options) => {
     const input = wshcmSchemas.objects.pull.parse({ id });
     const result = await withPlatformApi(options, (api) => api.objects.pull(input), "direct");
