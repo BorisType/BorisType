@@ -70,6 +70,8 @@ test("MCP advertises its implemented tools", async (t) => {
     "wshcm_get_file_info",
     "wshcm_get_form",
     "wshcm_get_object",
+    "wshcm_get_object_references",
+    "wshcm_get_object_usages",
     "wshcm_get_package_operation",
     "wshcm_get_package_schema",
     "wshcm_get_system_info",
@@ -123,6 +125,8 @@ test("MCP advertises its implemented tools", async (t) => {
           wshcm_copy_page_type: "code",
           wshcm_delete_object: "id",
           wshcm_get_object: "id",
+          wshcm_get_object_references: "id",
+          wshcm_get_object_usages: "id",
           wshcm_patch_object: "readToken",
           wshcm_patch_custom_field_definitions: "revision",
           wshcm_save_object: "mode",
@@ -153,6 +157,22 @@ test("log tools use bounded file ranges, return a cursor and reject paths", asyn
   assert.equal(page.next, 4);
   assert.equal((await call("wshcm_read_log", { name: "../abc.log" })).isError, true);
   assert.equal(replies.length, 0);
+});
+
+test("dependency reads have a bounded scope and never grant a write", async (t) => {
+  const id = "9007199254740993";
+  const answer = { sourceIds: [id], unreadableIds: [], fields: 3, bytes: 0, limited: false, more: false, links: [] };
+  const client = await connect(t, () => JSON.stringify(JSON.stringify(answer)));
+  for (const [name, args] of [
+    ["wshcm_get_object_references", { id }],
+    ["wshcm_get_object_usages", { id, sourceIds: [id] }],
+  ]) {
+    const response = await client.callTool({ name, arguments: args });
+    assert.notEqual(response.isError, true);
+    const page = JSON.parse(response.content[0].text);
+    assert.deepEqual(page.scope.sourceIds, [id]);
+    assert.equal("readToken" in page, false);
+  }
 });
 
 test("unknown tools reject with a protocol error", async (t) => {

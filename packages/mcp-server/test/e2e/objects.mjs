@@ -243,6 +243,15 @@ return EncodeJson(remaining);
     assert.equal(read.id, id);
     assert.equal(read.xml, created.xml);
     assert.ok(read.readToken);
+    const refs = await call("get_object_references", { id });
+    const links = refs.links.filter((link) => link.field === "parent_id");
+    assert.deepEqual(links, [
+      { sourceType: "cost_center", sourceId: id, field: "parent_id", targetId: "9007199254740993", basis: "xmd", catalog: "cost_centers" },
+    ]);
+    assert.equal("readToken" in refs, false);
+    const usages = await call("get_object_usages", { id: "9007199254740993", sourceIds: [id] });
+    assert.deepEqual(usages.links, links);
+    assert.equal(usages.incomplete, false);
     const unchanged = await call("save_object", { mode: "replace", id, readToken: read.readToken, xml: read.xml });
     assert.equal(BigInt(unchanged.xml.match(/<parent_id>([^<]+)<\/parent_id>/)[1]), 9007199254740993n);
   });

@@ -230,3 +230,24 @@ Object delete/trash/restore, typed JSON, bulk и business adapters остают�
 ## Локальный файл и readToken
 
 В файловом режиме SDK сохраняет полный проверенный XML документа и формы в `ObjectReadState`. Токен выдаётся после публикации пользовательской копии. Локальный путь не уходит на HCM. При записи SDK читает ограниченный UTF-8 файл и применяет ту же проверку снимка и native операцию, что при inline XML. Путь назначения проверяется до dispatch. После подтверждения Save ошибка локальной публикации сохраняет `id` и `writeStatus: "saved"`. MCP-тест проверяет это на конкурентном занятии выходного имени, а также проверяет replace после редактирования файла и конфликт с внешней правкой. [Общие пути ZIP и XML](./object-packages.md)
+
+## Типизированные ссылки
+
+`api.objects.references` и `api.objects.usages` выполняют один и тот же
+[обход](../../packages/ws-client/resources/object-links.bs) разрешённой формы.
+Kestrel v4 вызывает его через `objects/read`, SOAP через evaluator. Используется
+`ForeignArrayCodeStr` из [XmlElem](https://wshcm-docs.boristype.dev/datex/common/5607317807203771901.html#xmlelem)
+и [lib/xmlelem/index.d.ts](https://github.com/wshcmx/types/blob/1d76d40c87ad6a9c249bd16f1bfea035dd815940/lib/xmlelem/index.d.ts).
+Вычисление `ForeignArray` и `OptForeignElem` не требуется. Простое имя
+остаётся объявлением формы. См. [границы foreign](../platform/object-model.md).
+У повторений `IsMultiElem` проверяется у группы на родителе. На Linux HCM
+2025.2.1333 само поле `subdivision` в массиве вернуло `false`.
+
+На этом стенде SOAP и Kestrel нашли `custom_web_template_id` реального
+`override_web_template` в обе стороны. Через MCP для тестового `cost_center`
+получены точные ссылки на отсутствующий `parent_id` и два вложенных
+`subdivision_id` с разными индексами. Пропущенный документ дал `unreadableIds`.
+[Регрессия](../../packages/mcp-server/test/e2e/objects.mjs) проверяет, что
+выборка ссылок не выдаёт собственный токен и не расходует ранее полученный.
+Ограничение страницы сокращает число открытых документов. Стоимость серверной
+сортировки каталога от размера страницы напрямую не зависит.

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { link, open, unlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { Option, type Command } from "commander";
-import { wshcmSchemas, type ObjectDataTypesInput, type ObjectTypesInput } from "@boristype/ws-client";
+import { wshcmSchemas, type ObjectLinksResult, type ObjectDataTypesInput, type ObjectTypesInput } from "@boristype/ws-client";
 import type { PushCommandOptions } from "../../core/pushing/types";
 import { jsonOutput, readUtf8, withPlatformApi } from "./platform";
 
@@ -58,9 +58,32 @@ export async function copyPageTypeCommand(id: string, options: Options & { code:
   console.log(options.json ? jsonOutput(result) : result.id);
 }
 
+function printLinks(page: ObjectLinksResult, options: Options) {
+  if (options.json) return console.log(jsonOutput(page));
+  console.log("Scope: " + page.scope.sourceIds.length + " source(s), " + page.scope.fields + " fields");
+  for (const link of page.links)
+    console.log(`${link.sourceType} ${link.sourceId} / ${link.field} -> ${link.catalog} ${link.targetId} (${link.basis})`);
+  if (page.incomplete) console.error("Partial result. Check --json for skipped fields and unreadable sources.");
+  if (page.nextOffset !== null) console.error("Next page: --offset " + page.nextOffset);
+}
+
 export function registerObjectManagement(objects: Command, remoteOptions: (command: Command) => Command) {
   const command = (name: string, description: string) =>
     remoteOptions(objects.command(name).description(description)).option("--json", "Print structured JSON");
+  command("references <id>", "List outgoing XMD references with field paths").action(async (id, options) => {
+    const args = wshcmSchemas.objects.references.parse({ id });
+    printLinks(await withPlatformApi(options, (api) => api.objects.references(args), "direct"), options);
+  });
+  command("usages <id>", "Find references in a source list or one catalog page")
+    .option("--sources <ids...>", "Inspect 1 to 50 source document IDs")
+    .option("--catalog <catalog>", "Inspect a page of this HCM catalog")
+    .option("--offset <number>", "Catalog offset, default 0", Number)
+    .option("--limit <number>", "Source documents per page (1-50, default 25)", Number)
+    .action(async (id, options) => {
+      const { sources: sourceIds, catalog, offset, limit } = options;
+      const args = wshcmSchemas.objects.usages.parse({ id, sourceIds, catalog, offset, limit });
+      printLinks(await withPlatformApi(options, (api) => api.objects.usages(args), "direct"), options);
+    });
   const pageOptions = (cmd: Command) =>
     cmd
       .option("--object-type <name>", "Filter by exact document type")

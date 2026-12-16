@@ -8,6 +8,7 @@ import type { WshcmEvaluator } from "./types.js";
 import { buildScript } from "./load.js";
 import { inspectObjectPatchXml, inspectObjectXml, objectRequestBytes, objectXmlBytes } from "./object-xml.js";
 import { ObjectReadState, type ObjectSnapshot } from "./object-state.js";
+import { objectLinks } from "./object-links.js";
 import { objectByIdSchemas, wshcmSchemas } from "./schemas.js";
 import { WshcmObjectDeleteError, WshcmObjectError } from "./object-error.js";
 import { listObjectDataTypes, listObjectTypes, type ObjectDataTypesResult, type ObjectTypesResult } from "./object-types.js";
@@ -200,6 +201,15 @@ export class WshcmObjects {
     private readonly evaluator: WshcmEvaluator,
     private readonly files = new TransferFiles(),
   ) {}
+
+  async references(input: Input<"references">) {
+    const { id } = wshcmSchemas.objects.references.parse(input);
+    return objectLinks(this.evaluator, { sourceIds: [id] });
+  }
+
+  async usages(input: Input<"usages">) {
+    return objectLinks(this.evaluator, wshcmSchemas.objects.usages.parse(input));
+  }
 
   private destination(input: XmlOptions) {
     if (input.outputMode === "file" || input.outputPath !== undefined || (input.inputPath !== undefined && input.outputMode !== "inline"))

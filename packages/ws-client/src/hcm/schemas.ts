@@ -1,3 +1,4 @@
+import { referenceInput, usageInput } from "./object-links.js";
 import { logSchemas } from "./logs.js";
 import { packageSchemas } from "./packages/schemas.js";
 import { z } from "zod";
@@ -168,6 +169,8 @@ export const wshcmSchemas = {
   },
   files: { read, write, edit, list, delete: deleteInput, mkdir, move, info, search: searchInput },
   objects: {
+    references: referenceInput,
+    usages: usageInput,
     listTypes: objectTypesInputSchema,
     listDataTypes: objectDataTypesInputSchema,
     getForm: z.strictObject({ formUrl, ...outputFields }).refine(validOutput, outputMessage),
