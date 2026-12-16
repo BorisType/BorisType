@@ -116,6 +116,7 @@ test("MCP CLI → stdio → SOAP → local HCM filesystem", { timeout: 180_000 }
         "wshcm_execute",
         "wshcm_get_system_info",
         "wshcm_patch_object",
+        "wshcm_pull_object",
         "wshcm_patch_custom_field_definitions",
         "wshcm_check_package_dependencies",
         "wshcm_list_package_schemas",

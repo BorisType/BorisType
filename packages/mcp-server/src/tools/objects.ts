@@ -85,6 +85,16 @@ export function registerObjectTools(server: McpServer, api: WshcmApi): void {
     (input) => objectResult(() => api.objects.getForm(input)),
   );
   server.registerTool(
+    "wshcm_pull_object",
+    {
+      description:
+        "Save an HCM object as a new project declaration, objects/<type>/<decimal id>.xml. Requires one project root. Omits top-level doc_info. Does not overwrite local files or grant edit access. Review the file for sensitive content before committing.",
+      inputSchema: wshcmSchemas.objects.pull,
+      annotations: { ...readAnnotations, readOnlyHint: false },
+    },
+    (input) => objectResult(() => api.objects.pull(input)),
+  );
+  server.registerTool(
     "wshcm_get_object_references",
     {
       description:

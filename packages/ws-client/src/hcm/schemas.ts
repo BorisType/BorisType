@@ -172,6 +172,7 @@ export const wshcmSchemas = {
   },
   files: { read, write, edit, list, delete: deleteInput, mkdir, move, info, search: searchInput },
   objects: {
+    pull: z.strictObject({ id: objectId }),
     references: referenceInput,
     usages: usageInput,
     listTypes: objectTypesInputSchema,
