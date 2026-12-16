@@ -59,14 +59,9 @@ public sealed class Mapping : IDatexHttpMapping
                 return;
             }
             var filesRoot = FileEndpoint.RootUrl;
-            var version = TransportRelease.Version;
+            var transportId = TransportRelease.TransportId;
             var buildId = TransportRelease.BuildId;
-            // Released v1 clients compare a dotted package version. Keep their three-field response.
-            response.Headers.Vary = "Accept";
-            if (version == 1 && request.Headers.Accept != "application/vnd.boristype.status+json")
-                await response.WriteAsJsonAsync(new { filesRoot, version = "2.0.12", buildId }, context.RequestAborted);
-            else
-                await response.WriteAsJsonAsync(new { filesRoot, version, buildId, runtime = diagnostics?.Invoke() }, context.RequestAborted);
+            await response.WriteAsJsonAsync(new { filesRoot, transportId, buildId, runtime = diagnostics?.Invoke() }, context.RequestAborted);
             return;
         }
         if (route == "/objects/apply")

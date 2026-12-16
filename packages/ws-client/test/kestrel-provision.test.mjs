@@ -15,13 +15,14 @@ test("expired or denied provisioning removes the admission module without sendin
 
 test("fixed bootstrap is deleted before staging, even if the response is lost", async () => {
   const expected = await getBundledKestrelIdentity();
+  assert.match(expected.transportId, /^[a-f0-9]{64}$/);
   for (const lost of [false, true]) {
     let stages = 0;
-    const { soap, files, uploads } = installerFixture(({ version, buildId }) => {
+    const { soap, files, uploads } = installerFixture(({ transportId, buildId }) => {
       stages++;
-      assert.deepEqual({ version, buildId }, expected);
+      assert.deepEqual({ transportId, buildId }, expected);
       if (lost) throw new Error("Unacknowledged publication");
-      return { status: "restart_required", installedVersion: version, installedBuildId: buildId, changed: true };
+      return { status: "restart_required", installedTransportId: transportId, installedBuildId: buildId, changed: true };
     });
     const attempt = provisionKestrelComponent(soap);
     if (lost) await assert.rejects(attempt, /Unacknowledged publication/);

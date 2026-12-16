@@ -18,9 +18,16 @@ internal sealed record LoaderSelection(int Revision, Guid BuildId, string Sha256
 
 internal sealed record TransportFile(string Path, int Bytes, string Sha256);
 
-internal sealed record TransportManifest(int Version, Guid BuildId, TransportFile[] Files)
+internal sealed record TransportManifest(
+    string? TransportId, Guid BuildId, TransportFile[] Files,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Version = null)
 {
-    [JsonIgnore] internal string AssemblyName => "BorisType.CliTransport.V" + Version;
+    [JsonIgnore] internal string AssemblyName => "BorisType.CliTransport." + (TransportId ?? "V" + Version);
+
+    internal static bool IsId(string? key) => key is { Length: 64 } && key.All(char.IsAsciiHexDigitLower);
+
+    internal static bool IsLegacy(string key) =>
+        key.StartsWith('v') && int.TryParse(key.AsSpan(1), out int version) && version > 0 && key == "v" + version;
 
     internal static T ReadJson<T>(string path)
     {
@@ -29,12 +36,15 @@ internal sealed record TransportManifest(int Version, Guid BuildId, TransportFil
             ?? throw new InvalidDataException("Missing CLI descriptor");
     }
 
-    internal static TransportManifest Read(string directory, int version)
+    internal static TransportManifest Read(string directory, string key)
     {
         if (new DirectoryInfo(directory).LinkTarget != null || new DirectoryInfo(Path.GetDirectoryName(directory)!).LinkTarget != null)
             throw new InvalidDataException("Invalid CLI directory");
         var value = ReadJson<TransportManifest>(Path.Combine(directory, "manifest.json"));
-        if (value.Version != version || version < 1 || value.BuildId == Guid.Empty || value.Files is not { Length: > 0 and <= 32 })
+        bool matches = value.TransportId != null
+            ? value.Version == null && IsId(key) && key == value.TransportId
+            : IsLegacy(key) && key == "v" + value.Version;
+        if (!matches || value.BuildId == Guid.Empty || value.Files is not { Length: > 0 and <= 32 })
             throw new InvalidDataException("Invalid transport identity");
         return value;
     }

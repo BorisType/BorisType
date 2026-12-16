@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const transportPath = "/api/boristype/v" + (await getBundledKestrelIdentity()).version;
+const transportPath = "/api/boristype/builds/" + (await getBundledKestrelIdentity()).transportId;
 
 const cli = fileURLToPath(new URL("../build/index.js", import.meta.url));
 const path = "x-local://data_local/test.txt";

@@ -1,4 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><AssemblyName>BorisType.CliTransport.V999</AssemblyName><Version>999.0.0</Version></PropertyGroup>
+  <PropertyGroup><AssemblyName>BorisType.CliTransport.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</AssemblyName><Version>1.0.0</Version></PropertyGroup>
   <ItemGroup><AssemblyMetadata Include="BorisType.ApiVersion" Value="2" /></ItemGroup>
 </Project>

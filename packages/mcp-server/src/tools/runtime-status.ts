@@ -15,7 +15,7 @@ export function registerRuntimeStatusTool(
       "wshcm_runtime_status",
       {
         description:
-          "Check this SDK's Kestrel generation without installing it. active includes runtime.registration and runtime.restart. missing requires installation or a pending restart. conflict means a different build is installed for this generation.",
+          "Check this SDK's Kestrel transport without installing it. active includes runtime.registration and runtime.restart. missing requires installation or a pending restart. conflict means a different build is installed for this transportId.",
         inputSchema: wshcmSchemas.runtimeStatus,
         annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
       },

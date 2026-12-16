@@ -3,6 +3,7 @@ using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using BorisType.CliLoader;
 using BorisType.RuntimeBootstrap;
 using Xunit;
 
@@ -27,19 +28,40 @@ public sealed class KestrelInstallerTests : IDisposable
     private (JsonObject Manifest, Dictionary<string,string> Payload) OtherBundle()
     {
         var (manifest, payload) = Bundle();
-        const string name = "BorisType.CliTransport.V999.dll";
+        const string name = "BorisType.CliTransport.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.dll";
         var assembly = manifest["files"]!.AsArray().Single(f => ((string)f!["path"]!).Contains("CliTransport"))!;
         payload.Remove((string)assembly["path"]!);
         assembly["path"] = "release/" + name;
         byte[] dll = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "fixtures/other-generation", name));
         using var pe = new PEReader(new MemoryStream(dll));
         var metadata = pe.GetMetadataReader();
-        manifest["version"] = 999;
+        manifest["transportId"] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         manifest["buildId"] = metadata.GetGuid(metadata.GetModuleDefinition().Mvid).ToString("D");
         assembly["bytes"] = dll.Length;
         assembly["sha256"] = Convert.ToHexStringLower(SHA256.HashData(dll));
         payload["release/" + name] = Convert.ToBase64String(dll);
         return (manifest, payload);
+    }
+
+    [Fact]
+    public void Loader_requires_one_identity_matching_the_directory_for_both_formats()
+    {
+        var (manifest, payload) = Bundle();
+        var id = manifest["transportId"]!.ToString();
+        Stage(manifest, payload);
+        var directory = Path.Combine(Component, "transports", id);
+        Assert.Equal("BorisType.CliTransport." + id, TransportManifest.Read(directory, id).AssemblyName);
+        Assert.Throws<InvalidDataException>(() => TransportManifest.Read(directory, "v11"));
+        var path = Path.Combine(directory, "manifest.json");
+        var disk = JsonNode.Parse(File.ReadAllBytes(path))!.AsObject();
+        disk["version"] = 11;
+        File.WriteAllText(path, disk.ToJsonString());
+        Assert.Throws<InvalidDataException>(() => TransportManifest.Read(directory, id));
+        Assert.Throws<InvalidDataException>(() => TransportManifest.Read(directory, "v11"));
+        disk.Remove("transportId");
+        File.WriteAllText(path, disk.ToJsonString());
+        Assert.Equal("BorisType.CliTransport.V11", TransportManifest.Read(directory, "v11").AssemblyName);
+        Assert.Throws<InvalidDataException>(() => TransportManifest.Read(directory, id));
     }
 
     [Fact]
@@ -77,7 +99,7 @@ public sealed class KestrelInstallerTests : IDisposable
         var first = newerFirst ? OtherBundle() : Bundle();
         var next = newerFirst ? Bundle() : OtherBundle();
         Stage(first.Manifest, first.Payload);
-        var generation = "v" + first.Manifest["version"];
+        var generation = first.Manifest["transportId"]!.ToString();
         var release = Path.Combine(Component, "transports", generation);
         var original = File.ReadAllBytes(Path.Combine(release, "manifest.json"));
         using var locked = File.OpenRead(Directory.GetFiles(release, "*.dll").Single());
@@ -94,7 +116,7 @@ public sealed class KestrelInstallerTests : IDisposable
     {
         var first = Bundle();
         Stage(first.Manifest, first.Payload);
-        var marker = Path.Combine(Component, "transports", "v" + first.Manifest["version"], "disabled");
+        var marker = Path.Combine(Component, "transports", first.Manifest["transportId"]!.ToString(), "disabled");
         File.WriteAllText(marker, "");
         Assert.Throws<InvalidDataException>(() => Stage(first.Manifest, first.Payload));
         var next = OtherBundle();
@@ -112,7 +134,7 @@ public sealed class KestrelInstallerTests : IDisposable
         var next = OtherBundle();
         Assert.Throws<InvalidDataException>(() => Stage(next.Manifest, next.Payload));
         Assert.Equal("// manual change", File.ReadAllText(loader));
-        Assert.False(Directory.Exists(Path.Combine(Component, "transports/v999")));
+        Assert.False(Directory.Exists(Path.Combine(Component, "transports", next.Manifest["transportId"]!.ToString())));
     }
 
     private JsonElement Stage(JsonObject manifest, Dictionary<string,string> payload) =>
@@ -142,6 +164,7 @@ public sealed class KestrelInstallerTests : IDisposable
         Assert.Single(replies, r => r.GetProperty("changed").GetBoolean());
         Assert.DoesNotContain(AppDomain.CurrentDomain.GetAssemblies(), assembly => assembly.GetName().Name?.StartsWith("BorisType.CliLoader.V", StringComparison.Ordinal) == true);
         Assert.All(replies, r => Assert.Equal("restart_required", r.GetProperty("status").GetString()));
+        Assert.Equal(manifest["transportId"]!.ToString(), replies[0].GetProperty("installedTransportId").GetString());
         Assert.Equal(manifest["buildId"]!.ToString(), replies[0].GetProperty("installedBuildId").GetString());
         Assert.True(File.Exists(Path.Combine(Component, "loader.json")));
     }
@@ -162,21 +185,19 @@ public sealed class KestrelInstallerTests : IDisposable
         Assert.Contains("v1", error.Message);
         Assert.Equal(File.ReadAllBytes(legacy), File.ReadAllBytes(loader));
         Assert.False(File.Exists(Path.Combine(Component, "loader.json")));
-        if (manifest["version"]!.GetValue<int>() != 1)
-        {
-            Assert.Throws<InvalidDataException>(() => Stage(manifest, payload));
-            return;
-        }
-        var originalLibrary = Path.Combine(Component, "spxml/objects.bs");
-        File.WriteAllText(originalLibrary,"legacy component");
-        var dll = Path.Combine(root,"BorisType.CliTransport.V1.dll");
-        File.WriteAllText(dll,"legacy loaded handle");
-        using var locked = new FileStream(dll, FileMode.Open, FileAccess.Read, FileShare.Read);
-        Assert.True(Stage(manifest, payload).GetProperty("changed").GetBoolean());
-        Assert.Equal("legacy component",File.ReadAllText(originalLibrary));
-        Assert.Equal(File.ReadAllBytes(Path.Combine(assets,"spxml/component.js")),File.ReadAllBytes(loader));
-        Assert.False(Stage(manifest, payload).GetProperty("changed").GetBoolean());
-        Assert.Equal("legacy loaded handle", File.ReadAllText(dll));
+        Assert.Throws<InvalidDataException>(() => Stage(manifest, payload));
+    }
+
+    [Theory]
+    [InlineData("../v1")]
+    [InlineData("v11")]
+    [InlineData("0123456789")]
+    public void Installer_rejects_invalid_transport_ids_before_publication(string id)
+    {
+        var (manifest, payload) = Bundle();
+        manifest["transportId"] = id;
+        Assert.Throws<InvalidDataException>(() => Stage(manifest, payload));
+        Assert.False(Directory.Exists(Component));
     }
 
     [Fact]
@@ -191,7 +212,7 @@ public sealed class KestrelInstallerTests : IDisposable
         Stage(manifest, payload);
         var marker = Path.Combine(Component, "loader.json");
         var selection = File.ReadAllBytes(marker);
-        var release = Path.Combine(Component, "transports", "v" + manifest["version"]);
+        var release = Path.Combine(Component, "transports", manifest["transportId"]!.ToString());
         File.WriteAllText(Path.Combine(release,"spxml/objects.bs"), "foreign");
         Assert.Throws<InvalidDataException>(() => Stage(manifest, payload));
         Assert.Equal("foreign", File.ReadAllText(Path.Combine(release,"spxml/objects.bs")));
@@ -199,7 +220,7 @@ public sealed class KestrelInstallerTests : IDisposable
     }
 
     [Fact]
-    public void Same_version_with_changed_scripts_is_a_conflict()
+    public void Same_transport_id_with_changed_scripts_is_a_conflict()
     {
         var (manifest,payload) = Bundle();
         Stage(manifest,payload);

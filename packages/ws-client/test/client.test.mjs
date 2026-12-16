@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { WshcmApi, WshcmClient, WshcmRequestError } from "../build/index.js";
 
-const transportPath = "/api/boristype/v" + (await getBundledKestrelIdentity()).version;
+const transportPath = "/api/boristype/builds/" + (await getBundledKestrelIdentity()).transportId;
 
 test("SOAP response preserves UTF-8 characters split across HTTP chunks", { timeout: 5000 }, async (t) => {
   const expected = "  中👋éЯ\n  ";
@@ -293,7 +293,7 @@ test("Kestrel v1 RPC requires a matching component and never sends session cooki
     }
     assert.equal(req.url, "/api/spxml/CallMethod");
     assert.equal(req.headers["content-type"], "application/vnd.boristype.call.v1+json");
-    assert.equal(req.headers["x-boristype-generation"], String(identity.version));
+    assert.equal(req.headers["x-boristype-generation"], String(identity.transportId));
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const call = JSON.parse(Buffer.concat(chunks).toString("utf8"));
@@ -364,7 +364,7 @@ test("a lost exec reply over the Kestrel admin dispatcher never reruns the local
     }
     assert.equal(req.url, "/api/spxml/CallMethod");
     assert.equal(req.headers["content-type"], "application/vnd.boristype.call.v1+json");
-    assert.equal(req.headers["x-boristype-generation"], String(identity.version));
+    assert.equal(req.headers["x-boristype-generation"], String(identity.transportId));
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const call = JSON.parse(Buffer.concat(chunks));
@@ -455,11 +455,11 @@ test("status probes never install and do not accept a different generation", asy
     t,
     (req, res) => {
       calls++;
-      assert.equal(req.url, "/api/boristype/v" + expected.version + "/status");
+      assert.equal(req.url, "/api/boristype/builds/" + expected.transportId + "/status");
       assert.equal(req.headers.accept, "application/vnd.boristype.status+json");
       res.setHeader("x-boristype-transport", "1");
       if (calls === 1) return res.writeHead(404).end();
-      return res.end(JSON.stringify(liveTransport({ ...expected, version: expected.version + 1 })));
+      return res.end(JSON.stringify(liveTransport({ ...expected, transportId: "a".repeat(64) })));
     },
     "kestrel",
   );
@@ -471,8 +471,8 @@ test("status probes never install and do not accept a different generation", asy
 test("a newer loader can extend diagnostics while the current generation keeps serving", async (t) => {
   const identity = await getBundledKestrelIdentity();
   const expected = liveTransport(identity);
-  expected.runtime.installed.push(identity.version + 1);
-  expected.runtime.loader.installed = 2;
+  expected.runtime.installed.push("v11", "a".repeat(64));
+  expected.runtime.loader.installed = 3;
   expected.runtime.restart = "required";
   const client = await fixture(
     t,
@@ -517,12 +517,12 @@ test("Kestrel confirms its exact generation before a write, even after a lost in
         },
         "kestrel",
       );
-      const { soap, files } = installerFixture(({ version, buildId }) => {
+      const { soap, files } = installerFixture(({ transportId, buildId }) => {
         stages++;
         if (state === "lost") throw new WshcmRequestError("network", "lost installer reply");
         return {
           status: state === "restart_required" ? state : "active",
-          installedVersion: state === "wrong_receipt" ? version + 1 : version,
+          installedTransportId: state === "wrong_receipt" ? "a".repeat(64) : transportId,
           installedBuildId: buildId,
           changed: true,
         };

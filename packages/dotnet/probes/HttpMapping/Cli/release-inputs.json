@@ -1,11 +1,12 @@
 {
-  "sourceSha256": "c1c66f719a7b52d8d13b8118a909d9a2c7f13ea38a7e84704a2d4e2d6fa93a7b",
-  "manifestSha256": "55f43c5df729ec8415d8b272092479e38516a7de0e6eb3528d44c857326051e4",
+  "sdk": "9.0.321",
+  "loaderSha256": "1c319340338ecd605d7408e078a7cf2981d3aa20458d8ababfb49f87dfc9624f",
+  "manifestSha256": "4db0341a9ec3fa11b23b35c8f19e22811daaa74e392796104fba53a3bcbb6f8f",
   "referencesSha256": {
-    "Websoft.Commons.dll": "26dea1597fd15888762f85bbcd1aeabb206853576faae03a7b75a2eede218f3b",
     "Datex.Core.dll": "1a24258584d3f75fd30753c3999ecae98e23318ec5baa893adf0408c5fc53c38",
     "Datex.Global.dll": "fc4cb9134b3a8504575448660509e385c985cf566668b12556a26535646d06a4",
     "Datex.XHTTP.dll": "a2b8ae22f0c323a7421569846b7fa5c8399e6871fffa2c819f50d49e9c2be47e",
-    "Datex.log.dll": "8246dd5911212531a74e9a96521532f47e7e3471bd852ca445a3f919f4e31a2d"
+    "Datex.log.dll": "8246dd5911212531a74e9a96521532f47e7e3471bd852ca445a3f919f4e31a2d",
+    "Websoft.Commons.dll": "26dea1597fd15888762f85bbcd1aeabb206853576faae03a7b75a2eede218f3b"
   }
 }

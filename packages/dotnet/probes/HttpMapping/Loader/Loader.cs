@@ -45,8 +45,13 @@ public sealed class Loader : IDatexHttpMapping
     }
 
     // Called only under the component installation lock, after publication of the immutable directory.
-    public static string Activate(string component, int version)
+    // Numeric SDKs resolve Activate by name via reflection. Keep its signature unambiguous.
+    public static string Activate(string component, int version) => ActivateBuild(component, "v" + version);
+
+    public static string ActivateBuild(string component, string key)
     {
+        if (!TransportManifest.IsId(key) && !TransportManifest.IsLegacy(key))
+            throw new InvalidDataException("Invalid CLI transport key");
         if (dispatcher == null)
         {
             if (AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name?.StartsWith("BorisType.CliTransport.V", StringComparison.Ordinal) == true))
@@ -56,7 +61,7 @@ public sealed class Loader : IDatexHttpMapping
                 context => serving.Dispatch(context, HotRegistration.NativeCall));
             dispatcher = serving;
         }
-        else Add(dispatcher, component, version);
+        else Add(dispatcher, component, key);
         return "active";
     }
 
@@ -69,33 +74,28 @@ public sealed class Loader : IDatexHttpMapping
     private static Dispatcher Discover(string component, string registration)
     {
         var serving = new Dispatcher { Registration = registration };
-        foreach (var version in Installed(component))
-            Add(serving, component, version);
+        foreach (var key in Installed(component))
+            Add(serving, component, key);
         return serving;
     }
 
-    private static IEnumerable<int> Installed(string component)
-    {
-        foreach (var path in Directory.EnumerateDirectories(Path.Combine(component, "transports"), "v*"))
-        {
-            var name = Path.GetFileName(path);
-            if (int.TryParse(name.AsSpan(1), out int version) && version > 0 && name == "v" + version)
-                yield return version;
-        }
-    }
+    private static IEnumerable<string> Installed(string component) =>
+        Directory.EnumerateDirectories(Path.Combine(component, "transports"))
+            .Select(path => Path.GetFileName(path))
+            .Where(key => TransportManifest.IsId(key) || TransportManifest.IsLegacy(key));
 
-    private static void Add(Dispatcher serving, string component, int version)
+    private static void Add(Dispatcher serving, string component, string key)
     {
-        var directory = Path.Combine(component, "transports", "v" + version);
+        var directory = Path.Combine(component, "transports", key);
         if (File.Exists(Path.Combine(directory, "disabled")))
         {
-            serving.Disable(version);
+            serving.Disable(key);
             return;
         }
         try
         {
-            var manifest = TransportManifest.Read(directory, version);
-            serving.Add(version, manifest.BuildId, () =>
+            var manifest = TransportManifest.Read(directory, key);
+            serving.Add(key, manifest.BuildId, () =>
             {
                 manifest.Verify(directory);
                 var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(directory, manifest.AssemblyName + ".dll"));
@@ -103,18 +103,23 @@ public sealed class Loader : IDatexHttpMapping
                     throw new InvalidDataException("CLI release identity mismatch");
                 var type = assembly.GetType("BorisType.CliTransport.Mapping", throwOnError: true)!;
                 var create = type.GetMethod("CreateHandler")!.CreateDelegate<Func<Func<string, int, SemaphoreSlim>, Func<object>, Handler>>();
-                return create(serving.Gate, () => Diagnostics(component, serving));
+                return create(serving.Gate, () => Diagnostics(component, serving, manifest.Version.HasValue));
             });
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
         {
             // Isolate a bad descriptor. Its URL returns 503 and cannot trigger a new installation.
-            serving.Add(version, Guid.Empty, () => throw new InvalidDataException("Invalid CLI transport manifest", error));
+            serving.Add(key, Guid.Empty, () => throw new InvalidDataException("Invalid CLI transport manifest", error));
         }
     }
 
-    private static object Diagnostics(string component, Dispatcher serving)
+    private static object Diagnostics(string component, Dispatcher serving, bool legacy)
     {
+        // v1–v11 parse these fields as arrays of positive integers.
+        object ListKeys(IEnumerable<string> keys) => legacy
+            ? keys.Where(TransportManifest.IsLegacy).Select(key => int.Parse(key.AsSpan(1))).Order().ToArray()
+            : keys.Order(StringComparer.Ordinal).ToArray();
+
         var selected = LoaderSelection.Read(component);
         var restart = selected.BuildId != typeof(Loader).Module.ModuleVersionId
             ? "required" : serving.Registration == "hot" ? "recommended" : "none";
@@ -122,7 +127,7 @@ public sealed class Loader : IDatexHttpMapping
         {
             registration = serving.Registration, restart,
             loader = new { active = Revision, installed = selected.Revision },
-            installed = Installed(component).Order().ToArray(), loaded = serving.Loaded, disabled = serving.Disabled
+            installed = ListKeys(Installed(component)), loaded = ListKeys(serving.Loaded), disabled = ListKeys(serving.Disabled)
         };
     }
 }

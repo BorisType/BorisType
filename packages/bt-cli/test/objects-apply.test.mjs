@@ -11,7 +11,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { startupObjectLibrary } from "../build/core/startup-object-library.js";
 
-const transportPath = "/api/boristype/v" + (await getBundledKestrelIdentity()).version;
+const transportPath = "/api/boristype/builds/" + (await getBundledKestrelIdentity()).transportId;
 
 const cli = fileURLToPath(new URL("../build/index.js", import.meta.url));
 const run = (args) => spawnSync(process.execPath, [cli, "objects", "apply", ...args], { encoding: "utf8" });

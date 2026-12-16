@@ -48,6 +48,10 @@ test("real npm archive carries verified runtime assets and resolves them from th
       }
     }
     const sdk = await import(pathToFileURL(join(extracted, "build/index.js")));
+    const kestrel = JSON.parse(await readFile(join(extracted, "resources/kestrel/manifest.json"), "utf8"));
+    assert.match(kestrel.transportId, /^[0-9a-f]{64}$/);
+    assert.deepEqual(await sdk.getBundledKestrelIdentity(), { transportId: kestrel.transportId, buildId: kestrel.buildId });
+    assert.ok(entries.includes(`package/resources/kestrel/release/BorisType.CliTransport.${kestrel.transportId}.dll`));
     const carrier = { rows: [{ entries: [['"id"', 7349577710243911718n]] }], returnedRows: 1n, truncated: false, limitReason: null };
     const api = new sdk.WshcmApi({ eval: async () => carrier });
     assert.deepEqual(await api.xquery({ query: "sql: SELECT id" }), {

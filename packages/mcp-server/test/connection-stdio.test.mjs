@@ -514,7 +514,7 @@ test(
   { timeout: 9000 },
   async (t) => {
     const expected = await getBundledKestrelIdentity();
-    const base = "/api/boristype/v" + expected.version;
+    const base = "/api/boristype/builds/" + expected.transportId;
     const paths = [];
     let state = 404;
     const http = createServer((req, res) => {

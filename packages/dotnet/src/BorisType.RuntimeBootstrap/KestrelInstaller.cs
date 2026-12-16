@@ -7,7 +7,7 @@ namespace BorisType.RuntimeBootstrap;
 
 public static class KestrelInstaller
 {
-    private sealed record Bundle(int Version, Guid BuildId, int LoaderRevision, Guid LoaderBuildId, ArtifactFile[] Files);
+    private sealed record Bundle(string TransportId, Guid BuildId, int LoaderRevision, Guid LoaderBuildId, ArtifactFile[] Files);
     private const string LoaderPrefix = "BorisType.CliLoader.V";
     private const string Launcher = "spxml/component.js";
     private static readonly string[] Fixed = ["package.json", "spxml/component.xml"];
@@ -22,9 +22,9 @@ public static class KestrelInstaller
         var payload = JsonSerializer.Deserialize<Dictionary<string, string>>(payloadJson, Wire.Options)
             ?? throw new InvalidDataException("Missing CLI release data");
         string dll = LoaderPrefix + bundle.LoaderRevision + ".dll";
-        var expected = Fixed.Append(Launcher).Append(dll).Append($"release/BorisType.CliTransport.V{bundle.Version}.dll")
+        var expected = Fixed.Append(Launcher).Append(dll).Append($"release/BorisType.CliTransport.{bundle.TransportId}.dll")
             .Concat(Libraries.Select(name => "release/spxml/" + name));
-        if (bundle.Version < 1 || bundle.LoaderRevision is < 1 or > 999999 || bundle.BuildId == Guid.Empty ||
+        if (!TransportManifest.IsId(bundle.TransportId) || bundle.LoaderRevision is < 2 or > 999999 || bundle.BuildId == Guid.Empty ||
             bundle.LoaderBuildId == Guid.Empty || bundle.Files == null || payload.Count != bundle.Files.Length ||
             !bundle.Files.Select(f => f.Path).Order(StringComparer.Ordinal).SequenceEqual(expected.Order(StringComparer.Ordinal)) ||
             bundle.Files.Any(f => f.Bytes is < 1 or > 2097152) || bundle.Files.Sum(f => (long)f.Bytes) > 4194304)
@@ -37,12 +37,12 @@ public static class KestrelInstaller
         var working = Path.Combine(components, ".boristype-cli-installer");
         using var guard = new ArtifactStore(working).Lock();
         var scratch = Path.Combine(working, Guid.NewGuid().ToString("N"));
-        var transport = new TransportManifest(bundle.Version, bundle.BuildId, bundle.Files
+        var transport = new TransportManifest(bundle.TransportId, bundle.BuildId, bundle.Files
             .Where(f => f.Path.StartsWith("release/", StringComparison.Ordinal))
             .Select(f => new TransportFile(f.Path[8..], f.Bytes, f.Sha256)).ToArray());
         var loader = new LoaderSelection(bundle.LoaderRevision, bundle.LoaderBuildId,
             bundle.Files.Single(f => f.Path == dll).Sha256, bundle.Files.Single(f => f.Path == Launcher).Sha256);
-        string directory = Path.Combine("transports", "v" + transport.Version);
+        string directory = Path.Combine("transports", bundle.TransportId);
         string gateway = Path.Combine("loaders", loader.Revision.ToString());
         Directory.CreateDirectory(scratch);
         try
@@ -60,7 +60,7 @@ public static class KestrelInstaller
             Write(Path.Combine(scratch, "loader.json"), JsonSerializer.SerializeToUtf8Bytes(loader, Wire.Options));
             VerifyLoader(scratch, loader);
             var id = ModuleIdentity.Read(Path.Combine(scratch, directory, transport.AssemblyName + ".dll"));
-            if (id.Id != transport.AssemblyName || id.Version != transport.Version + ".0.0" ||
+            if (id.Id != transport.AssemblyName || id.Version != "1.0.0" ||
                 id.BuildId != transport.BuildId.ToString("D") || id.ApiVersion != 2 || id.TargetFramework != ".NETCoreApp,Version=v9.0")
                 throw new InvalidDataException("CLI assembly identity mismatch");
 
@@ -93,7 +93,7 @@ public static class KestrelInstaller
                 throw new InvalidDataException("Unrecognized CLI startup loader");
 
             // A pre-loader client has no way to provision the new v1 layout by itself.
-            if (selected == null && transport.Version != 1)
+            if (selected == null)
                 throw new InvalidDataException("Migrate the existing CLI component with the v1 SDK before adding another generation");
 
             var destination = Path.Combine(component, directory);
@@ -102,13 +102,13 @@ public static class KestrelInstaller
             if (exists)
             {
                 if (File.Exists(Path.Combine(destination, "disabled"))) throw new InvalidDataException("CLI transport disabled by administrator");
-                var found = TransportManifest.Read(destination, transport.Version);
+                var found = TransportManifest.Read(destination, bundle.TransportId);
                 if (found.BuildId != transport.BuildId || !found.Files.SequenceEqual(transport.Files))
-                    throw new InvalidDataException("Conflicting CLI build for the same transport generation");
+                    throw new InvalidDataException("Conflicting CLI build for the same transport ID");
                 found.Verify(destination);
             }
 
-            bool upgrade = selected == null || selected.Revision < loader.Revision;
+            bool upgrade = selected.Revision < loader.Revision;
             if (upgrade)
             {
                 var target = Path.Combine(component, gateway);
@@ -119,7 +119,7 @@ public static class KestrelInstaller
             // Publish only a complete generation. An interrupted migration leaves the old launcher and releases intact.
             if (!exists) PublishDirectory(scratch, component, directory);
             if (upgrade) File.Move(Path.Combine(scratch, "loader.json"), selection, true);
-            var chosen = upgrade ? loader : selected!;
+            var chosen = upgrade ? loader : selected;
             bool replace = installedHash != chosen.LauncherSha256;
             if (replace) File.Move(Path.Combine(scratch, Launcher), launcher, true);
             return Activate(component, transport, chosen, !exists || upgrade || replace);
@@ -178,9 +178,9 @@ public static class KestrelInstaller
                     ?? AssemblyLoadContext.Default.LoadFromAssemblyPath(LoaderPath(component, loader));
                 if (resident.ManifestModule.ModuleVersionId == loader.BuildId)
                 {
-                    var activate = resident.GetType("BorisType.CliLoader.Loader", true)!.GetMethod("Activate")!
-                        .CreateDelegate<Func<string, int, string>>();
-                    status = activate(component, installed.Version);
+                    var activate = resident.GetType("BorisType.CliLoader.Loader", true)!.GetMethod("ActivateBuild")!
+                        .CreateDelegate<Func<string, string, string>>();
+                    status = activate(component, installed.TransportId!);
                 }
             }
             catch (Exception)
@@ -189,6 +189,6 @@ public static class KestrelInstaller
                 status = "restart_required";
             }
         }
-        return JsonSerializer.Serialize(new { status, installedVersion = installed.Version, installedBuildId = installed.BuildId, changed }, Wire.Options);
+        return JsonSerializer.Serialize(new { status, installedTransportId = installed.TransportId, installedBuildId = installed.BuildId, changed }, Wire.Options);
     }
 }
