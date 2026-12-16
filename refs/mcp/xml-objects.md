@@ -251,3 +251,9 @@ Kestrel v4 вызывает его через `objects/read`, SOAP через ev
 выборка ссылок не выдаёт собственный токен и не расходует ранее полученный.
 Ограничение страницы сокращает число открытых документов. Стоимость серверной
 сортировки каталога от размера страницы напрямую не зависит.
+
+### Ссылки шаблонов и обход
+
+`object-links.bs` ищет точный код страницы и отдаёт SDK только известные настройки и имена полей текстовых совпадений. На Linux HCM 2025.2.1333 в `wtv/wtv_tools_lp.xml` функция `copy_web_mode` переносит OWT по `mode`, заменяет `parent_id`, `block_container.owt_id` и подстроки ID в прочих настройках. Текстовая подстановка сама по себе не доказывает связь. В `wt/web/view_block_macro_stack_vertical.html` (311–316) список плоский, в `view_block_macro_stack_horizontal.html` (618, 645–649) и `view_block_macro_tabs.html` (529, 554–556) вложенный. `view_block_container.html` (21, 38) читает один ID.
+
+Сверка [XQueryLiteral](https://wshcm-docs.boristype.dev/datex/common/5620276905286592521.html#xqueryliteral) и [StrHexInt](https://wshcm-docs.boristype.dev/datex/common/5620276892448878783.html#strhexint) с `wshcmx/types`, `1d76d40c87ad6a9c249bd16f1bfea035dd815940`, `lib/core/index.d.ts`. Используются строка кода и один целочисленный аргумент соответственно. На этой ноде `default_std_20203` разрешился однозначно, `news` остался без соответствия. В `test/e2e/page-type-copy.mjs` отдельные проверки на SOAP и Kestrel v5 охватывают код страницы, обратную ссылку, контейнер, цикл и шестнадцатеричную подстроку. Синтетические тесты SDK проверяют вложенные списки, точность ID и ограничения.

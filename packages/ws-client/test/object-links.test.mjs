@@ -124,3 +124,80 @@ test("catalog scan never recommends an offset beyond the accepted range", async 
   assert.equal(result.limited, true);
   assert.equal(result.incomplete, true);
 });
+
+test("page codes and known zone references are separate from free text", async () => {
+  const data = {
+    sourceId: id,
+    sourceType: "override_web_template",
+    modeId: parent,
+    values: [
+      { name: "macro_stack_vertical.__service__zones", value: '["0x0020000000000002","9007199254740993"]' },
+      { name: "macro_stack_horizontal.__service__zones", value: "[[9007199254740994],[]]" },
+      { name: "macro_tabs.__service__zones", value: "malformed" },
+      { name: "block_container.owt_id", value: "9007199254740994" },
+    ],
+    matches: [],
+  };
+  const api = new WshcmApi({
+    directObjectRead: async (op, request) =>
+      JSON.stringify({
+        sourceIds: [id],
+        unreadableIds: [],
+        fields: 1,
+        bytes: 0,
+        more: false,
+        limited: false,
+        links: [],
+        templates: [{ ...data, matches: request.targetId ? ["note"] : [] }],
+      }),
+  });
+  const refs = await api.objects.references({ id });
+  assert.deepEqual(
+    refs.links.map((l) => [l.basis, l.targetId]),
+    [
+      ["mode", parent],
+      ["wvar", parent],
+      ["wvar", id],
+      ["wvar", parent],
+      ["wvar", parent],
+    ],
+  );
+  assert.equal(refs.skipped, 1);
+  const page = await api.objects.usages({ id: parent, sourceIds: [id] });
+  assert.equal(page.links.length, 4);
+  assert.ok(page.links.every((l) => l.targetId === parent));
+  assert.deepEqual(page.textMatches, [{ sourceId: id, sourceType: data.sourceType, field: "wvars/note" }]);
+});
+
+test("breadth first walk terminates on cycles and does not expand a document twice", async () => {
+  const calls = [];
+  const api = new WshcmApi({
+    directObjectRead: async (op, { sourceIds }) => {
+      calls.push(sourceIds);
+      return JSON.stringify({
+        sourceIds,
+        unreadableIds: [],
+        fields: 1,
+        bytes: 0,
+        more: false,
+        limited: false,
+        links: sourceIds.map((sourceId) => ({
+          sourceId,
+          sourceType: "cost_center",
+          field: "parent_id",
+          catalog: "cost_centers",
+          basis: "xmd",
+          targetId: sourceId === id ? parent : id,
+        })),
+      });
+    },
+  });
+  const graph = await api.objects.references({ id, depth: 4 });
+  assert.deepEqual(calls, [[id], [parent]]);
+  assert.deepEqual(graph.cycles, [[id, parent, id]]);
+  assert.deepEqual(graph.scope.sourceIds, [id, parent]);
+  const short = await api.objects.references({ id, depth: 3, maxObjects: 1 });
+  assert.equal(short.incomplete, true);
+  assert.equal(short.limited, true);
+  await assert.rejects(api.objects.references({ id, depth: 6 }));
+});

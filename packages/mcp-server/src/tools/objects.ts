@@ -86,7 +86,7 @@ export function registerObjectTools(server: McpServer, api: WshcmApi): void {
     "wshcm_get_object_references",
     {
       description:
-        "List outgoing integer XMD foreign keys of document id, with field paths and declared catalogs. Check incomplete and unreadableIds. Targets are not dereferenced. No edit token." +
+        "Follow XMD, page mode and known template settings by field path. Depth 1-5 (default 1), maxObjects 1-50 (default 25). Check scope, cycles, incomplete and unreadableIds. Targets outside scope are unverified. No edit token." +
         description,
       inputSchema: wshcmSchemas.objects.references,
       annotations: readAnnotations,
@@ -97,7 +97,7 @@ export function registerObjectTools(server: McpServer, api: WshcmApi): void {
     "wshcm_get_object_usages",
     {
       description:
-        "Find XMD references to id in specific sourceIds (1-50) or a catalog page (offset, limit 1-50, default 25). Check scope, incomplete, unreadableIds and nextOffset. No global search." +
+        "Find XMD and template references to id (textMatches are hints only) in specific sourceIds (1-50) or a catalog page (offset, limit 1-50, default 25). Check scope, incomplete, unreadableIds and nextOffset. No global search." +
         description,
       inputSchema: wshcmSchemas.objects.usages,
       annotations: readAnnotations,

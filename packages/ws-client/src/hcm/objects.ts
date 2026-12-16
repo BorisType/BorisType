@@ -8,7 +8,7 @@ import type { WshcmEvaluator } from "./types.js";
 import { buildScript } from "./load.js";
 import { inspectObjectPatchXml, inspectObjectXml, objectRequestBytes, objectXmlBytes } from "./object-xml.js";
 import { ObjectReadState, type ObjectSnapshot } from "./object-state.js";
-import { objectLinks } from "./object-links.js";
+import { objectLinks, walkReferences } from "./object-links.js";
 import { objectByIdSchemas, wshcmSchemas } from "./schemas.js";
 import { WshcmObjectDeleteError, WshcmObjectError } from "./object-error.js";
 import { listObjectDataTypes, listObjectTypes, type ObjectDataTypesResult, type ObjectTypesResult } from "./object-types.js";
@@ -203,8 +203,7 @@ export class WshcmObjects {
   ) {}
 
   async references(input: Input<"references">) {
-    const { id } = wshcmSchemas.objects.references.parse(input);
-    return objectLinks(this.evaluator, { sourceIds: [id] });
+    return walkReferences(this.evaluator, wshcmSchemas.objects.references.parse(input));
   }
 
   async usages(input: Input<"usages">) {

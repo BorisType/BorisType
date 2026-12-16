@@ -1028,9 +1028,46 @@ function BtLinkFields(node, path, depth, state, sourceId, sourceType, targetId) 
     }
 }
 
+// Only named LPE settings carry typed IDs. Do not return the contents of arbitrary variables.
+function BtTemplateLinks(root, state, sourceId, targetId) {
+    if (root.Name != 'override_web_template' && root.Name != 'custom_web_template') return;
+    var item = {sourceId:sourceId,sourceType:root.Name,modeId:'',values:[],matches:[]};
+    var mode = root.mode.Value;
+    var rows;
+    if (mode != null && mode != '') {
+        rows = ArraySelectAll(ArrayRange(XQuery("for $p in web_modes where $p/code = " + XQueryLiteral(mode) + " return $p/Fields('id','code')"), 0, 2));
+        item.modeId = ArrayCount(rows) == 1 && rows[0].code.Value == mode ? StrInt(rows[0].id.Value) : null;
+    }
+    var hex = targetId == '' ? '' : '0x' + StrLowerCase(StrHexInt(Int(targetId)));
+    var v;
+    var key;
+    var text;
+    var known;
+    for (v in root.wvars) {
+        if (!v.value.HasValue) continue;
+        key = v.name.Value;
+        known = key == 'block_container.owt_id' || key == 'macro_stack_vertical.__service__zones' ||
+            key == 'macro_stack_horizontal.__service__zones' || key == 'macro_tabs.__service__zones';
+        if (!known && targetId == '') continue;
+        text = v.value.Value;
+        if (StrLen(text) > 65536 || ArrayCount(item.matches) >= 50 || ArrayCount(item.values) >= 50) {
+            state.limited = true;
+            break;
+        }
+        if (known) {
+            item.values.push({name:key,value:text});
+        } else if (StrContains(text,targetId) || StrContains(StrLowerCase(text),hex)) {
+            item.matches.push(key);
+        }
+    }
+    state.bytes += StrLen(EncodeJson(item));
+    if (state.bytes > 230000) state.limited = true;
+    else state.templates.push(item);
+}
+
 function BtObjectLinks(json) {
     var req = ParseJson(json);
-    var state = {sourceIds:req.sourceIds,links:[],unreadableIds:[],fields:0,bytes:0,limited:false,more:false};
+    var state = {sourceIds:req.sourceIds,templates:[],links:[],unreadableIds:[],fields:0,bytes:0,limited:false,more:false};
     var rows;
     var i;
     var doc;
@@ -1048,6 +1085,7 @@ function BtObjectLinks(json) {
             doc = OpenDoc(UrlFromDocID(Int(id)));
             if (StrInt(doc.DocID) != id) throw 'Unexpected object';
             BtLinkFields(doc.TopElem, '', 1, state, id, doc.TopElem.Name, req.targetId);
+            if (!state.limited) BtTemplateLinks(doc.TopElem, state, id, req.targetId);
         } catch (err) {
             state.unreadableIds.push(id);
         }
