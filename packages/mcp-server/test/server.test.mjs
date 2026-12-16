@@ -164,7 +164,7 @@ test("dependency reads have a bounded scope and never grant a write", async (t) 
   const answer = { sourceIds: [id], unreadableIds: [], fields: 3, bytes: 0, limited: false, more: false, links: [] };
   const client = await connect(t, () => JSON.stringify(JSON.stringify(answer)));
   for (const [name, args] of [
-    ["wshcm_get_object_references", { id }],
+    ["wshcm_get_object_references", { id, depth: 2, maxObjects: 4 }],
     ["wshcm_get_object_usages", { id, sourceIds: [id] }],
   ]) {
     const response = await client.callTool({ name, arguments: args });

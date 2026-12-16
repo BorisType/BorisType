@@ -63,6 +63,9 @@ function printLinks(page: ObjectLinksResult, options: Options) {
   console.log("Scope: " + page.scope.sourceIds.length + " source(s), " + page.scope.fields + " fields");
   for (const link of page.links)
     console.log(`${link.sourceType} ${link.sourceId} / ${link.field} -> ${link.catalog} ${link.targetId} (${link.basis})`);
+  for (const match of page.textMatches)
+    console.log(match.sourceType + " " + match.sourceId + " / " + JSON.stringify(match.field) + " (text match only)");
+  for (const cycle of page.cycles) console.log("Cycle: " + cycle.join(" -> "));
   if (page.incomplete) console.error("Partial result. Check --json for skipped fields and unreadable sources.");
   if (page.nextOffset !== null) console.error("Next page: --offset " + page.nextOffset);
 }
@@ -70,10 +73,13 @@ function printLinks(page: ObjectLinksResult, options: Options) {
 export function registerObjectManagement(objects: Command, remoteOptions: (command: Command) => Command) {
   const command = (name: string, description: string) =>
     remoteOptions(objects.command(name).description(description)).option("--json", "Print structured JSON");
-  command("references <id>", "List outgoing XMD references with field paths").action(async (id, options) => {
-    const args = wshcmSchemas.objects.references.parse({ id });
-    printLinks(await withPlatformApi(options, (api) => api.objects.references(args), "direct"), options);
-  });
+  command("references <id>", "List outgoing XMD and template references with field paths")
+    .option("--depth <number>", "Levels of outgoing references (1-5, default 1)", Number)
+    .option("--max-objects <number>", "Maximum documents to inspect (1-50, default 25)", Number)
+    .action(async (id, options) => {
+      const args = wshcmSchemas.objects.references.parse({ id, depth: options.depth, maxObjects: options.maxObjects });
+      printLinks(await withPlatformApi(options, (api) => api.objects.references(args), "direct"), options);
+    });
   command("usages <id>", "Find references in a source list or one catalog page")
     .option("--sources <ids...>", "Inspect 1 to 50 source document IDs")
     .option("--catalog <catalog>", "Inspect a page of this HCM catalog")

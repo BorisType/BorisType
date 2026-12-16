@@ -147,6 +147,21 @@ try {
     assert.equal(initial.length, 6);
     const source = await read(src.id);
     const before = await originals(initial);
+    for (const transport of ["soap", "kestrel"]) {
+      const { parent, child } = source.blocks;
+      const command = async (...args) =>
+        JSON.parse(
+          (await run(process.execPath, [cli, "objects", ...args, "--json", "--transport", transport], { cwd: local, timeout: 60000 }))
+            .stdout,
+        );
+      const graph = await command("references", parent.id, "--depth", "2");
+      assert.ok(graph.links.some((l) => l.basis === "wvar" && l.targetId === child.id));
+      assert.ok(graph.links.some((l) => l.basis === "mode" && l.targetId === src.id));
+      assert.ok(graph.cycles.some((c) => c.includes(parent.id) && c.includes(child.id)));
+      const matches = await command("usages", parent.id, "--sources", child.id);
+      assert.ok(matches.links.some((l) => l.field === "parent_id"));
+      assert.deepEqual(matches.textMatches, [{ sourceId: child.id, sourceType: "override_web_template", field: "wvars/probe.refs" }]);
+    }
     assert.equal(source.managers.includes(src.actor), false);
     const negative = async (fn) => {
       const prior = (await inventory()).sort();

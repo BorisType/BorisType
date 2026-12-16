@@ -64,7 +64,10 @@ test("objects references and usages keep their direction and exact IDs", async (
     limited: false,
     more: false,
   }));
-  assert.deepEqual(JSON.parse((await run("references", id, "--json")).stdout).links, [link]);
+  const result = JSON.parse((await run("references", id, "--depth", "2", "--max-objects", "1", "--json")).stdout);
+  assert.deepEqual(result.links, [link]);
+  assert.equal(result.limited, true);
+  assert.equal(result.scope.depth, 2);
   assert.match((await run("usages", targetId, "--sources", id)).stdout, /parent_id/);
   assert.deepEqual(
     requests.map((r) => r.targetId),
