@@ -9,7 +9,7 @@ MCP-сервер для WebSoft HCM позволяет агенту работа
 Экспериментальный сервер предоставляет 35 tools. В их числе девять файловых,
 десять для пакетов объектов, одиннадцать для форм, объектов и конфигурации, а также запуск серверных агентов.
 Требуется Node.js >=24.22.2; для файловых tools — net9 HCM с доступным dotnetcore/shared. Общий API
-`ws-client` включает production DLL и автоматически подготавливает FileSystem
+`ws-client` в режиме SOAP автоматически подготавливает FileSystem
 **0.1.0-alpha.4 / API 2** для девяти файловых tools; execute, XQuery, system info, object, package и agent tools её не используют.
 MCP остаётся адаптером этого SDK, пригодного также для CLI.
 Файловые операции используют BS URL resolver и managed filesystem API, без Datex
@@ -31,6 +31,12 @@ TypeScript 6.0.3 следует общему Compiler API baseline workspace. Э
 TypeScript CLI: версия 7 использует новый native compiler и другой API.
 Обоснование и отставшие зависимости перечислены в
 [dependency review](https://github.com/BorisType/BorisType/blob/main/refs/research/mcp/03-dependency-review.md).
+
+## Транспорт HCM
+
+По умолчанию используется SOAP. Флаги `--transport kestrel --transport-install manual` относятся к соединению с HCM. Сам MCP продолжает работать через stdio. Для одноразовой ноды `auto` разрешает установку через административный SOAP при первом обычном вызове. Для общей ноды используйте `manual` и `btc transport install` с соответствующим SDK.
+
+В режиме Kestrel `wshcm_runtime_status({})` только проверяет поколение. Возможны `active`, `missing` и `conflict`. При `active` проверьте `runtime.registration` и `runtime.restart`. Предупреждения идут в stderr. [Подробная настройка](https://boristype.github.io/BorisType/guides/mcp-server#kestrel).
 
 ## Установка
 
@@ -393,7 +399,7 @@ retry. **Timeout клиента не означает остановку сер�
 
 ### Статус runtime
 
-`wshcm_runtime_status({})` проверяет и при необходимости **устанавливает**
+В режиме SOAP `wshcm_runtime_status({})` проверяет и при необходимости **устанавливает**
 зависимости в `AppDirectoryPath()/dotnetcore/shared/.boristype-runtime/`.
 Tool не read-only: может создавать файлы и загружать code. Тот же gate
 автоматически выполняется перед каждой файловой операцией.
@@ -1015,17 +1021,19 @@ x-local://wt/myapp/src/index.bs   — файл проекта
 
 Параметры можно передать через CLI-аргументы или переменные окружения (CLI приоритетнее):
 
-| CLI аргумент                   | Env переменная   | Описание                                              | По умолчанию                     |
-| ------------------------------ | ---------------- | ----------------------------------------------------- | -------------------------------- |
-| `--host`                       | `WSHCM_HOST`     | Хост сервера                                          | `localhost`                      |
-| `--port`                       | `WSHCM_PORT`     | Порт сервера                                          | `80`                             |
-| `--username`                   | `WSHCM_USERNAME` | Имя пользователя                                      | `user1`                          |
-| `--password`                   | `WSHCM_PASSWORD` | Пароль                                                | `user1`                          |
-| `--https`                      | `WSHCM_HTTPS`    | Использовать HTTPS                                    | `false`                          |
-| `--package-artifact-directory` | —                | Абсолютный каталог локальных ZIP и метаданных         | `~/.boristype/package-artifacts` |
-| `--shared-directory`           | —                | Общий каталог ZIP и XML на машине MCP                 | `~/.boristype/shared`            |
-| `--project-directory`          | —                | Запасной корень проекта при отсутствии корней клиента | —                                |
-| `--connection-timeout-ms`      | —                | Deadline setup/probe на HTTP-запрос                   | `5000`                           |
+| CLI аргумент                   | Env переменная            | Описание                                              | По умолчанию                     |
+| ------------------------------ | ------------------------- | ----------------------------------------------------- | -------------------------------- |
+| `--host`                       | `WSHCM_HOST`              | Хост сервера                                          | `localhost`                      |
+| `--port`                       | `WSHCM_PORT`              | Порт сервера                                          | `80`                             |
+| `--username`                   | `WSHCM_USERNAME`          | Имя пользователя                                      | `user1`                          |
+| `--password`                   | `WSHCM_PASSWORD`          | Пароль                                                | `user1`                          |
+| `--https`                      | `WSHCM_HTTPS`             | Использовать HTTPS                                    | `false`                          |
+| `--package-artifact-directory` | —                         | Абсолютный каталог локальных ZIP и метаданных         | `~/.boristype/package-artifacts` |
+| `--shared-directory`           | —                         | Общий каталог ZIP и XML на машине MCP                 | `~/.boristype/shared`            |
+| `--project-directory`          | —                         | Запасной корень проекта при отсутствии корней клиента | —                                |
+| `--transport`                  | `WSHCM_TRANSPORT`         | `soap` или `kestrel`                                  | `soap`                           |
+| `--transport-install`          | `WSHCM_TRANSPORT_INSTALL` | `auto` или `manual`                                   | `auto`                           |
+| `--connection-timeout-ms`      | —                         | Deadline setup/probe на HTTP-запрос                   | `5000`                           |
 
 ### VS Code
 

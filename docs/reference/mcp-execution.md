@@ -16,7 +16,7 @@
 
 ## wshcm_runtime_status
 
-[Проверить и подготовить файловую DLL](./mcp/wshcm_runtime_status.md)
+[Проверить Kestrel или подготовить файловую DLL](./mcp/wshcm_runtime_status.md)
 
 ## wshcm_xquery
 

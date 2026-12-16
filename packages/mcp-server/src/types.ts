@@ -6,7 +6,7 @@ export const defaultConnectionTimeoutMs = 5000;
  * Параметры подключения к WSHCM серверу для MCP сервера.
  * Совместимы с {@link WshcmClientOptions}.
  */
-export interface McpServerOptions {
+export interface McpServerOptions extends Pick<WshcmClientOptions, "transport" | "transportInstall" | "onRestartRecommended"> {
   /** Хост WSHCM сервера */
   host: string;
   /** Порт WSHCM сервера */
@@ -44,6 +44,9 @@ export function toWshcmClientOptions(options: McpServerOptions): WshcmClientOpti
   if (options.connectionTimeoutMs !== undefined && (!Number.isSafeInteger(options.connectionTimeoutMs) || options.connectionTimeoutMs <= 0))
     throw new RangeError("connectionTimeoutMs must be a positive safe integer");
   return {
+    transport: options.transport,
+    transportInstall: options.transportInstall,
+    onRestartRecommended: options.onRestartRecommended,
     overHttps: options.https,
     host: options.host,
     port: options.port,

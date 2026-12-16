@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { resolve } from "node:path";
-import { program } from "commander";
+import { Option, program } from "commander";
 import { startServer } from "./server.js";
 import { packageVersion } from "./version.js";
 
@@ -18,6 +18,13 @@ program
   .requiredOption("--username <username>", "Username for authentication", process.env["WSHCM_USERNAME"] ?? "user1")
   .requiredOption("--password <password>", "Password for authentication", process.env["WSHCM_PASSWORD"] ?? "user1")
   .option("--https", "Use HTTPS instead of HTTP", process.env["WSHCM_HTTPS"] === "true")
+  .addOption(new Option("--transport <name>", "HCM transport").choices(["soap", "kestrel"]).env("WSHCM_TRANSPORT").default("soap"))
+  .addOption(
+    new Option("--transport-install <mode>", "Kestrel installation policy")
+      .choices(["auto", "manual"])
+      .env("WSHCM_TRANSPORT_INSTALL")
+      .default("auto"),
+  )
   .option("--connection-timeout-ms <ms>", "Deadline per HCM connection setup/probe request (default 5000 ms)")
   .option("--package-artifact-directory <path>", "Absolute local directory for package ZIPs and metadata")
   .option("--shared-directory <path>", "Absolute directory for temporary ZIPs and XML (default ~/.boristype/shared)")
@@ -33,6 +40,8 @@ program
       username: string;
       password: string;
       https: boolean;
+      transport: "soap" | "kestrel";
+      transportInstall: "auto" | "manual";
       connectionTimeoutMs?: string;
       packageArtifactDirectory?: string;
       sharedDirectory?: string;
@@ -48,6 +57,10 @@ program
         username: options.username,
         password: options.password,
         https: options.https,
+        transport: options.transport,
+        transportInstall: options.transportInstall,
+        onRestartRecommended: (reason) =>
+          process.stderr.write("Kestrel restart_" + reason + ": restart the answering HCM node at the next opportunity.\n"),
       });
     },
   );

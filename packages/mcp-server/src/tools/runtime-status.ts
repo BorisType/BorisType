@@ -1,9 +1,40 @@
 import type { McpServer } from "@modelcontextprotocol/server";
-import { wshcmSchemas, type WshcmApi } from "@boristype/ws-client";
+import { getBundledKestrelIdentity, WshcmRequestError, wshcmSchemas, type WshcmApi, type WshcmClient } from "@boristype/ws-client";
+import { defaultConnectionTimeoutMs } from "../types.js";
 import { toolResult } from "./result.js";
 
-/** Preparing status can install package assets and load code in the answering HCM process. */
-export function registerRuntimeStatusTool(server: McpServer, api: WshcmApi): void {
+/** Kestrel probes the loader. SOAP prepares the standalone file runtime. */
+export function registerRuntimeStatusTool(
+  server: McpServer,
+  api: WshcmApi,
+  kestrel?: WshcmClient,
+  timeoutMs = defaultConnectionTimeoutMs,
+): void {
+  if (kestrel) {
+    server.registerTool(
+      "wshcm_runtime_status",
+      {
+        description:
+          "Check this SDK's Kestrel generation without installing it. active includes runtime.registration and runtime.restart. missing requires installation or a pending restart. conflict means a different build is installed for this generation.",
+        inputSchema: wshcmSchemas.runtimeStatus,
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      },
+      () =>
+        toolResult(async () => {
+          const expected = await getBundledKestrelIdentity();
+          try {
+            const live = await kestrel.getTransportStatus({ timeoutMs });
+            return JSON.stringify(
+              live.buildId === expected.buildId ? { status: "active", ...live } : { status: "conflict", expected, ...live },
+            );
+          } catch (error) {
+            if (error instanceof WshcmRequestError && error.statusCode === 404) return JSON.stringify({ status: "missing", expected });
+            throw error;
+          }
+        }),
+    );
+    return;
+  }
   server.registerTool(
     "wshcm_runtime_status",
     {
