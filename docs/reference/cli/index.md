@@ -28,11 +28,14 @@
 
 ## Запросы и выполнение кода
 
-| Команда                             | Действие                                              | MCP                                            |
-| ----------------------------------- | ----------------------------------------------------- | ---------------------------------------------- |
-| [`btc xquery`](./xquery.md)         | Выполнить XQuery или SQL и получить строки результата | [`wshcm_xquery`](../mcp/wshcm_xquery.md)       |
-| [`btc exec`](./exec.md)             | Выполнить локальный файл BorisScript на сервере HCM   | [`wshcm_execute`](../mcp/wshcm_execute.md)     |
-| [`btc agents run`](./agents-run.md) | Запустить существующего серверного агента по ID       | [`wshcm_run_agent`](../mcp/wshcm_run_agent.md) |
+| Команда                               | Действие                                              | MCP                                            |
+| ------------------------------------- | ----------------------------------------------------- | ---------------------------------------------- |
+| [`btc xquery`](./xquery.md)           | Выполнить XQuery или SQL и получить строки результата | [`wshcm_xquery`](../mcp/wshcm_xquery.md)       |
+| [`btc exec`](./exec.md)               | Выполнить локальный файл BorisScript на сервере HCM   | [`wshcm_execute`](../mcp/wshcm_execute.md)     |
+| [`btc agents run`](./agents-run.md)   | Запустить существующего серверного агента по ID       | [`wshcm_run_agent`](../mcp/wshcm_run_agent.md) |
+| [`btc logs list`](./logs-list.md)     | Найти журналы ноды                                    | [`wshcm_list_logs`](../mcp/wshcm_list_logs.md) |
+| [`btc logs tail`](./logs-tail.md)     | Показать последние строки и следить за записью        | [`wshcm_read_log`](../mcp/wshcm_read_log.md)   |
+| [`btc logs search`](./logs-search.md) | Найти строки по фрагменту текста                      | [`wshcm_read_log`](../mcp/wshcm_read_log.md)   |
 
 ## Документы и типы страниц
 

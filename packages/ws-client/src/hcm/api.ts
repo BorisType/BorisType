@@ -1,6 +1,7 @@
 import { WshcmRuntimeError } from "./runtime/contracts.js";
 import { WshcmRuntime, type WshcmRuntimeOptions } from "./runtime/runtime.js";
 import type { z } from "zod";
+import { WshcmLogs } from "./logs.js";
 import { WshcmFiles } from "./files.js";
 import { WshcmPackages, type WshcmPackageOptions } from "./packages/service.js";
 import { TransferFiles } from "./transfer-files.js";
@@ -16,6 +17,7 @@ import type { WshcmEvaluator } from "./types.js";
 
 /** Shared HCM operations. The caller owns the evaluator's initialization and lifecycle. */
 export class WshcmApi {
+  readonly logs: WshcmLogs;
   readonly files: WshcmFiles;
   readonly objects: WshcmObjects;
   readonly pageTypes: WshcmPageTypes;
@@ -29,6 +31,7 @@ export class WshcmApi {
     localOptions: WshcmPackageOptions = {},
   ) {
     this.runtime = new WshcmRuntime(evaluator, runtimeOptions);
+    this.logs = new WshcmLogs(evaluator);
     this.files = new WshcmFiles({
       directFileCall: evaluator.directFileCall,
       eval: async (code) => {

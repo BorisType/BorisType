@@ -1,3 +1,4 @@
+import { logSchemas } from "./logs.js";
 import { packageSchemas } from "./packages/schemas.js";
 import { z } from "zod";
 import { fileUrl, fileText } from "./file-contract.js";
@@ -143,6 +144,7 @@ const xquery = z.strictObject({
 
 /** Shared SDK and MCP input contracts; defaults are applied by every SDK operation. */
 export const wshcmSchemas = {
+  logs: logSchemas,
   packages: packageSchemas,
   customFields: customFieldSchemas,
   pageTypes: {

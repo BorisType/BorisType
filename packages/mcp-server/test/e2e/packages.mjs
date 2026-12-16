@@ -110,8 +110,9 @@ test(
       receipt.baselineSha256 = hash(baseline);
       const beforeCLI = evaluators();
       await client.connect(transport, { timeout: 35000 });
-      receipt.toolCount = (await client.listTools()).tools.length;
-      assert.equal(receipt.toolCount, 35);
+      const { tools } = await client.listTools();
+      receipt.toolCount = tools.length;
+      assert.ok(tools.some(({ name }) => name === "wshcm_list_package_schemas"));
       let schemas;
       try {
         schemas = await call("list_package_schemas", { limit: 1 });

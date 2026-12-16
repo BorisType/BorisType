@@ -29,3 +29,7 @@
 ## wshcm_run_agent
 
 [Запустить существующего серверного агента](./mcp/wshcm_run_agent.md)
+
+## Журналы ноды
+
+[Найти файл](./mcp/wshcm_list_logs.md) и [прочитать строки по метке или позиции](./mcp/wshcm_read_log.md).

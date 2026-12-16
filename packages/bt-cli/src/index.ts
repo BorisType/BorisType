@@ -15,6 +15,7 @@ import { copyPageTypeCommand, registerObjectManagement } from "./cli/commands/ob
 import { registerPackageManagement } from "./cli/commands/package-management";
 import { registerQueriesFields } from "./cli/commands/queries-fields";
 import { jsonOutput } from "./cli/commands/platform";
+import { registerLogs } from "./cli/commands/logs";
 import { registerFileManagement } from "./cli/commands/files-management";
 
 // Реэкспорт типов для обратной совместимости
@@ -118,6 +119,7 @@ remoteOptions(
 
 const files = remoteOptions(program.command("files").description("Manage HCM files and directories."));
 registerFileManagement(files, remoteOptions);
+registerLogs(program, remoteOptions);
 
 const objects = program.command("objects").description("Manage individual platform objects");
 remoteOptions(objects.command("apply <file>").description("Create or patch one HCM object from <objectType>/<decimal ID>.xml"))
