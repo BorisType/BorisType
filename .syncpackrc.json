@@ -2,8 +2,8 @@
   "$schema": "https://unpkg.com/syncpack@15/dist/schema.json",
   "versionGroups": [
     {
-      "label": "Exact-pinned workspace deps in bt-cli (bt-ir, runtime)",
-      "packages": ["@boristype/bt-cli"],
+      "label": "Pin internal production dependencies of CLI and MCP to the tested versions",
+      "packages": ["@boristype/bt-cli", "@boristype/mcp-server"],
       "dependencies": ["@boristype/bt-ir", "@boristype/runtime", "@boristype/ws-client", "@boristype/ws-version"],
       "dependencyTypes": ["prod", "peer"],
       "pinVersion": "workspace:*"

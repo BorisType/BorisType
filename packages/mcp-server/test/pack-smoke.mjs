@@ -45,7 +45,9 @@ try {
   );
   const help = execFileSync(process.execPath, [join(extracted, "build/cli.js"), "--help"], { encoding: "utf8", timeout: 10_000 });
   assert.match(help, /Usage: boristype-mcp/);
-  const { version } = JSON.parse(readFileSync(join(extracted, "package.json"), "utf8"));
+  const { version, dependencies } = JSON.parse(readFileSync(join(extracted, "package.json"), "utf8"));
+  const sdk = JSON.parse(readFileSync(join(packageRoot, "../ws-client/package.json"), "utf8"));
+  assert.equal(dependencies[sdk.name], sdk.version, "A given MCP release must keep its bundled transport generation");
   const cliVersion = execFileSync(process.execPath, [join(extracted, "build/cli.js"), "--version"], { encoding: "utf8", timeout: 10_000 });
   assert.equal(cliVersion.trim(), version);
   console.log("PASS: thin MCP tarball, package import, CLI help/version (workspace dependencies; no HCM connection)");

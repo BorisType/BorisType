@@ -406,7 +406,7 @@ importers:
   packages/mcp-server:
     dependencies:
       '@boristype/ws-client':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../ws-client
       '@modelcontextprotocol/server':
         specifier: ^2.4.0
