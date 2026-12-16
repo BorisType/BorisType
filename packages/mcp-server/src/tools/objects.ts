@@ -127,6 +127,16 @@ export function registerObjectTools(server: McpServer, api: WshcmApi): void {
     (input) => objectResult(() => api.objects.copy(input)),
   );
   server.registerTool(
+    "wshcm_get_page_tree",
+    {
+      description:
+        "Read a web_mode by id. Follow zones[].ids and ordered blocks[].children by ID. Includes override settings, shared template metadata, unresolved links and cycles. Check issues and incomplete. Page-specific configuration only. No rendering or cache refresh.",
+      inputSchema: wshcmSchemas.pageTypes.tree,
+      annotations: readAnnotations,
+    },
+    (input) => objectResult(() => api.pageTypes.tree(input)),
+  );
+  server.registerTool(
     "wshcm_copy_page_type",
     {
       description:

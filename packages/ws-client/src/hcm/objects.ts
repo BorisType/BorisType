@@ -8,6 +8,7 @@ import type { WshcmEvaluator } from "./types.js";
 import { buildScript } from "./load.js";
 import { inspectObjectPatchXml, inspectObjectXml, objectRequestBytes, objectXmlBytes } from "./object-xml.js";
 import { ObjectReadState, type ObjectSnapshot } from "./object-state.js";
+import { readPageTree } from "./page-tree.js";
 import { objectLinks, walkReferences } from "./object-links.js";
 import { objectByIdSchemas, wshcmSchemas } from "./schemas.js";
 import { WshcmObjectDeleteError, WshcmObjectError } from "./object-error.js";
@@ -171,6 +172,10 @@ async function copyObject(evaluator: WshcmEvaluator, request: CopyRequest): Prom
 
 export class WshcmPageTypes {
   constructor(private readonly evaluator: WshcmEvaluator) {}
+
+  async tree(input: z.input<typeof wshcmSchemas.pageTypes.tree>) {
+    return readPageTree(this.evaluator, wshcmSchemas.pageTypes.tree.parse(input).id);
+  }
 
   async copy(input: PageTypeCopyInput): Promise<{ id: string }> {
     return copyObject(this.evaluator, { operation: "copy_page_type", ...wshcmSchemas.pageTypes.copy.parse(input) });

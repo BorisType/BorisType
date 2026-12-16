@@ -149,6 +149,7 @@ export const wshcmSchemas = {
   packages: packageSchemas,
   customFields: customFieldSchemas,
   pageTypes: {
+    tree: z.strictObject({ id: objectId }),
     copy: z.strictObject({
       id: objectId,
       code: z

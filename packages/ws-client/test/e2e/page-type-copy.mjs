@@ -149,6 +149,17 @@ try {
     const before = await originals(initial);
     for (const transport of ["soap", "kestrel"]) {
       const { parent, child } = source.blocks;
+      const tree = JSON.parse(
+        (await run(process.execPath, [cli, "page-types", "tree", src.id, "--transport", transport, "--json"], { cwd: local })).stdout,
+      );
+      assert.equal(tree.incomplete, false);
+      assert.deepEqual(tree.blocks.find((b) => b.id === parent.id).children, [[child.id]]);
+      assert.equal(tree.blocks.find((b) => b.id === child.id).templateId, src.custom);
+      assert.deepEqual(
+        tree.templates.map((t) => t.id),
+        [src.custom],
+      );
+      assert.ok(tree.issues.some((i) => i.kind === "missing_zone"));
       const command = async (...args) =>
         JSON.parse(
           (await run(process.execPath, [cli, "objects", ...args, "--json", "--transport", transport], { cwd: local, timeout: 60000 }))
