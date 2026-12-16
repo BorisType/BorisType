@@ -10,9 +10,9 @@ export function liveTransport(identity, hot = false) {
     runtime: {
       registration: hot ? "hot" : "startup",
       restart: hot ? "recommended" : "none",
-      loader: { active: 1, installed: 1 },
-      installed: [identity.version],
-      loaded: [identity.version],
+      loader: { active: 2, installed: 2 },
+      installed: [identity.transportId],
+      loaded: [identity.transportId],
       disabled: [],
     },
   };

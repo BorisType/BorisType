@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createServer, request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 
-const transportPath = "/api/boristype/v" + (await getBundledKestrelIdentity()).version;
+const transportPath = "/api/boristype/builds/" + (await getBundledKestrelIdentity()).transportId;
 
 /** Disposable stand acceptance. Only the CLI traffic goes through this loopback proxy. */
 export async function directTestProxy({ host, port, overHttps }, routes) {

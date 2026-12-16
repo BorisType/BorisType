@@ -11,7 +11,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-const transportPath = "/api/boristype/v" + (await getBundledKestrelIdentity()).version;
+const transportPath = "/api/boristype/builds/" + (await getBundledKestrelIdentity()).transportId;
 
 test("btc system info displays the summary, preserves the full report on request and fails cleanly for an older component", async (t) => {
   const report = "WT version: 2025.test\r\nCluster: No\r\n///// settings\r\nfixture=Я中\r\n";

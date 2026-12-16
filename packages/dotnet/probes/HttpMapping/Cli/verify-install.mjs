@@ -12,11 +12,11 @@ const client = new WshcmClient({ ...connection, transport: "kestrel" });
 const api = new WshcmApi(client.createEvaluator());
 const expected = await getBundledKestrelIdentity();
 const phase = process.argv[2];
-const base = (connection.overHttps ? "https://" : "http://") + host + ":" + connection.port + "/api/boristype/v";
+const base = (connection.overHttps ? "https://" : "http://") + host + ":" + connection.port + "/api/boristype/";
 const authorization = "Basic " + Buffer.from(username + ":" + password).toString("base64");
 
 async function legacyStatus() {
-  const response = await fetch(base + "1/status", { headers: { authorization }, redirect: "error" });
+  const response = await fetch(base + "v1/status", { headers: { authorization }, redirect: "error" });
   assert.equal(response.status, 200);
   return response.json();
 }
@@ -38,18 +38,13 @@ if (phase === "--stage" || phase === "--legacy") {
   assert.equal(runtime.registration, hot ? "hot" : "startup");
   assert.equal(runtime.restart, hot ? "recommended" : "none");
   assert.equal(runtime.loader.active, runtime.loader.installed);
-  assert.ok(runtime.loaded.includes(expected.version));
-  if (expected.version === 1) {
-    const old = await legacyStatus();
-    assert.match(old.version, /^\d+\.\d+\.\d+$/);
-    assert.deepEqual(old, { ...live, version: old.version });
-  }
-  const response = await fetch(base + expected.version + "/status", { redirect: "error" });
+  assert.ok(runtime.loaded.includes(expected.transportId));
+  const response = await fetch(base + "builds/" + expected.transportId + "/status", { redirect: "error" });
   assert.equal(response.status, 401);
   await response.body?.cancel();
   assert.deepEqual(await provisionKestrelComponent(new WshcmClient(connection)), {
     status: "active",
-    installedVersion: expected.version,
+    installedTransportId: expected.transportId,
     installedBuildId: expected.buildId,
     changed: false,
   });
@@ -59,7 +54,7 @@ if (phase === "--stage" || phase === "--legacy") {
   const other = await import(pathToFileURL(resolve(process.argv[3], "packages/ws-client/build/index.js")).href);
   const second = new other.WshcmClient({ ...connection, transport: "kestrel" });
   const target = await other.getBundledKestrelIdentity();
-  assert.notEqual(target.version, expected.version);
+  assert.notEqual(target.transportId, expected.transportId);
   await client.initialize();
   await assert.rejects(second.getTransportStatus(), { statusCode: 404 });
   const path = "x-local://data_local/bt-loader-" + randomUUID() + ".txt";
@@ -76,9 +71,9 @@ if (phase === "--stage" || phase === "--legacy") {
       [client, expected],
       [second, target],
     ]) {
-      const { version, buildId, runtime } = await sdk.getTransportStatus();
-      assert.deepEqual({ version, buildId }, identity);
-      for (const generation of [expected.version, target.version]) assert.ok(runtime.loaded.includes(generation));
+      const { transportId, buildId, runtime } = await sdk.getTransportStatus();
+      assert.deepEqual({ transportId, buildId }, identity);
+      for (const generation of [expected.transportId, target.transportId]) assert.ok(runtime.loaded.includes(generation));
     }
   } finally {
     await upload("UploadCancel", path, { id });

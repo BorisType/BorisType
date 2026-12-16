@@ -13,7 +13,7 @@ assert.ok(flag === "--restart-container" && checkout, "Pass --restart-container 
 const next = await import(pathToFileURL(resolve(checkout, "packages/ws-client/build/index.js")).href);
 const first = await getBundledKestrelIdentity();
 const second = await next.getBundledKestrelIdentity();
-assert.ok(second.version > first.version);
+assert.notEqual(second.transportId, first.transportId);
 
 const stand = localStand();
 const helpers = stand.evaluators();
@@ -45,19 +45,19 @@ async function verify(registration) {
     [old, first],
     [newer, second],
   ]) {
-    const { status, version, buildId, runtime } = await call(session, "runtime_status");
+    const { status, transportId, buildId, runtime } = await call(session, "runtime_status");
     assert.equal(status, "active");
-    assert.deepEqual({ version, buildId }, identity);
+    assert.deepEqual({ transportId, buildId }, identity);
     assert.equal(runtime.registration, registration);
     assert.equal(runtime.restart, registration === "hot" ? "recommended" : "none");
-    for (const gen of [first, second]) assert.ok(runtime.installed.includes(gen.version));
+    for (const gen of [first, second]) assert.ok(runtime.installed.includes(gen.transportId));
     // Startup discovers both manifests, but loads each handler on its first request.
-    assert.ok(runtime.loaded.includes(version));
-    if (session === newer) assert.ok(runtime.loaded.includes(first.version));
+    assert.ok(runtime.loaded.includes(transportId));
+    if (session === newer) assert.ok(runtime.loaded.includes(first.transportId));
     assert.deepEqual((await call(session, "xquery", { query: "sql:SELECT 42 AS answer" })).rows, [{ answer: 42 }]);
     assert.deepEqual(await call(session, "execute", { code: "return 42;" }), { ok: true, value: 42 });
   }
-  console.log(registration, first.version, second.version);
+  console.log(registration, first.transportId, second.transportId);
 }
 
 async function transfer() {

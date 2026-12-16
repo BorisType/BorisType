@@ -12,9 +12,9 @@
 
 Запрос проверяет поколение текущего SDK без установки даже при `auto`. Он может загрузить уже установленную DLL в память.
 
-- `active` — маршрут и сборка совпали. Поля `version`, `buildId` и `runtime` имеют тот же смысл, что в [`btc transport status`](../cli/transport-status.md).
+- `active` — маршрут и сборка совпали. Поля `transportId`, `buildId` и `runtime` имеют тот же смысл, что в [`btc transport status`](../cli/transport-status.md).
 - `missing` — SDK не нашёл ожидаемый маршрут. Сравните `expected` с версией устанавливаемого SDK и проверьте, требуется ли перезапуск.
-- `conflict` — под тем же номером установлена другая сборка. Сравните `expected.buildId` и `buildId` до работы с нодой.
+- `conflict` — под тем же `transportId` установлена другая сборка. Сравните `expected.buildId` и `buildId` до работы с нодой.
 
 При `runtime.restart` со значением `recommended` или `required` следуйте [инструкции по перезапуску](../../guides/kestrel.md#restart).
 

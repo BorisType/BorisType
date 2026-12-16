@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { getBundledKestrelIdentity, WshcmApi, WshcmClient } from "../../../../ws-client/build/index.js";
 
-const transportPath = "/api/boristype/v" + (await getBundledKestrelIdentity()).version;
+const transportPath = "/api/boristype/builds/" + (await getBundledKestrelIdentity()).transportId;
 
 const { WSHCM_HOST: host, WSHCM_USERNAME: username, WSHCM_PASSWORD: password } = process.env;
 assert.ok(host && username && password, "Provide the disposable node and its full administrator");

@@ -186,7 +186,13 @@ async function inspectKestrelBundle(entries, read, identityReader) {
   if (createHash("sha256").update(text).digest("hex") !== pin.manifestSha256) throw new Error("Unrecognized Kestrel release manifest");
   const manifest = JSON.parse(text);
   const loaderId = "BorisType.CliLoader.V" + manifest.loaderRevision;
-  const id = "BorisType.CliTransport.V" + manifest.version;
+  const id = "BorisType.CliTransport." + manifest.transportId;
+  if (
+    !/^[0-9a-f]{64}$/.test(manifest.transportId) ||
+    !manifest.files.some((file) => file.path === "release/" + id + ".dll") ||
+    !manifest.files.some((file) => file.path === loaderId + ".dll")
+  )
+    throw new Error("Invalid Kestrel assembly paths");
   const paths = [prefix + "manifest.json", ...manifest.files.map((file) => prefix + file.path)];
   if (JSON.stringify(entries.filter((path) => path.startsWith(prefix)).sort()) !== JSON.stringify(paths.sort()))
     throw new Error("Missing or unexpected Kestrel release files");
@@ -209,7 +215,7 @@ async function inspectKestrelBundle(entries, read, identityReader) {
     if (identityReader && file.path === "release/" + id + ".dll")
       await inspectManagedIdentity(
         bytes,
-        { id, entryAssembly: id + ".dll", version: manifest.version + ".0.0", buildId: manifest.buildId, apiVersion: 2 },
+        { id, entryAssembly: id + ".dll", version: "1.0.0", buildId: manifest.buildId, apiVersion: 2 },
         identityReader,
       );
   }

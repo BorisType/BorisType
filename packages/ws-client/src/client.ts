@@ -1,5 +1,5 @@
 import { getBundledKestrelIdentity, provisionKestrelComponent, transportStatus, type TransportStatus } from "./hcm/runtime/kestrel.js";
-import { kestrelGeneration } from "./hcm/runtime/kestrel-pin.js";
+import { kestrelTransportId } from "./hcm/runtime/kestrel-pin.js";
 import * as https from "https";
 import * as http from "http";
 import type { WshcmClientOptions, WshcmRequestOptions } from "./types.js";
@@ -13,7 +13,7 @@ import type { DirectFileCall, DirectObjectRead, DirectPlatformCall } from "./hcm
 // ============================================================================
 
 const kestrelMedia = "application/vnd.boristype.call.v1+json";
-const transportRoot = "/api/boristype/v" + kestrelGeneration;
+const transportRoot = "/api/boristype/builds/" + kestrelTransportId;
 const statusPath = transportRoot + "/status";
 /** Таймаут HTTP-запросов по умолчанию (30 секунд) */
 const DEFAULT_REQUEST_TIMEOUT = 30_000;
@@ -84,10 +84,10 @@ export class WshcmClient {
     if (status !== 200) throw new WshcmRequestError("http", `HCM returned HTTP ${status}`, status);
   }
 
-  /** Only probe the exact generation bundled with this SDK. No SOAP or installation. */
+  /** Only probe the exact transport bundled with this SDK. No SOAP or installation. */
   async getTransportStatus(options: WshcmRequestOptions = {}): Promise<TransportStatus> {
     const live = await this.readTransportStatus(options);
-    if (!live) throw new WshcmRequestError("http", "Kestrel v" + kestrelGeneration + " is missing. Run btc transport install.", 404);
+    if (!live) throw new WshcmRequestError("http", "Kestrel " + kestrelTransportId + " is missing. Run btc transport install.", 404);
     return live;
   }
 
@@ -98,24 +98,12 @@ export class WshcmClient {
     });
     const marker = headers["x-boristype-transport"];
     if (marker === undefined && status === 404) return;
-    if (status === 410) throw new WshcmRequestError("http", "Kestrel generation disabled by administrator", status);
+    if (status === 410) throw new WshcmRequestError("http", "Kestrel transport disabled by administrator", status);
     if (marker !== "1" || status !== 200)
       throw new WshcmRequestError("http", `Unexpected Kestrel status response (HTTP ${status})`, status);
     const current = JSON.parse(data);
-    // Released clients used the same v1 URL before the independent loader existed.
-    if (
-      Number(kestrelGeneration) === 1 &&
-      current?.filesRoot === "x-local://" &&
-      current.runtime === undefined &&
-      ((current.version === undefined && current.buildId === undefined) ||
-        (typeof current.version === "string" &&
-          /^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(current.version) &&
-          typeof current.buildId === "string" &&
-          /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(current.buildId)))
-    )
-      return;
     const parsed = transportStatus.safeParse(current);
-    if (!parsed.success || parsed.data.version !== kestrelGeneration) throw new Error("Invalid Kestrel loader status");
+    if (!parsed.success) throw new Error("Invalid Kestrel loader status");
     return parsed.data;
   }
 
@@ -123,14 +111,14 @@ export class WshcmClient {
     const expected = await getBundledKestrelIdentity();
     const accept = (live?: TransportStatus) => {
       if (!live) return false;
-      if (live.buildId !== expected.buildId) throw new Error("Conflicting Kestrel builds for generation " + expected.version);
+      if (live.buildId !== expected.buildId) throw new Error("Conflicting Kestrel builds for transport " + expected.transportId);
       if (live.runtime.restart !== "none") this.options.onRestartRecommended?.(live.runtime.restart);
       this.ready = true;
       return true;
     };
     if (accept(await this.readTransportStatus(options))) return;
     if (this.options.transportInstall === "manual")
-      throw new WshcmDispatchError(`Kestrel v${expected.version} is missing. Run btc transport install on this node.`, false);
+      throw new WshcmDispatchError(`Kestrel ${expected.transportId} is missing. Run btc transport install on this node.`, false);
     let staged;
     try {
       staged = await provisionKestrelComponent(new WshcmClient({ ...this.options, transport: "soap" }), options);
@@ -145,7 +133,7 @@ export class WshcmClient {
     }
     if (staged.status === "restart_required")
       throw new WshcmDispatchError(
-        `restart_required: Kestrel v${expected.version} is installed. Restart this HCM web node to activate it, then repeat the command.`,
+        `restart_required: Kestrel ${expected.transportId} is installed. Restart this HCM web node to activate it, then repeat the command.`,
         false,
       );
     if (!accept(await this.readTransportStatus(options)))
@@ -180,7 +168,7 @@ export class WshcmClient {
         {
           accept: kestrelMedia,
           "content-type": kestrelMedia,
-          "X-BorisType-Generation": String(kestrelGeneration),
+          "X-BorisType-Generation": kestrelTransportId,
           "x-spxml-client": "SP-XML Web client 1.0",
         },
         body,

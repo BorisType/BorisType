@@ -37,19 +37,22 @@ test("old and current MCP tools share one Kestrel node", async (t) => {
     });
     await server.connect(b);
     await mcp.connect(a);
-    const { version } = await getBundledKestrelIdentity();
+    const identity = await getBundledKestrelIdentity();
+    const version = identity.transportId ?? "v" + identity.version;
     clients.push({ mcp, version });
   }
   assert.ok(new Set(clients.map((c) => c.version)).size > 1, "Expected distinct transport releases");
   for (const [name, args, pattern] of [
     ["wshcm_get_system_info", {}, /"hcmVersion"/],
     ["wshcm_xquery", { query: "sql:SELECT 42 AS answer" }, /"answer"\s*:\s*"?42/],
+    // A concurrent first use can succeed yet leave the next call without BtQueryJson.
+    ["wshcm_xquery", { query: "sql:SELECT 43 AS answer" }, /"answer"\s*:\s*"?43/],
     ["wshcm_execute", { code: "return 6 * 7;" }, /"value"\s*:\s*"?42/],
   ]) {
     await Promise.all(
       clients.map(async ({ mcp, version }) => {
         const result = await mcp.callTool({ name, arguments: args });
-        assert.notEqual(result.isError, true, version + " " + name);
+        assert.notEqual(result.isError, true, version + " " + name + " " + result.content[0].text);
         assert.match(result.content[0].text, pattern);
         t.diagnostic(version + " " + name + " OK");
       }),

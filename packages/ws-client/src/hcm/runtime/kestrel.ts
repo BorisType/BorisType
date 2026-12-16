@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { kestrelGeneration, kestrelManifestSha256 } from "./kestrel-pin.js";
+import { kestrelTransportId, kestrelManifestSha256 } from "./kestrel-pin.js";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -12,43 +12,43 @@ import { parseCarrier, verifyBootstrap } from "./runtime.js";
 const resources = new URL("../../../resources/", import.meta.url);
 const releaseDirectory = new URL("kestrel/", resources);
 const mvid = z.string().regex(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
-const version = z.number().int().positive().max(2147483647);
+const revision = z.number().int().positive().max(2147483647);
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const transportKey = z.union([digest, z.string().regex(/^v[1-9][0-9]*$/)]);
 export const transportStatus = z
   .strictObject({
     filesRoot: z.literal("x-local://"),
-    version,
+    transportId: z.literal(kestrelTransportId),
     buildId: mvid,
-    // A newer loader can add diagnostics while it continues to serve this generation.
+    // A newer loader can add diagnostics while it continues to serve this transport.
     runtime: z.object({
       registration: z.enum(["hot", "startup"]),
       restart: z.enum(["none", "recommended", "required"]),
-      loader: z.object({ active: version, installed: version }),
-      installed: z.array(version),
-      loaded: z.array(version),
-      disabled: z.array(version),
+      loader: z.object({ active: revision, installed: revision }),
+      installed: z.array(transportKey),
+      loaded: z.array(transportKey),
+      disabled: z.array(transportKey),
     }),
   })
   .refine(
-    ({ version, runtime }) =>
-      runtime.installed.includes(version) &&
-      runtime.loaded.includes(version) &&
-      !runtime.disabled.includes(version) &&
+    ({ transportId, runtime }) =>
+      runtime.installed.includes(transportId) &&
+      runtime.loaded.includes(transportId) &&
+      !runtime.disabled.includes(transportId) &&
       runtime.restart ===
         (runtime.loader.active !== runtime.loader.installed ? "required" : runtime.registration === "hot" ? "recommended" : "none"),
   );
 export type TransportStatus = z.infer<typeof transportStatus>;
 const schema = z.strictObject({
-  version: z.literal(kestrelGeneration),
-  loaderRevision: version,
+  transportId: z.literal(kestrelTransportId),
+  loaderRevision: revision,
   loaderBuildId: mvid,
   buildId: mvid,
-  files: z
-    .array(z.strictObject({ path: z.string(), bytes: z.number().int().min(1).max(2097152), sha256: z.string().regex(/^[a-f0-9]{64}$/) }))
-    .max(32),
+  files: z.array(z.strictObject({ path: z.string(), bytes: z.number().int().min(1).max(2097152), sha256: digest })).max(32),
 });
 const receipt = z.strictObject({
   status: z.enum(["active", "restart_required"]),
-  installedVersion: version,
+  installedTransportId: digest,
   installedBuildId: mvid,
   changed: z.boolean(),
 });
@@ -68,7 +68,7 @@ async function loadManifest() {
     "spxml/component.xml",
     "spxml/component.js",
     "BorisType.CliLoader.V" + manifest.loaderRevision + ".dll",
-    "release/BorisType.CliTransport.V" + manifest.version + ".dll",
+    "release/BorisType.CliTransport." + manifest.transportId + ".dll",
     ...[
       "access.bs",
       "read-form.bs",
@@ -92,8 +92,8 @@ async function loadManifest() {
 
 /** The release provided by the installed npm package. */
 export async function getBundledKestrelIdentity() {
-  const { version, buildId } = await loadManifest();
-  return { version, buildId };
+  const { transportId, buildId } = await loadManifest();
+  return { transportId, buildId };
 }
 
 // Each uploaded entry point contains one fixed package action and accepts no code from callers.
@@ -146,7 +146,7 @@ export async function provisionKestrelComponent(soap: WshcmClient, options: Wshc
     payload: JSON.stringify(payload),
   });
   const status = receipt.parse(parseCarrier(await admin.eval(script), 4096));
-  if (status.installedVersion !== manifest.version || status.installedBuildId !== manifest.buildId)
+  if (status.installedTransportId !== manifest.transportId || status.installedBuildId !== manifest.buildId)
     throw new Error("HCM did not confirm the bundled Kestrel release");
   return status;
 }

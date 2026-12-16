@@ -1,18 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <AssemblyName Condition="'$(KestrelReleaseVersion)' == ''">BorisType.CliTransport.V1</AssemblyName>
-    <AssemblyName Condition="'$(KestrelReleaseVersion)' != ''">BorisType.CliTransport.V$(KestrelReleaseVersion)</AssemblyName>
-    <Version Condition="'$(KestrelReleaseVersion)' != ''">$(KestrelReleaseVersion).0.0</Version>
-    <PathMap Condition="'$(KestrelReleaseVersion)' != ''">$(MSBuildProjectDirectory)/../../../=/_/dotnet/</PathMap>
+    <AssemblyName Condition="'$(KestrelTransportId)' == ''">BorisType.CliTransport.V1</AssemblyName>
+    <AssemblyName Condition="'$(KestrelTransportId)' != ''">BorisType.CliTransport.$(KestrelTransportId)</AssemblyName>
+    <Version Condition="'$(KestrelTransportId)' != ''">1.0.0</Version>
+    <PathMap Condition="'$(KestrelTransportId)' != ''">$(MSBuildProjectDirectory)/../../../=/_/dotnet/</PathMap>
     <IsPackable>false</IsPackable>
     <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
-    <AssemblyMetadata Condition="'$(KestrelReleaseVersion)' != ''" Include="BorisType.Generation" Value="$(KestrelReleaseVersion)" />
-    <AssemblyMetadata Condition="'$(KestrelScriptsSha256)' != ''" Include="BorisType.ScriptsSha256" Value="$(KestrelScriptsSha256)" />
+    <AssemblyMetadata Condition="'$(KestrelTransportId)' != ''" Include="BorisType.TransportId" Value="$(KestrelTransportId)" />
     <AssemblyMetadata Include="BorisType.ApiVersion" Value="2" />
-    <Compile Condition="'$(KestrelReleaseVersion)' != ''" Include="../../../src/BorisType.FileSystem/*.cs" />
-    <ProjectReference Condition="'$(KestrelReleaseVersion)' == ''" Include="../../../src/BorisType.FileSystem/BorisType.FileSystem.csproj" />
+    <Compile Condition="'$(KestrelTransportId)' != ''" Include="../../../src/BorisType.FileSystem/*.cs" />
+    <ProjectReference Condition="'$(KestrelTransportId)' == ''" Include="../../../src/BorisType.FileSystem/BorisType.FileSystem.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Reference Include="Websoft.Commons" HintPath="$(WebsoftReferenceDir)/Websoft.Commons.dll" Private="false" />
     <Reference Include="Datex.Core" HintPath="$(WebsoftReferenceDir)/Datex.Core.dll" Private="false" />
@@ -24,12 +23,13 @@
     <Content Include="package/**/*" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../../../ws-client/resources/object-types.bs;../../../../ws-client/resources/object-data-types.bs;../../../../ws-client/resources/custom-field-definitions.bs;../../../../ws-client/resources/run-agent.bs;../../../../ws-client/resources/package-operation.bs"
              Link="package/spxml/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <QuerySource Include="../../../../ws-client/resources/xquery.bs;../../../../ws-client/resources/value-projection.bs" />
     <PatchSource Include="../../../../ws-client/resources/cache.bs;../../../../ws-client/resources/resource-inspect.bs;../../../../ws-client/resources/object-open.bs;../../../../ws-client/resources/package-target.bs;../../../../ws-client/resources/object-patch.bs;../../../../bt-cli/resources/startup-xml.bs;../../../../bt-cli/resources/startup-objects.bs;apply.bs;../../../../ws-client/resources/object-revision.bs;../../../../ws-client/resources/object-operation.bs;../../../../ws-client/resources/page-type-copy.bs;../../../../ws-client/resources/object-delete.bs;../../../../ws-client/resources/object-links.bs;../../../../ws-client/resources/page-tree.bs;../../../../ws-client/resources/page-edit.bs;mutate.bs" />
   </ItemGroup>
   <Target Name="AssembleObjectLibrary" AfterTargets="Build" Inputs="@(PatchSource);assemble-library.mjs;$(MSBuildProjectFullPath)" Outputs="$(TargetDir)package/spxml/objects.bs">
     <Exec Command="node &quot;$(MSBuildProjectDirectory)/assemble-library.mjs&quot; &quot;$(TargetDir)package/spxml/objects.bs&quot; @(PatchSource->'&quot;%(FullPath)&quot;', ' ')" />
   </Target>
-  <Target Name="AssembleQueryLibrary" AfterTargets="Build" Inputs="assemble-query.mjs;../../../../ws-client/resources/xquery.bs;../../../../ws-client/resources/value-projection.bs" Outputs="$(TargetDir)package/spxml/xquery.bs">
+  <Target Name="AssembleQueryLibrary" AfterTargets="Build" Inputs="assemble-query.mjs;@(QuerySource)" Outputs="$(TargetDir)package/spxml/xquery.bs">
     <Exec Command="node &quot;$(MSBuildProjectDirectory)/assemble-query.mjs&quot; &quot;$(TargetDir)package/spxml/xquery.bs&quot;" />
   </Target>
 </Project>

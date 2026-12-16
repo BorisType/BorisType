@@ -11,10 +11,12 @@ const repo = fileURLToPath(new URL("../../../", import.meta.url));
 const dotnet = join(repo, "packages/dotnet");
 const cli = join(dotnet, "probes/HttpMapping/Cli");
 const loader = join(dotnet, "probes/HttpMapping/Loader");
-const loaderRevision = 1;
+const loaderProject = join(loader, "CliLoader.csproj");
+const transportProject = join(cli, "CliTransport.csproj");
+const settings = ["-p:Configuration=Release", "-p:DebugType=None"];
+const loaderRevision = Number(run("dotnet", ["msbuild", loaderProject, "-nologo", "-getProperty:KestrelLoaderRevision"]).trim());
 const loaderAssembly = "BorisType.CliLoader.V" + loaderRevision;
-const release = 11;
-const assembly = "BorisType.CliTransport.V" + release;
+const references = ["Datex.Core", "Datex.Global", "Datex.XHTTP", "Datex.log", "Websoft.Commons"].map((name) => name + ".dll");
 const destination = join(repo, "packages/ws-client/resources/kestrel");
 const pin = join(cli, "release-inputs.json");
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -31,64 +33,58 @@ const libraries = [
   "objects.bs",
   "xquery.bs",
 ];
-const artifacts = sorted([
-  ...fixedPackageFiles,
-  loaderAssembly + ".dll",
-  "release/" + assembly + ".dll",
-  ...libraries.map((name) => "release/spxml/" + name),
-]);
+const artifactsFor = (transportId) =>
+  sorted([
+    ...fixedPackageFiles,
+    loaderAssembly + ".dll",
+    "release/BorisType.CliTransport." + transportId + ".dll",
+    ...libraries.map((name) => "release/spxml/" + name),
+  ]);
 
 function run(tool, args) {
   return execFileSync(tool, args, { cwd: dotnet, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
 }
 
-async function sourceDigest(scriptsOnly = false) {
-  const files = [
-    join(repo, "global.json"),
-    join(dotnet, "Directory.Build.props"),
-    join(loader, "CliLoader.csproj"),
-    join(dotnet, "src/BorisType.RuntimeBootstrap/TransportManifest.cs"),
-    join(cli, "CliTransport.csproj"),
+// Evaluate the same items that feed the compiler and the two BS assemblers.
+// The nonempty placeholder selects the release layout before its ID is known.
+function projectInputs(project, items, ...props) {
+  const args = ["msbuild", project, "-nologo", ...settings, ...props, "-getItem:" + items];
+  return JSON.parse(run("dotnet", args)).Items;
+}
+
+async function sourceDigest(files) {
+  const names = files.map((file) => relative(repo, file).replaceAll("\\", "/"));
+  const entries = [];
+  for (const name of sorted(names)) {
+    const contents = (await readFile(join(repo, name), "utf8")).replaceAll("\r\n", "\n");
+    entries.push([name, sha256(contents)]);
+  }
+  return sha256(JSON.stringify(entries));
+}
+
+async function identities({ sdk, referencesSha256 }) {
+  if (!sdk || references.some((name) => !/^[a-f0-9]{64}$/.test(referencesSha256[name]))) throw new Error("Missing Kestrel build inputs");
+  const common = [join(repo, "global.json"), join(dotnet, "Directory.Build.props")];
+  const items = projectInputs(transportProject, "Compile,Content,PatchSource,QuerySource", "-p:KestrelTransportId=inputs");
+  const sources = await sourceDigest([
+    ...common,
+    transportProject,
     join(cli, "assemble-library.mjs"),
     join(cli, "assemble-query.mjs"),
-    join(cli, "apply.bs"),
-    join(cli, "mutate.bs"),
+    ...[...items.Compile, ...items.Content.filter((item) => item.FullPath.endsWith(".bs")), ...items.PatchSource, ...items.QuerySource].map(
+      (item) => item.FullPath,
+    ),
+  ]);
+  const refs = references.map((name) => [name, referencesSha256[name]]);
+  const transportId = sha256(JSON.stringify({ sources, sdk, settings, refs }));
+  const loaderSha256 = await sourceDigest([
+    ...common,
+    loaderProject,
+    ...projectInputs(loaderProject, "Compile").Compile.map((item) => item.FullPath),
     join(cli, "startup/component.js"),
-    ...fixedPackageFiles.map((name) => join(cli, "package", name)),
-    ...["access.bs", "read-form.bs"].map((name) => join(cli, "package/spxml", name)),
-    ...[
-      "object-types.bs",
-      "object-data-types.bs",
-      "custom-field-definitions.bs",
-      "run-agent.bs",
-      "package-operation.bs",
-      "cache.bs",
-      "resource-inspect.bs",
-      "object-open.bs",
-      "package-target.bs",
-      "page-tree.bs",
-      "page-edit.bs",
-      "object-patch.bs",
-      "object-revision.bs",
-      "object-operation.bs",
-      "page-type-copy.bs",
-      "object-delete.bs",
-      "object-links.bs",
-      "xquery.bs",
-      "value-projection.bs",
-    ].map((name) => join(repo, "packages/ws-client/resources", name)),
-    ...["startup-xml.bs", "startup-objects.bs"].map((name) => join(repo, "packages/bt-cli/resources", name)),
-  ];
-  for (const dir of [cli, loader, join(dotnet, "src/BorisType.FileSystem")]) {
-    for (const file of await readdir(dir)) if (file.endsWith(".cs")) files.push(join(dir, file));
-  }
-  const items = [];
-  for (const file of sorted(files)) {
-    if (scriptsOnly && !file.endsWith(".bs") && !file.endsWith(".mjs")) continue;
-    const contents = (await readFile(file, "utf8")).replaceAll("\r\n", "\n");
-    items.push([relative(repo, file).replaceAll("\\", "/"), sha256(contents)]);
-  }
-  return sha256(JSON.stringify(items));
+    ...fixedPackageFiles.filter((name) => name !== "spxml/component.js").map((name) => join(cli, "package", name)),
+  ]);
+  return { transportId, loaderSha256 };
 }
 
 async function packageFiles(root) {
@@ -102,25 +98,28 @@ async function packageFiles(root) {
 }
 
 const sdkPin = join(repo, "packages/ws-client/src/hcm/runtime/kestrel-pin.ts");
-function pinSource(manifestSha256) {
-  return (
-    "// Generated by prepare-kestrel.mjs from the verified release.\nexport const kestrelGeneration = " +
-    release +
-    ';\nexport const kestrelManifestSha256 = "' +
-    manifestSha256 +
-    '";\n'
-  );
+function pinSource(transportId, manifestSha256) {
+  return `// Generated by prepare-kestrel.mjs from the verified release.
+export const kestrelTransportId = "${transportId}";
+export const kestrelManifestSha256 = "${manifestSha256}";
+`;
 }
 
 async function verify() {
   const pinned = JSON.parse(await readFile(pin, "utf8"));
-  if (pinned.sourceSha256 !== (await sourceDigest())) throw new Error("Rebuild the fixed Kestrel release after a source change");
-  if ((await readFile(sdkPin, "utf8")).replaceAll("\r\n", "\n") !== pinSource(pinned.manifestSha256))
+  const { transportId, loaderSha256 } = await identities(pinned);
+  if (loaderSha256 !== pinned.loaderSha256) throw new Error("Rebuild the Kestrel loader after a source change");
+  const artifacts = artifactsFor(transportId);
+  if ((await readFile(sdkPin, "utf8")).replaceAll("\r\n", "\n") !== pinSource(transportId, pinned.manifestSha256))
     throw new Error("SDK Kestrel release digest mismatch");
   const text = await readFile(join(destination, "manifest.json"));
   if (sha256(text) !== pinned.manifestSha256) throw new Error("Unrecognized Kestrel release manifest");
   const manifest = JSON.parse(text);
-  if (manifest.version !== release || JSON.stringify(manifest.files.map((f) => f.path)) !== JSON.stringify(artifacts))
+  if (
+    manifest.transportId !== transportId ||
+    manifest.loaderRevision !== loaderRevision ||
+    JSON.stringify(manifest.files.map((f) => f.path)) !== JSON.stringify(artifacts)
+  )
     throw new Error("Invalid Kestrel release identity or file list");
   if (JSON.stringify(await packageFiles(destination)) !== JSON.stringify(sorted([...artifacts, "manifest.json"])))
     throw new Error("Unexpected Kestrel release package contents");
@@ -130,31 +129,27 @@ async function verify() {
   }
 }
 
-async function build(references) {
+async function build(referenceDir) {
   const scratch = await mkdtemp(join(tmpdir(), "boristype-kestrel-build-"));
   try {
     const output = join(scratch, "compiled");
     const referencesSha256 = {};
-    for (const name of ["Websoft.Commons", "Datex.Core", "Datex.Global", "Datex.XHTTP", "Datex.log"]) {
-      referencesSha256[name + ".dll"] = sha256(await readFile(join(references, name + ".dll")));
-    }
-    // A script-only change must also change the deterministic transport MVID.
-    const scripts = await sourceDigest(true);
-    for (const project of [join(loader, "CliLoader.csproj"), join(cli, "CliTransport.csproj")])
+    for (const name of references) referencesSha256[name] = sha256(await readFile(join(referenceDir, name)));
+    const sdk = run("dotnet", ["--version"]).trim();
+    const { transportId, loaderSha256 } = await identities({ sdk, referencesSha256 });
+    const assembly = "BorisType.CliTransport." + transportId;
+    const artifacts = artifactsFor(transportId);
+    for (const project of [loaderProject, transportProject])
       run("dotnet", [
         "build",
         project,
-        "-c",
-        "Release",
+        ...settings,
         "--artifacts-path",
         join(scratch, "build"),
         "-o",
         output,
-        "-p:KestrelLoaderRevision=" + loaderRevision,
-        "-p:KestrelReleaseVersion=" + release,
-        "-p:KestrelScriptsSha256=" + scripts,
-        "-p:WebsoftReferenceDir=" + references,
-        "-p:DebugType=None",
+        ...(project === transportProject ? ["-p:KestrelTransportId=" + transportId] : []),
+        "-p:WebsoftReferenceDir=" + referenceDir,
         "--nologo",
       ]);
     const reader = join(scratch, "reader");
@@ -173,7 +168,7 @@ async function build(references) {
     const identity = JSON.parse(run("dotnet", [join(reader, "AssemblyIdentity.dll"), join(output, assembly + ".dll")]));
     if (
       identity.id !== assembly ||
-      identity.version !== release + ".0.0" ||
+      identity.version !== "1.0.0" ||
       identity.apiVersion !== 2 ||
       identity.targetFramework !== ".NETCoreApp,Version=v9.0"
     )
@@ -203,22 +198,18 @@ async function build(references) {
       await writeFile(join(destination, path), bytes);
     }
     const manifest =
-      JSON.stringify({ version: release, buildId: identity.buildId, loaderRevision, loaderBuildId: gateway.buildId, files }, null, 2) +
-      "\n";
+      JSON.stringify({ transportId, buildId: identity.buildId, loaderRevision, loaderBuildId: gateway.buildId, files }, null, 2) + "\n";
     if (previousManifest) {
-      const { version: previous, loaderRevision: previousLoader } = JSON.parse(previousManifest);
+      const { transportId: previous, loaderRevision: previousLoader } = JSON.parse(previousManifest);
       if (previousLoader !== loaderRevision && Number.isInteger(previousLoader))
         await rm(join(destination, "BorisType.CliLoader.V" + previousLoader + ".dll"), { force: true });
-      if (previous !== release && /^\d+(?:\.\d+\.\d+)?$/.test(previous))
-        await rm(join(destination, "release", "BorisType.CliTransport.V" + previous + ".dll"), { force: true });
+      if (previous !== transportId && /^[a-f0-9]{64}$/.test(previous))
+        await rm(join(destination, "release", "BorisType.CliTransport." + previous + ".dll"), { force: true });
     }
     await writeFile(join(destination, "manifest.json"), manifest);
     await mkdir(dirname(sdkPin), { recursive: true });
-    await writeFile(sdkPin, pinSource(sha256(manifest)));
-    await writeFile(
-      pin,
-      JSON.stringify({ sourceSha256: await sourceDigest(), manifestSha256: sha256(manifest), referencesSha256 }, null, 2) + "\n",
-    );
+    await writeFile(sdkPin, pinSource(transportId, sha256(manifest)));
+    await writeFile(pin, JSON.stringify({ sdk, loaderSha256, manifestSha256: sha256(manifest), referencesSha256 }, null, 2) + "\n");
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }

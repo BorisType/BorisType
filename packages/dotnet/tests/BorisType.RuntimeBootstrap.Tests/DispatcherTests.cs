@@ -23,7 +23,7 @@ public sealed class DispatcherTests
         var first = Guid.NewGuid();
         var second = Guid.NewGuid();
         int loads = 0;
-        dispatcher.Add(1, first, () =>
+        dispatcher.Add("v1", first, () =>
         {
             loads++;
             return async (context, _) => { await resume.Task; context.Response.StatusCode = 201; };
@@ -32,16 +32,17 @@ public sealed class DispatcherTests
         var one = Request("/api/boristype/v1/files");
         var pending = dispatcher.Dispatch(one, Unexpected);
         Assert.Equal(1, loads);
-        dispatcher.Add(2, second, () => (context, _) => { context.Response.StatusCode = 202; return Task.CompletedTask; });
-        var two = Request("/api/boristype/v2/files");
+        var id = new string('b', 64);
+        dispatcher.Add(id, second, () => (context, _) => { context.Response.StatusCode = 202; return Task.CompletedTask; });
+        var two = Request("/api/boristype/builds/" + id + "/files");
         await dispatcher.Dispatch(two, Unexpected);
         Assert.Equal(202, two.Response.StatusCode);
         Assert.False(pending.IsCompleted);
         resume.SetResult();
         await pending;
         Assert.Equal(201, one.Response.StatusCode);
-        dispatcher.Add(1, first, () => throw new Exception("Replaced existing generation"));
-        Assert.Throws<InvalidDataException>(() => dispatcher.Add(1, second, () => throw new Exception()));
+        dispatcher.Add("v1", first, () => throw new Exception("Replaced existing generation"));
+        Assert.Throws<InvalidDataException>(() => dispatcher.Add("v1", second, () => throw new Exception()));
         await dispatcher.Dispatch(one, Unexpected);
         Assert.Equal(201, one.Response.StatusCode);
         Assert.Equal(1, loads);
@@ -51,10 +52,10 @@ public sealed class DispatcherTests
     public async Task Disabled_and_broken_generations_do_not_affect_another_handler()
     {
         var dispatcher = new Dispatcher();
-        dispatcher.Disable(1);
-        Assert.Throws<InvalidOperationException>(() => dispatcher.Add(1, Guid.NewGuid(), () => throw new Exception()));
-        dispatcher.Add(2, Guid.NewGuid(), () => throw new InvalidDataException("Corrupt assembly"));
-        dispatcher.Add(3, Guid.NewGuid(), () => (ctx, _) => Task.CompletedTask);
+        dispatcher.Disable("v1");
+        Assert.Throws<InvalidOperationException>(() => dispatcher.Add("v1", Guid.NewGuid(), () => throw new Exception()));
+        dispatcher.Add("v2", Guid.NewGuid(), () => throw new InvalidDataException("Corrupt assembly"));
+        dispatcher.Add("v3", Guid.NewGuid(), () => (ctx, _) => Task.CompletedTask);
         Assert.Empty(dispatcher.Loaded);
         foreach (var (generation, status) in new[] { (1, 410), (2, 503), (3, 200), (2, 503) })
         {
@@ -62,8 +63,28 @@ public sealed class DispatcherTests
             await dispatcher.Dispatch(request, Unexpected);
             Assert.Equal(status, request.Response.StatusCode);
         }
-        Assert.Equal([1], dispatcher.Disabled);
-        Assert.Equal([3], dispatcher.Loaded);
+        Assert.Equal(["v1"], dispatcher.Disabled);
+        Assert.Equal(["v3"], dispatcher.Loaded);
+    }
+
+    [Fact]
+    public async Task Only_full_canonical_build_ids_select_a_handler_for_HTTP_and_RPC()
+    {
+        var dispatcher = new Dispatcher();
+        var id = new string('c', 64);
+        dispatcher.Add(id, Guid.NewGuid(), () => (ctx, _) => Task.CompletedTask);
+        dispatcher.Add("v1", Guid.NewGuid(), () => throw new Exception("Wrong fallback"));
+        foreach (var key in new[] { id, id[..12], id.ToUpperInvariant(), id + "0", "v1", "", "11", id + "," + id })
+        {
+            var http = Request("/api/boristype/builds/" + key + "/status");
+            var rpc = Request("/api/spxml/CallMethod");
+            rpc.Request.Headers["X-BorisType-Generation"] = key;
+            foreach (var request in new[] { http, rpc })
+            {
+                await dispatcher.Dispatch(request, Unexpected);
+                Assert.Equal(key == id ? 200 : 404, request.Response.StatusCode);
+            }
+        }
     }
 
     [Theory]
@@ -76,7 +97,7 @@ public sealed class DispatcherTests
     public async Task Missing_or_noncanonical_generations_do_not_fall_back(string route)
     {
         var dispatcher = new Dispatcher();
-        dispatcher.Add(1, Guid.NewGuid(), () => throw new InvalidOperationException("Wrong handler"));
+        dispatcher.Add("v1", Guid.NewGuid(), () => throw new InvalidOperationException("Wrong handler"));
         var request = Request("/api/boristype/" + route);
         await dispatcher.Dispatch(request, Unexpected);
         Assert.Equal(404, request.Response.StatusCode);
@@ -87,7 +108,7 @@ public sealed class DispatcherTests
     {
         var dispatcher = new Dispatcher();
         foreach (int generation in new[] { 1, 2 })
-            dispatcher.Add(generation, Guid.NewGuid(), () => (ctx, next) =>
+            dispatcher.Add("v" + generation, Guid.NewGuid(), () => (ctx, next) =>
             {
                 ctx.Response.StatusCode = 200 + generation;
                 return next(ctx);
@@ -98,6 +119,45 @@ public sealed class DispatcherTests
         request.Request.Headers["X-BorisType-Generation"] = "2";
         await dispatcher.Dispatch(request, _ => Task.CompletedTask);
         Assert.Equal(202, request.Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Only_cold_query_handlers_wait_for_one_another_and_failed_requests_are_not_replayed()
+    {
+        var dispatcher = new Dispatcher();
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        var id = new string('a', 64);
+        foreach (var key in new[] { "v11", id })
+            dispatcher.Add(key, Guid.NewGuid(), () => async (ctx, _) =>
+            {
+                if (Interlocked.Increment(ref calls) == 1)
+                {
+                    await resume.Task;
+                    ctx.Response.StatusCode = 503;
+                }
+            });
+        Task Query(string path)
+        {
+            var context = Request("/api/boristype/" + path + "/xquery");
+            context.Request.Method = "POST";
+            return dispatcher.Dispatch(context, Unexpected);
+        }
+        var first = Query("v11");
+        var second = Query("builds/" + id);
+        Assert.Equal(1, calls);
+        resume.SetResult();
+        await Task.WhenAll(first, second);
+        Assert.Equal(2, calls);
+
+        resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        calls = 0;
+        var retry = Query("v11");
+        var warm = Query("builds/" + id);
+        Assert.True(warm.IsCompletedSuccessfully);
+        Assert.Equal(2, calls);
+        resume.SetResult();
+        await retry;
     }
 
     [Fact]
