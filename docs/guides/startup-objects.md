@@ -9,7 +9,7 @@
 </cost_center>
 ```
 
-Чтобы начать с существующей записи, выполните [`btc objects pull <id>`](../reference/cli/objects-pull.md) в корне проекта. Перед правкой сверьте результат с [`btc objects apply <file> --dry-run`](../reference/cli/objects-apply.md). На неизменённом объекте ожидается `unchanged`.
+Чтобы начать с существующей записи, выполните [`btc objects pull <id>`](../reference/cli/objects-pull.md) в корне проекта. Перед правкой сверьте результат с [`btc objects apply <file> --dry-run`](../reference/cli/objects-apply.md). На неизменённом объекте ожидается `unchanged`. Для сравнения полного документа по полям используйте [`btc objects diff`](../reference/cli/objects-diff.md).
 
 ## Собрать и поставить
 

@@ -19,6 +19,7 @@ export interface McpServerOptions extends Pick<WshcmClientOptions, "transport" |
   https: boolean;
   /** Deadline per login, evaluator setup, probe and cleanup request. */
   connectionTimeoutMs?: number;
+  comparison?: Pick<McpServerOptions, "host" | "port" | "username" | "password" | "https" | "transport" | "transportInstall">;
   /** Absolute local directory for package ZIP snapshots and metadata. */
   packageArtifactDirectory?: string;
   /** Absolute shared directory with packages/ and objects/ for local transfers. */

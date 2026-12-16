@@ -64,6 +64,7 @@ test("MCP advertises its implemented tools", async (t) => {
     "wshcm_delete_file",
     "wshcm_delete_object",
     "wshcm_delete_package_schema",
+    "wshcm_diff_object",
     "wshcm_edit_file",
     "wshcm_edit_page_tree",
     "wshcm_execute",
@@ -129,6 +130,7 @@ test("MCP advertises its implemented tools", async (t) => {
           wshcm_copy_page_type: "code",
           wshcm_get_page_tree: "id",
           wshcm_pull_object: "id",
+          wshcm_diff_object: "id",
           wshcm_edit_page_tree: "readToken",
           wshcm_delete_object: "id",
           wshcm_get_object: "id",
@@ -408,4 +410,12 @@ test("page reads scope a single edit to a session, even after partial failure", 
   assert.equal(JSON.parse(result.content[0].text).status, "partial");
   assert.match((await client.callTool(edit)).content[0].text, /ReadRequired/);
   assert.equal(replies.length, 0);
+});
+
+test("MCP diff requires a configured comparison server and never takes connection secrets from tool input", async (t) => {
+  const client = await connect(t);
+  for (const args of [{ againstNode: true }, { againstNode: true, host: "invalid.example" }, { xml: "<a/>", againstNode: true }]) {
+    const response = await client.callTool({ name: "wshcm_diff_object", arguments: { id: "123", ...args } });
+    assert.equal(response.isError, true);
+  }
 });

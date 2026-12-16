@@ -19,7 +19,7 @@ async function objectResult(action: () => Promise<unknown>) {
   }
 }
 
-export function registerObjectTools(server: McpServer, api: WshcmApi): void {
+export function registerObjectTools(server: McpServer, api: WshcmApi, comparison?: WshcmApi): void {
   const readAnnotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: true };
   const writeAnnotations = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
   const description =
@@ -83,6 +83,16 @@ export function registerObjectTools(server: McpServer, api: WshcmApi): void {
       annotations: { ...readAnnotations, readOnlyHint: false },
     },
     (input) => objectResult(() => api.objects.getForm(input)),
+  );
+  server.registerTool(
+    "wshcm_diff_object",
+    {
+      description:
+        "Compare id to full xml, an inputPath on the MCP host or againstNode:true for the configured comparison node. Before is the current node, after is the supplied document. Repeated rows use the source form keys and order. Check excluded, formsDiffer and truncated. Does not modify objects.",
+      inputSchema: wshcmSchemas.objects.diff,
+      annotations: readAnnotations,
+    },
+    (input) => objectResult(() => api.objects.diff(input, comparison?.objects)),
   );
   server.registerTool(
     "wshcm_pull_object",

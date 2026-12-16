@@ -46,6 +46,7 @@
 | [`btc objects form`](./objects-form.md)             | Прочитать раскрытую XMD-форму документа                              | [`wshcm_get_form`](../mcp/wshcm_get_form.md)                             |
 | [`btc objects get`](./objects-get.md)               | Прочитать XML документа и получить ревизию для условной записи       | [`wshcm_get_object`](../mcp/wshcm_get_object.md)                         |
 | [`btc objects pull`](./objects-pull.md)             | Создать декларацию проекта по ID документа                           | [`wshcm_pull_object`](../mcp/wshcm_pull_object.md)                       |
+| [`btc objects diff`](./objects-diff.md)             | Сравнить поля с XML или документом на другой ноде                    | [`wshcm_diff_object`](../mcp/wshcm_diff_object.md)                       |
 | [`btc objects references`](./objects-references.md) | Показать исходящие ссылки документа                                  | [`wshcm_get_object_references`](../mcp/wshcm_get_object_references.md)   |
 | [`btc objects usages`](./objects-usages.md)         | Найти поля, ссылающиеся на ID                                        | [`wshcm_get_object_usages`](../mcp/wshcm_get_object_usages.md)           |
 | [`btc objects patch`](./objects-patch.md)           | Обновить часть документа по XML с сохранением соседних полей         | [`wshcm_patch_object`](../mcp/wshcm_patch_object.md)                     |

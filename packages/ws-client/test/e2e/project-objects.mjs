@@ -38,10 +38,33 @@ try {
     assert.ok(xml.includes(code));
     const dry = await run("apply", path, "--dry-run");
     assert.equal(dry.status, "unchanged");
-    await writeFile(path, xml.replace("<name>" + code, "<name>Локальная правка"));
+    const diff = () => run("diff", id, "--file", path, "--json");
+    assert.equal((await diff()).equal, true);
+    const edited = "Локальная правка " + transport;
+    await writeFile(path, xml.replace(/<name>[^<]*<\/name>/, "<name>" + edited + "</name>"));
     await assert.rejects(run("pull", id, "--json"));
     assert.match(await readFile(path, "utf8"), /Локальная правка/);
-    console.log(transport, result.root, id, dry.status);
+    const change = await diff();
+    assert.deepEqual(
+      change.changes.map((c) => c.path),
+      ["name"],
+    );
+    assert.equal(change.changes[0].after, edited);
+    assert.equal((await diff()).revision, change.revision);
+    assert.equal((await run("apply", path)).status, "updated");
+    assert.equal((await diff()).equal, true);
+    console.log(transport, result.root, id, dry.status, "diff/apply/diff");
+    if (process.env.WSHCM_SECONDARY) {
+      const node = await mkdtemp(join(parent, "compare-"));
+      await writeFile(
+        join(node, "btconfig.properties"),
+        "host=" + process.env.WSHCM_SECONDARY + "\nport=80\nusername=" + username + "\npassword=" + password + "\nhttps=false\n",
+        { mode: 0o600 },
+      );
+      const comparison = await run("diff", "6873392342463553796", "--against", node, "--json");
+      assert.ok(comparison.otherRevision);
+      console.log("Cross-node web_mode", comparison.count, comparison.formsDiffer);
+    }
   }
 } finally {
   try {

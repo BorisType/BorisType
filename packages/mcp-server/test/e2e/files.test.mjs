@@ -124,6 +124,7 @@ test("MCP CLI → stdio → SOAP → local HCM filesystem", { timeout: 180_000 }
         "wshcm_get_page_tree",
         "wshcm_save_package_schema",
         "wshcm_delete_package_schema",
+        "wshcm_diff_object",
         "wshcm_add_package_objects",
         "wshcm_remove_package_objects",
         "wshcm_export_package",
