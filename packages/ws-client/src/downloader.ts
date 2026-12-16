@@ -80,16 +80,12 @@ async function publishDirectory(staged: string, destination: string) {
   }
 }
 
-/** Downloads individual physical server files or directory trees through a caller-owned evaluator. */
-export class WshcmDownloader {
-  private readonly chunkSize: number;
+/** Access one physical source through the existing SOAP or Kestrel transfer API. */
+export class DownloadSource {
+  constructor(private readonly options: Pick<WshcmDownloaderOptions, "evaluator" | "path">) {}
 
-  constructor(private readonly options: WshcmDownloaderOptions) {
-    this.chunkSize = options.chunkSize ?? defaultChunkSize;
-    if (!Number.isSafeInteger(this.chunkSize) || this.chunkSize < 1 || this.chunkSize > 4 * 1024 * 1024)
-      throw new RangeError("chunkSize must be 1 byte to 4 MiB");
-    if (!options.path || !options.destination || options.path.includes("\0") || options.destination.includes("\0"))
-      throw new Error("Expected remote path and local destination");
+  async info(parts: string[]) {
+    return info.parse(await this.call(parts, "info"));
   }
 
   private async call(parts: string[], operation: "info" | "read", range?: { start: number; end: number }): Promise<unknown> {
@@ -112,6 +108,36 @@ export class WshcmDownloader {
     return result;
   }
 
+  async readChunk(parts: string[], start: number, end: number): Promise<Buffer> {
+    const response = await this.call(parts, "read", { start, end });
+    if (
+      !response ||
+      typeof response !== "object" ||
+      !("data" in response) ||
+      typeof response.data !== "string" ||
+      response.data.length !== 4 * Math.ceil((end - start) / 3)
+    )
+      throw new Error("Invalid download chunk length");
+    const bytes = Buffer.from(response.data, "base64");
+    if (bytes.length !== end - start || bytes.toString("base64") !== response.data) throw new Error("Invalid download chunk encoding");
+    return bytes;
+  }
+}
+
+/** Downloads individual physical server files or directory trees through a caller-owned evaluator. */
+export class WshcmDownloader {
+  private readonly source: DownloadSource;
+  private readonly chunkSize: number;
+
+  constructor(private readonly options: WshcmDownloaderOptions) {
+    this.source = new DownloadSource(options);
+    this.chunkSize = options.chunkSize ?? defaultChunkSize;
+    if (!Number.isSafeInteger(this.chunkSize) || this.chunkSize < 1 || this.chunkSize > 4 * 1024 * 1024)
+      throw new RangeError("chunkSize must be 1 byte to 4 MiB");
+    if (!options.path || !options.destination || options.path.includes("\0") || options.destination.includes("\0"))
+      throw new Error("Expected remote path and local destination");
+  }
+
   private async scan() {
     const directories: string[][] = [];
     const files: RemoteFile[] = [];
@@ -120,7 +146,7 @@ export class WshcmDownloader {
     let skippedLinks = 0;
     while (pending.length) {
       const parts = pending.pop()!;
-      const entry = info.parse(await this.call(parts, "info"));
+      const entry = await this.source.info(parts);
       if (entry.kind === "link") {
         if (!parts.length) throw new Error("Cannot download a symbolic link");
         skippedLinks++;
@@ -142,21 +168,6 @@ export class WshcmDownloader {
     return { directories, files, bytes, skippedLinks };
   }
 
-  private async readChunk(parts: string[], start: number, end: number): Promise<Buffer> {
-    const response = await this.call(parts, "read", { start, end });
-    if (
-      !response ||
-      typeof response !== "object" ||
-      !("data" in response) ||
-      typeof response.data !== "string" ||
-      response.data.length !== 4 * Math.ceil((end - start) / 3)
-    )
-      throw new Error("Invalid download chunk length");
-    const bytes = Buffer.from(response.data, "base64");
-    if (bytes.length !== end - start || bytes.toString("base64") !== response.data) throw new Error("Invalid download chunk encoding");
-    return bytes;
-  }
-
   async download(onProgress?: DownloadProgressCallback): Promise<DownloadResult> {
     const destination = resolve(this.options.destination);
     await requireNewPath(destination);
@@ -171,12 +182,12 @@ export class WshcmDownloader {
         try {
           for (let start = 0; start < file.size; start += this.chunkSize) {
             const end = Math.min(start + this.chunkSize, file.size);
-            const bytes = await this.readChunk(file.parts, start, end);
+            const bytes = await this.source.readChunk(file.parts, start, end);
             await handle.writeFile(bytes);
             downloaded += bytes.length;
             onProgress?.(downloaded, totalBytes);
           }
-          const after = info.parse(await this.call(file.parts, "info"));
+          const after = await this.source.info(file.parts);
           if (after.kind !== "file" || after.size !== file.size || after.modified !== file.modified)
             throw new Error("Remote file changed during download: " + [this.options.path, ...file.parts].join("/"));
         } finally {

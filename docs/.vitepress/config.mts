@@ -70,6 +70,8 @@ export default defineConfig({
               { text: "xquery", link: "/reference/mcp/wshcm_xquery" },
               { text: "execute", link: "/reference/mcp/wshcm_execute" },
               { text: "run_agent", link: "/reference/mcp/wshcm_run_agent" },
+              { text: "list_logs", link: "/reference/mcp/wshcm_list_logs" },
+              { text: "read_log", link: "/reference/mcp/wshcm_read_log" },
             ],
           },
           {
@@ -154,6 +156,9 @@ export default defineConfig({
               { text: "xquery", link: "/reference/cli/xquery" },
               { text: "exec", link: "/reference/cli/exec" },
               { text: "agents run", link: "/reference/cli/agents-run" },
+              { text: "logs list", link: "/reference/cli/logs-list" },
+              { text: "logs tail", link: "/reference/cli/logs-tail" },
+              { text: "logs search", link: "/reference/cli/logs-search" },
             ],
           },
           {

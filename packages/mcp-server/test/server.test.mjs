@@ -76,6 +76,7 @@ test("MCP advertises its implemented tools", async (t) => {
     "wshcm_import_package",
     "wshcm_inspect_package",
     "wshcm_list_directory",
+    "wshcm_list_logs",
     "wshcm_list_object_data_types",
     "wshcm_list_object_types",
     "wshcm_list_package_schemas",
@@ -83,6 +84,7 @@ test("MCP advertises its implemented tools", async (t) => {
     "wshcm_patch_custom_field_definitions",
     "wshcm_patch_object",
     "wshcm_read_file",
+    "wshcm_read_log",
     "wshcm_remove_package_objects",
     "wshcm_run_agent",
     "wshcm_runtime_status",
@@ -101,9 +103,13 @@ test("MCP advertises its implemented tools", async (t) => {
       continue;
     }
     if (
-      ["wshcm_get_system_info", "wshcm_list_object_types", "wshcm_list_object_data_types", "wshcm_get_custom_field_definitions"].includes(
-        tool.name,
-      )
+      [
+        "wshcm_list_logs",
+        "wshcm_get_system_info",
+        "wshcm_list_object_types",
+        "wshcm_list_object_data_types",
+        "wshcm_get_custom_field_definitions",
+      ].includes(tool.name)
     ) {
       assert.equal(tool.annotations.readOnlyHint, true);
       continue;
@@ -122,12 +128,31 @@ test("MCP advertises its implemented tools", async (t) => {
           wshcm_save_object: "mode",
           wshcm_xquery: "query",
           wshcm_move_file: "source",
+          wshcm_read_log: "name",
           wshcm_execute: "code",
           wshcm_run_agent: "agentId",
         }[tool.name] ?? "path",
       ),
     );
   }
+});
+
+test("log tools use bounded file ranges, return a cursor and reject paths", async (t) => {
+  const replies = [
+    { kind: "directory", names: ["abc.log", "private.xml"] },
+    { kind: "file", size: 4, modified: "now" },
+    { data: Buffer.from("a\nb\n").toString("base64") },
+  ];
+  const client = await connect(t, () => JSON.stringify(replies.shift()));
+  const call = async (name, args) => client.callTool({ name, arguments: args });
+  const list = await call("wshcm_list_logs", {});
+  assert.deepEqual(JSON.parse(list.content[0].text).names, ["abc.log"]);
+  const read = await call("wshcm_read_log", { name: "abc.log", contains: "b" });
+  const page = JSON.parse(read.content[0].text);
+  assert.deepEqual(page.lines, ["b"]);
+  assert.equal(page.next, 4);
+  assert.equal((await call("wshcm_read_log", { name: "../abc.log" })).isError, true);
+  assert.equal(replies.length, 0);
 });
 
 test("unknown tools reject with a protocol error", async (t) => {

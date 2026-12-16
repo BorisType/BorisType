@@ -180,3 +180,21 @@ MCP stdio: sync вернул `ended`, асинхронный вызов верн
 Unicode, CRLF и апостроф в параметре. Необъявленный параметр отклонён до
 запуска. XML агента совпал до и после вызовов. Тестовый агент, маркеры и
 временные evaluator удалены.
+
+## Чтение журналов
+
+`api.logs` использует диапазоны того же физического источника, что и
+`btc download`. На Linux HCM 2025.2.1333
+[UrlToFilePath](https://wshcm-docs.boristype.dev/datex/common/5620276892448878846.html)
+для `x-local://Logs/` дал `/WebsoftServer/Logs/`. Для SOAP
+[LoadFileDataRange](https://wshcm-docs.boristype.dev/datex/common/7172076235998782836.html)
+получает физический путь и позиции в байтах. См. также
+[wshcmx/types, lib/core/index.d.ts](https://github.com/wshcmx/types/blob/1d76d40c87ad6a9c249bd16f1bfea035dd815940/lib/core/index.d.ts#L2029).
+Kestrel использует `DownloadInfo` и `DownloadChunk`. Ветка с чтением
+не выдаёт токен для записи и не загружает целый большой файл.
+
+На одноразовой ноде вызовы `EnableLog` и `LogEvent` с отдельной категорией
+создали файл с датой. CLI на обоих транспортах прочитал UTF-8 с кириллицей.
+`--follow` показал каждую добавленную метку один раз. Повторное чтение
+через MCP с предыдущей позиции вернуло ту же строку. После SIGINT временных
+модулей не осталось.
