@@ -1,0 +1,88 @@
+// Only a mismatching, already-cached document may be replaced. Never Save or populate a cache miss.
+function BtDocumentCache(req, result, url, fresh) {
+    var old = GetOptCachedDoc(url);
+    result.memory = 'missing';
+    result.type = fresh.TopElem.Name;
+    if (old == undefined) return;
+    if (StrInt(old.DocID) != req.id || old.FormUrl != fresh.FormUrl || old.TopElem.Name != result.type)
+        throw 'Cached document identity mismatch';
+    result.memory = old.TopElem.Xml == fresh.TopElem.Xml ? 'same' : 'different';
+    if (!req.refresh || result.memory == 'same') return;
+    if (old.IsChanged) throw 'Cached document has unsaved changes';
+    result.status = 'unknown';
+    ReplaceCachedDoc(url, fresh);
+    var after = GetCachedDoc(url);
+    if (StrInt(after.DocID) != req.id || after.TopElem.Xml != fresh.TopElem.Xml)
+        throw 'Document cache readback mismatch';
+    result.memory = 'same';
+    result.status = 'refreshed';
+}
+
+function BtMainCache(req, result, root) {
+    if (root.Name != 'web_mode') throw 'Expected web_mode';
+    result.code = root.code.Value;
+    result.useFcache = root.use_lpapi() && root.use_fcache.Value == true;
+    result.entries = [];
+    if (!result.useFcache) {
+        if (req.evict != '') throw 'This mode does not use the WTLP main cache';
+        return;
+    }
+    // Without this capability remove_user_data can delete a persisted user_data document.
+    if ((tools.sys_db_capability & tools.UNI_CAP_USER_CACHE) == 0) throw 'Unsupported user cache provider';
+    var typeID = tools.get_default_object_id('object_data_type','fcache');
+    var rows = ArraySelectAll(ArrayRange(XQuery('for $d in object_datas where $d/object_id = ' + req.id +
+        ' and $d/object_data_type_id = ' + StrInt(typeID) + ' return $d/Fields(\'id\')'),0,33));
+    if (ArrayCount(rows) > 32) throw 'More than 32 page cache entries';
+    var row;
+    var data;
+    var entry;
+    var key;
+    var memory;
+    var selected;
+    var selectedKey;
+    var keys = {};
+    for (row in rows) {
+        data = OpenDoc(UrlFromDocID(row.id)).TopElem;
+        if (data.Name != 'object_data' || data.object_type.Value != 'web_mode' || data.object_data_type_id.Value != typeID ||
+            StrInt(data.object_id) != req.id || !data.sec_object_id.HasValue || !data.data_str.HasValue || StrLen(data.data_str.Value) > 64)
+            throw 'Unexpected page cache scope';
+        key = tools_lp.get_template_cache_id(root.id.Value,data.sec_object_id.Value,data.data_str.Value);
+        if (keys.HasProperty(key)) throw 'Ambiguous page cache scope';
+        keys[key] = true;
+        memory = tools_web.get_user_data(key);
+        entry = {cacheId:StrInt(row.id),siteId:StrInt(data.sec_object_id),locale:data.data_str.Value,
+            memory:(memory == null ? 'missing' : (memory == data.data.Value ? 'same' : 'different'))};
+        result.entries.push(entry);
+        if (entry.cacheId == req.evict) {
+            selected = entry;
+            selectedKey = key;
+        }
+    }
+    if (req.evict == '') return;
+    if (selected == undefined) throw 'Expected an fcache entry for this page';
+    if (selected.memory != 'different') return;
+    result.status = 'unknown';
+    tools_web.remove_user_data(selectedKey);
+    if (tools_web.get_user_data(selectedKey) != null) throw 'Cannot confirm eviction';
+    selected.memory = 'missing';
+    result.status = 'evicted';
+}
+
+function BtCache(json) {
+    var req = ParseJson(json);
+    var core = tools.dotnet_host.Object.GetAssembly("mscorlib");
+    var result = {node:String(core.CallClassStaticMethod("System.Environment","get_MachineName",[])),
+        id:req.id,status:'inspected'};
+    try {
+        if ((req.kind == 'page' && req.evict != '') || (req.kind == 'document' && req.refresh)) result.status = 'unchanged';
+        var url = UrlFromDocID(Int(req.id));
+        var doc = OpenDoc(url);
+        if (StrInt(doc.DocID) != req.id) throw 'Unexpected document ID';
+        if (req.kind == 'page') BtMainCache(req,result,doc.TopElem);
+        else BtDocumentCache(req,result,url,doc);
+        return EncodeJson(result);
+    } catch (err) {
+        return EncodeJson({node:result.node,id:req.id,status:(result.status == 'unknown' ? 'unknown' : 'not_attempted'),
+            error:StrLeftCharRange(String(err),240)});
+    }
+}

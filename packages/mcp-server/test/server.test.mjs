@@ -65,6 +65,7 @@ test("MCP advertises its implemented tools", async (t) => {
     "wshcm_delete_object",
     "wshcm_delete_package_schema",
     "wshcm_diff_object",
+    "wshcm_document_cache",
     "wshcm_edit_file",
     "wshcm_edit_page_tree",
     "wshcm_execute",
@@ -88,6 +89,7 @@ test("MCP advertises its implemented tools", async (t) => {
     "wshcm_list_object_types",
     "wshcm_list_package_schemas",
     "wshcm_move_file",
+    "wshcm_page_cache",
     "wshcm_patch_custom_field_definitions",
     "wshcm_patch_object",
     "wshcm_pull_object",
@@ -144,6 +146,8 @@ test("MCP advertises its implemented tools", async (t) => {
           wshcm_move_file: "source",
           wshcm_read_log: "name",
           wshcm_inspect_resource: "url",
+          wshcm_page_cache: "id",
+          wshcm_document_cache: "id",
           wshcm_execute: "code",
           wshcm_run_agent: "agentId",
         }[tool.name] ?? "path",
@@ -163,6 +167,19 @@ test("resource inspection warns about possible SQL hydration and shows only requ
   const call = async (a) => JSON.parse((await client.callTool({ name, arguments: a })).content[0].text);
   assert.equal((await call(args)).logical.content, undefined);
   assert.equal((await call({ ...args, includeContent: true })).logical.content, "abc");
+});
+
+test("cache tools inspect by default and preserve uncertain outcomes as structured errors", async (t) => {
+  let calls = 0;
+  const client = await connect(t, () => {
+    if (++calls === 2) throw Error("lost response");
+    return JSON.stringify({ id: "1", node: "wt", status: "inspected", code: "demo", useFcache: true, entries: [] });
+  });
+  const read = await client.callTool({ name: "wshcm_page_cache", arguments: { id: "1" } });
+  assert.equal(JSON.parse(read.content[0].text).zone, "main");
+  const failed = await client.callTool({ name: "wshcm_document_cache", arguments: { id: "1", refresh: true } });
+  assert.equal(failed.isError, true);
+  assert.equal(JSON.parse(failed.content[0].text).status, "unknown");
 });
 
 test("log tools use bounded file ranges, return a cursor and reject paths", async (t) => {

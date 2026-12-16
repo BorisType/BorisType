@@ -14,6 +14,7 @@ internal static class PlatformEndpoint
         ["/objects/mutate"] = new(4 * 1024 * 1024, ObjectMutationEndpoint.Run, ObjectEndpoint.Writes),
         ["/custom-fields"] = new(2 * 1024 * 1024, CustomFieldsEndpoint.Run, TransportRelease.Gate("custom-fields", 1)),
         ["/packages"] = new(40 * 1024 * 1024, PackagesEndpoint.Run, TransportRelease.Gate("packages", 1)),
+        ["/cache"] = new(4096, CacheEndpoint.Run, TransportRelease.Gate("cache", 1)),
         ["/resources/inspect"] = new(16 * 1024, ResourceEndpoint.Run),
         ["/xquery"] = new(512 * 1024, QueryEndpoint.Run),
         ["/agents/run"] = new(1024 * 1024, AgentEndpoint.Run)

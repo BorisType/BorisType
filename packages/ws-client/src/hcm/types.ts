@@ -18,7 +18,7 @@ export type ObjectReadOperation =
 /** JSON response from a fixed, read-only operation on the answering node. */
 export type DirectObjectRead = (operation: ObjectReadOperation, input: object) => Promise<string>;
 
-export type PlatformRoute = "objects/mutate" | "xquery" | "agents/run" | "resources/inspect" | "custom-fields" | "packages";
+export type PlatformRoute = "objects/mutate" | "xquery" | "agents/run" | "cache" | "resources/inspect" | "custom-fields" | "packages";
 /** A fixed operation on the answering node. Returns its native JSON envelope. */
 export type DirectPlatformCall = (route: PlatformRoute, input: object) => Promise<string>;
 

@@ -73,6 +73,8 @@ export default defineConfig({
               { text: "list_logs", link: "/reference/mcp/wshcm_list_logs" },
               { text: "read_log", link: "/reference/mcp/wshcm_read_log" },
               { text: "inspect_resource", link: "/reference/mcp/wshcm_inspect_resource" },
+              { text: "page_cache", link: "/reference/mcp/wshcm_page_cache" },
+              { text: "document_cache", link: "/reference/mcp/wshcm_document_cache" },
             ],
           },
           {
@@ -168,6 +170,8 @@ export default defineConfig({
               { text: "logs tail", link: "/reference/cli/logs-tail" },
               { text: "logs search", link: "/reference/cli/logs-search" },
               { text: "resources inspect", link: "/reference/cli/resources-inspect" },
+              { text: "cache page", link: "/reference/cli/cache-page" },
+              { text: "cache document", link: "/reference/cli/cache-document" },
             ],
           },
           {

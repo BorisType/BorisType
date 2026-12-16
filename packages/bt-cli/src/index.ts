@@ -15,6 +15,7 @@ import { editPageCommand, pageTreeCommand, copyPageTypeCommand, registerObjectMa
 import { registerPackageManagement } from "./cli/commands/package-management";
 import { registerQueriesFields } from "./cli/commands/queries-fields";
 import { jsonOutput } from "./cli/commands/platform";
+import { registerCache } from "./cli/commands/cache";
 import { registerResources } from "./cli/commands/resources";
 import { registerLogs } from "./cli/commands/logs";
 import { registerFileManagement } from "./cli/commands/files-management";
@@ -122,6 +123,7 @@ const files = remoteOptions(program.command("files").description("Manage HCM fil
 registerFileManagement(files, remoteOptions);
 registerLogs(program, remoteOptions);
 registerResources(program, remoteOptions);
+registerCache(program, remoteOptions);
 
 const objects = program.command("objects").description("Manage individual platform objects");
 remoteOptions(objects.command("apply <file>").description("Create or patch one HCM object from <objectType>/<decimal ID>.xml"))

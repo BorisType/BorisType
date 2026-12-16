@@ -2,6 +2,7 @@ import { inspectResource, type ResourceInspection } from "./resources.js";
 import { WshcmRuntimeError } from "./runtime/contracts.js";
 import { WshcmRuntime, type WshcmRuntimeOptions } from "./runtime/runtime.js";
 import type { z } from "zod";
+import { WshcmCache } from "./cache.js";
 import { WshcmLogs } from "./logs.js";
 import { WshcmFiles } from "./files.js";
 import { WshcmPackages, type WshcmPackageOptions } from "./packages/service.js";
@@ -18,6 +19,7 @@ import type { WshcmEvaluator } from "./types.js";
 
 /** Shared HCM operations. The caller owns the evaluator's initialization and lifecycle. */
 export class WshcmApi {
+  readonly cache: WshcmCache;
   readonly logs: WshcmLogs;
   readonly files: WshcmFiles;
   readonly objects: WshcmObjects;
@@ -32,6 +34,7 @@ export class WshcmApi {
     localOptions: WshcmPackageOptions = {},
   ) {
     this.runtime = new WshcmRuntime(evaluator, runtimeOptions);
+    this.cache = new WshcmCache(evaluator);
     this.logs = new WshcmLogs(evaluator);
     this.files = new WshcmFiles({
       directFileCall: evaluator.directFileCall,

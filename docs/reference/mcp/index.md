@@ -20,6 +20,8 @@
 | [`wshcm_list_logs`](./wshcm_list_logs.md)               | Найти журналы ноды                                      | [`btc logs list`](../cli/logs-list.md)                                    |
 | [`wshcm_read_log`](./wshcm_read_log.md)                 | Прочитать последние строки или продолжить поиск         | [`btc logs tail`](../cli/logs-tail.md), [`search`](../cli/logs-search.md) |
 | [`wshcm_inspect_resource`](./wshcm_inspect_resource.md) | Сравнить ресурс HCM с файлом на ноде                    | [`btc resources inspect`](../cli/resources-inspect.md)                    |
+| [`wshcm_page_cache`](./wshcm_page_cache.md)             | Сверить кеш main и сбросить одну копию на ноде          | [`btc cache page`](../cli/cache-page.md)                                  |
+| [`wshcm_document_cache`](./wshcm_document_cache.md)     | Сверить и обновить кеш документа на ноде                | [`btc cache document`](../cli/cache-document.md)                          |
 
 ## [Каталоги, формы и документы](../mcp-objects.md)
 

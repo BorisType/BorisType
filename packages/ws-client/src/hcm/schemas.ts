@@ -1,3 +1,4 @@
+import { cacheSchemas } from "./cache.js";
 import { resourceInput } from "./resources.js";
 import { diffInput } from "./object-diff.js";
 import { pageEditInput } from "./page-edit.js";
@@ -148,6 +149,7 @@ const xquery = z.strictObject({
 
 /** Shared SDK and MCP input contracts; defaults are applied by every SDK operation. */
 export const wshcmSchemas = {
+  cache: cacheSchemas,
   inspectResource: resourceInput,
   logs: logSchemas,
   packages: packageSchemas,
