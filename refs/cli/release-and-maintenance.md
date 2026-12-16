@@ -51,7 +51,7 @@ lockfile до явного форматирования.
 alpha в package version сама по себе не означает его наличие.
 
 [Syncpack](../../.syncpackrc.json) закрепляет `workspace:*` для внутренних
-prod/peer dependencies bt-cli (публикуется exact), для других workspace deps
+prod/peer dependencies bt-cli и mcp-server (публикуется exact), для других workspace deps
 обычно `workspace:^`. Это два разных правила; прежнее «все workspace:*» неверно.
 Changeset нужен для release notes значимого package поведения, не каждого
 Markdown изменения. Утилита ws-version преобразует platform metadata отдельно

@@ -55,8 +55,10 @@ Mixed changesets не нужно разрезать. `changeset version --ignore
 публикации CLI ↔ runtime. CI определяет обязательные опубликованные версии по
 `dependencies`, `optionalDependencies` и `peerDependencies` упакованного manifest.
 
-В CLI внутренние prod dependencies используют `workspace:*`, который при упаковке
-становится точной версией; MCP использует `workspace:^` для ws-client.
+CLI и MCP используют `workspace:*` для внутренних prod dependencies. При упаковке
+pnpm подставляет точную версию. Это сохраняет поколение Kestrel при повторной
+установке конкретной версии CLI или MCP без lockfile. Тест архива MCP сверяет
+зависимость с версией SDK из workspace.
 Правила workspace ranges закреплены в [.syncpackrc.json](../../.syncpackrc.json).
 Publisher проверяет доступность именно текущей подготовленной workspace-версии,
 даже если range допускает более старую: одного факта «какая-то версия есть в npm» мало.
