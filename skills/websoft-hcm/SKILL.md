@@ -1,6 +1,6 @@
 ---
 name: websoft-hcm
-description: Use when developing or troubleshooting WebSoft HCM and BorisScript integrations involving x-local/x-app/file URLs, filesystem paths, SQL blobs, LoadUrlData, storage hooks, numeric formatting, StrSignedInt, large IDs, XQuery SQL-to-XML conversion, BorisScript string comparison, WTLP page and main zone caching, OpenCodeLib caching, server logs and auth-events, .NET calls, Kestrel authentication or stale mapping assemblies, or XLSX import and editing.
+description: Use when developing or troubleshooting WebSoft HCM and BorisScript integrations involving x-local/x-app/file URLs, filesystem paths, SQL blobs, LoadUrlData, storage hooks, numeric formatting, StrSignedInt, large IDs, XQuery SQL-to-XML conversion, BorisScript string comparison, for-in loops and repeated var declarations, WTLP page and main zone caching, OpenCodeLib caching, server logs and auth-events, .NET calls, XHTTP authentication exclusions, anonymous site modes, Kestrel authentication or stale mapping assemblies, or XLSX import and editing.
 ---
 
 # WebSoft HCM
@@ -20,6 +20,8 @@ description: Use when developing or troubleshooting WebSoft HCM and BorisScript 
 Там различаются формат вывода, арифметика, JSON и значение XML-поля до SOAP;
 есть проверенные результаты и самостоятельные ограниченные probes.
 
+- Если `for…in` даёт синтаксическую ошибку или на втором проходе переменная уже объявлена,
+  проверь [циклы и повторное var в серверном BorisScript](references/borisscript-loops.md).
 - Для префиксов, регистра и неразрывных пробелов прочитай
   [строки BorisScript](references/strings.md).
 - Если дочернего OWT нет на странице WTLP или предпросмотр отличается от портала, проверь [дерево блоков и кеш main](references/wtlp-main.md).
@@ -31,8 +33,8 @@ description: Use when developing or troubleshooting WebSoft HCM and BorisScript 
   [вызовы .NET](references/managed-calls.md). Для XLSX прочитай
   [импорт, отчёты и правку книги](references/excel.md).
 
-Для 401 в Kestrel после SOAP-входа или старой DLL после обновления прочитай
-[диагностику HTTP mapping](references/kestrel.md).
+Если в запросе с cookie нет `auth_provider=local`, сопоставь [исключения XHTTP, правила URL и анонимные режимы сайта](references/kestrel.md).
+Там же описаны 401 в Kestrel после SOAP-входа и загрузка старой DLL после обновления.
 
 ## Операции с файлами
 
