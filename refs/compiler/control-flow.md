@@ -282,6 +282,23 @@ crossedFinalizers
 
 Текущие mixed affected regions консервативны; новые selective fast paths требуют differential tests. Недопустима оптимизация, основанная только на счётчике глубины loop/switch.
 
+## Несколько объявлений в инициализаторе `for`
+
+В [#28](https://github.com/BorisType/BorisType/issues/28) второе объявление пропадало
+ещё при переходе от TS к IR. У `ForStatement.init` есть место для одного объявления.
+[Обработчик цикла](../../packages/bt-ir/src/lowering/statements/loops.ts) теперь
+выдаёт BT90019 на втором объявлении. Оба API возвращают пустой список выходных
+файлов. [Регрессия](../../packages/bt-ir/test/review-regressions.test.mjs) проверяет
+также ноль итераций, побочный эффект и обновление через запятую.
+
+Контроль 2026-12-20 на Linux, Node 24.22.2, JS-реализация BorisScript с SHA-256
+`7ad30901c8b58de7255a38059e0793d2def16a9768e15ef603a8ea1a5e75e09c`.
+Через `evalBorisScriptAsync` напрямую, без компиляции, фрагмент
+`for (var a = 0, b = 10; a < 2; a++) {} return b;` вернул `10`, а
+`var x = 0; for (var c = 0, d = (x = 4); c < 0; c++) {} return x;` вернул `4`.
+Поведение C-runtime в этой проверке не исследовалось. Для поддержки в компиляторе
+нужно сохранить порядок вычислений, область видимости и захват переменных.
+
 ## Safe for-update normalization
 
 [for-update-desugar](../../packages/bt-ir/src/passes/for-update-desugar.ts)

@@ -318,11 +318,13 @@ JS wall time не является C benchmark.
 Это compiler/lowering defects: выбор другого runtime не восстановит уже
 потерянную семантику output.
 
-1. **Несколько declarations в classic for init.** `for (var i=0, j=10; ...)`
-   сохраняет лишь первое объявление. Остальные initializer/side effects теряются
-   без Error, включая zero iterations.
-   [#28](https://github.com/BorisType/BorisType/issues/28). До исправления — один
-   binding в header или отдельно спроектированный init с сохранением scope/order/captures.
+1. **Несколько объявлений в инициализаторе `for`.** В цикле
+   `for (var i = 0, j = 10; i < 2; i++)` BorisType указывает на `j = 10`
+   и выдаёт ошибку BT90019. Для этого файла код не генерируется.
+   Ограничение относится к `var`, `let` и `const`. В этом примере можно написать
+   `var i = 0; var j = 10; for (; i < 2; i++)`. При переносе объявлений учитывайте
+   порядок вычислений, область видимости и замыкания. Раньше компилятор терял
+   все объявления после первого ([#28](https://github.com/BorisType/BorisType/issues/28)).
 2. **Runtime enum.** Declaration удаляется, `Kind.A` остаётся. Успешная компиляция
    не доказывает поддержку: non-const enum требует runtime object, которого нет.
 3. **Runtime namespace.** Bare flattening и META:NAMESPACE marker не

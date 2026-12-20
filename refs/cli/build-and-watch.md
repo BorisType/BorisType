@@ -12,6 +12,11 @@ Program для diagnostics и optional `.d.ts`, но BorisScript эмитит ч
 `compileSourceFile`. Поэтому стандартный tsc noEmitOnError не запрещает весь
 BS emit: отдельные файлы и non-TS copy могут появиться при failed build.
 CLI выставляет exitCode=1; наличие файлов не заменяет проверку результата.
+При ошибке компиляции сборка пропускает запись `.executables.json`. Это сохраняет
+исходную диагностику даже при отсутствии каталога вывода. В watch учитываются
+ошибки bt-ir текущей пересборки, которые отсутствуют в сводке TypeScript.
+[Проверка чистой сборки](../../packages/bt-cli/test/for-diagnostic.test.mjs).
+
 Пути output берутся из TS options, не всегда `build/`; `init` лишь предлагает
 `rootDir=src`, `outDir=build`. CLI `--outDir` зарегистрирован, но compiler/copy
 сейчас читают TS options, не `BtcCompileOptions.outDir`: документировать его
