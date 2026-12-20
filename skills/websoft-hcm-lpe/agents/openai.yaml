@@ -1,0 +1,4 @@
+interface:
+  display_name: "WebSoft HCM LPE"
+  short_description: "Страницы WTLP, дерево блоков и кеш зоны main"
+  default_prompt: "Используй $websoft-hcm-lpe, чтобы выяснить, почему дочерний блок виден только в редакторе."

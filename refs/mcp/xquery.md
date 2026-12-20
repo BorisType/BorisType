@@ -39,7 +39,7 @@ integer как bigint и не восстанавливает уже потеря
 String/concat/StrInt/alert показывали `18446744073709551615`. EncodeJson(-1)
 сохранял `-1`. StrSignedInt сохранял знак и цифры проверенных integer, включая
 -9007199254740993; StrReal(...,0) округлял последнее до -9007199254740992.
-Это разные границы, не «все числа unsigned». [Numbers reference и probes](../../skills/websoft-hcm/references/numbers-and-sql.md)
+Это разные границы, не «все числа unsigned». [Форматирование чисел](../../skills/borisscript/references/numbers.md) и [преобразование SQL в XML](../../skills/websoft-hcm/references/sql-to-xml.md)
 сохраняют точные inputs/hashes; весь signed64 диапазон не аттестован.
 
 StrCharCount("👋") дал 1, native `.length` — 4; JS VM `.length` измеряет

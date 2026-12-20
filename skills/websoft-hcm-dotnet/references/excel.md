@@ -22,8 +22,10 @@
 В этой поставке `open_excel` предпочитает существующий физический файл.
 При его отсутствии может материализовать логический URL в файл. Для БД
 с URL hook сначала выясни, какой источник использует приложение.
+Путь из `UrlToFilePath` ведёт к файлу на диске, а `LoadUrlData` может
+читать другую версию из БД и даже импортировать файл при отсутствии записи.
 [open_excel](https://wshcm-docs.boristype.dev/news/monolith/7042022616553977707.html#open-excel) ·
-[URL и blobs](url-storage-and-blobs.md)
+[Проверка файлов и SQL blobs](https://github.com/BorisType/BorisType/blob/25f41da3/refs/platform/paths-and-storage.md)
 
 ## Новый отчёт
 

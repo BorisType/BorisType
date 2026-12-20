@@ -1,4 +1,16 @@
-# Создание и проверка ручного серверного агента
+# Документы и серверные агенты
+
+## Изменить документ
+
+Получи точный ID через каталог, затем вызови `wshcm_get_object` и сверь
+`root`, `formUrl`, XML и `revision`. Передай свежий `readToken` из этого
+чтения в `wshcm_patch_object` для выбранных полей. Для полной замены через
+`wshcm_save_object` проверь сохранность остальных данных. После попытки
+правки, в том числе XML `dryRun` или результата без изменений, перечитай
+документ. У файлового предпросмотра другие правила.
+[Контракт чтения](https://github.com/BorisType/BorisType/blob/25f41da3/docs/reference/mcp/wshcm_get_object.md)
+
+## Создание и проверка ручного серверного агента
 
 Сценарий проверен через собранный BorisType MCP с `wshcm_run_agent` на
 standalone Linux HCM 2025.2.1333, C-runtime, PostgreSQL. Схемы аргументов
@@ -51,6 +63,20 @@ PutUrlText("x-local://wt/skills-demo/complete.txt", Param.GetOptProperty("demo_v
 После запуска сохранённого агента маркер содержал `persisted`. В исходной
 пробе один `run_code_url` пропал после записи. В новой пробе оба поля
 с одним URL сохранились. [Исходная проверка](https://github.com/BorisType/BorisType/issues/81)
+
+## Найти результат одного запуска
+
+Если в ответе `wshcm_run_agent` есть `threadId`, сохрани точную строку.
+Для агента, который пишет этот ID, найди журнал через `wshcm_list_logs`
+на той же ноде. В `wshcm_read_log` передай `name` и `contains` с меткой
+этого потока. Для новых записей передавай `next` как `cursor`. Без курсора
+поиск ограничен концом файла, а при `more: true` продолжай даже после
+пустого фрагмента. Учитывай ротацию. Скрывай секреты и персональные данные.
+
+При `wait_timeout` поток ещё может выполняться. При `ended` проверь
+прикладной результат, исключение тоже может завершить поток.
+[Проверка запуска](https://github.com/BorisType/BorisType/blob/25f41da3/docs/reference/mcp/wshcm_run_agent.md) ·
+[Чтение журнала](https://github.com/BorisType/BorisType/blob/25f41da3/docs/reference/mcp/wshcm_read_log.md)
 
 ## Штатный запуск из серверного BorisScript
 

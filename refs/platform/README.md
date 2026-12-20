@@ -20,10 +20,10 @@ static source, JS/mock, managed tests и native C-runtime.
 - [Журнал админки и портала](admin-journal.md): маршруты, наблюдения на стенде
   и основания для рецептов в скиллах.
 
-Переносимые пользовательские знания — в [websoft-hcm](../../skills/websoft-hcm/SKILL.md),
-сценарии tools — [boristype-mcp](../../skills/boristype-mcp/SKILL.md), browser route —
-[websoft-hcm-admin](../../skills/websoft-hcm-admin/SKILL.md). Эти skills самодостаточны
-без checkout; refs связывают их с полным evidence и открытыми вопросами.
+[Каталог переносимых скиллов](../../skills/README.md) разделяет язык,
+платформу, редактор страниц, .NET, веб-администратор и два интерфейса
+BorisType. Скиллы устанавливаются независимо. В `refs/` остаются подробные
+результаты проверок и открытые вопросы.
 
 Datex может пропускать arguments и ошибаться. Specific HTTPS source и закреплённый
 revision/file wshcmx/types помогают проверить сигнатуру, но не заменяют runtime

@@ -25,7 +25,9 @@ function normalizeSearchText(text) {
 U+202F и по пробелу с краёв. С предварительными заменами и `Trim` получилось
 `'а б'`. Другие виды пробелов требуют своей проверки.
 
-Если пробел пропал ещё в значении XML-поля запроса, проверь
-[SQL → XML](numbers-and-sql.md#значимые-пробелы-в-sqlxml).
+Если пробел пропал уже в XML-поле запроса, сравни значение константы
+в SQL и в `.Value` до обработки строки. На HCM 2025.2.1333 пробел в конце
+сохранился при передаче строки внутри скобок.
+[Проверка SQL → XML](https://github.com/BorisType/BorisType/issues/83) ·
 [StrLeftRange](https://wshcm-docs.boristype.dev/datex/common/5620276892448878788.html#%D0%BE%D0%BF%D0%B8%D1%81%D0%B0%D0%BD%D0%B8%D0%B5) ·
 [wshcmx/types, операции со строками](https://github.com/wshcmx/types/blob/1d76d40c87ad6a9c249bd16f1bfea035dd815940/lib/core/index.d.ts#L697)

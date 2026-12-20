@@ -212,8 +212,10 @@ Regex literal `/pattern/` не lowering-ится (BT90001).
 на одной C-сборке. Supplied JS implementation, Windows HCM и другие версии
 этими пробами не проверялись. Compiler coercion или SQL serializer здесь
 не переделывались; детали и точные результаты — в связанном отчёте.
-Существенные числовые наблюдения и три самостоятельные BS-пробы также входят
-в переносимый [websoft-hcm skill](https://github.com/BorisType/BorisType/blob/main/skills/websoft-hcm/references/numbers-and-sql.md).
+Проверку вывода чисел можно повторить с двумя пробами из
+[borisscript](https://github.com/BorisType/BorisType/blob/main/skills/borisscript/references/numbers.md).
+Проба преобразования SQL в XML входит в
+[websoft-hcm](https://github.com/BorisType/BorisType/blob/main/skills/websoft-hcm/references/sql-to-xml.md).
 
 ## Переменные, функции и итерация
 

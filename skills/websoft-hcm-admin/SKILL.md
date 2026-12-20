@@ -1,6 +1,6 @@
 ---
 name: websoft-hcm-admin
-description: Use when navigating the WebSoft HCM web administrator in a browser, locating employees, checking employee cards or contact details, configuring custom fields or request type forms, locating the current object package or previewing a package ZIP, taking screenshots, or troubleshooting records missing from text search.
+description: Use to navigate the WebSoft HCM web administrator in a browser, find employee records, configure custom fields and request forms or preview object packages in the UI.
 ---
 
 # WebSoft HCM: веб-администратор
