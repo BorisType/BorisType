@@ -109,11 +109,11 @@
 - [#70: потери отрицательных integer и NULL/empty при SQL→XML](https://github.com/BorisType/BorisType/issues/70).
   Подтверждены до SOAP на Linux C/PG; [границы и план локализации](refs/research/sql-xml-mapping.md).
 
-- **Managed runtime: расширить acceptance.** Проверить настоящий restart HCM
-  с prepared update, Windows HCM и deployments с custom DOTNETLIBS-PATH.
-  Gate и файловая операция пока разные SOAP calls: для балансировки нужен
-  отдельный affinity/same-request contract. Определить очистку старых immutable
-  версий без удаления загруженных файлов. [Текущий контракт](refs/dotnet/managed-runtime.md).
+- **Установка Kestrel.** Проверить обновление с перезапуском HCM, Windows HCM
+  и установки с нестандартным `DOTNETLIBS-PATH`. На нескольких нодах проверить
+  доступность поколения и привязку операций к физическим файлам нужной ноды.
+  Определить порядок очистки устаревших поколений с учётом работающих клиентов.
+  [Текущий контракт и проверка на Linux](refs/dotnet/managed-runtime.md).
 
 - **Внешний atomic compare-and-replace — исследование.** Hash recheck перед rename
   оставляет race с external writer. Нужен согласованный Linux/Windows protocol и

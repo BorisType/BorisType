@@ -11,7 +11,7 @@ export function withPlatformApi<T>(
 ): Promise<T> {
   return withEvaluator(
     options,
-    (evaluator) => action(new WshcmApi(evaluator, {}, { projectDirectory: process.cwd() })),
+    (evaluator) => action(new WshcmApi(evaluator, { projectDirectory: process.cwd() })),
     mode === "direct" ? "directObjectRead" : mode === "files" ? "directFileCall" : "directPlatformCall",
   );
 }

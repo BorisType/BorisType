@@ -74,38 +74,6 @@ function openStand() {
   };
 }
 
-// The managed readiness path can install files. Check the exact already-installed bundle and active marker first.
-async function installedRuntime(stand) {
-  const manifest = JSON.parse(await readFile(join(root, "packages/ws-client/resources/dotnet/manifest.json"), "utf8"));
-  const { bootstrap, component } = manifest;
-  const shared = "/WebsoftServer/dotnetcore/shared/.boristype-runtime";
-  const runtime = [
-    ...bootstrap.files.map((file) => [`${shared}/bootstrap/${bootstrap.id}/${file.path}`, file.sha256]),
-    ...component.files.map((file) => [
-      `${shared}/components/${component.id}/${component.version}-${component.buildId}/${file.path}`,
-      file.sha256,
-    ]),
-  ];
-  const marker = `${shared}/components/${component.id}/active.json`;
-  const read = () => {
-    const bytes = stand.exec("cat", "--", marker);
-    return { active: sha256(bytes), files: Object.fromEntries(runtime.map(([path]) => [path, sha256(stand.exec("cat", "--", path))])) };
-  };
-  try {
-    const active = JSON.parse(stand.exec("cat", "--", marker));
-    assert.deepEqual(active, {
-      ...component,
-      identity: { id: component.id, version: component.version, apiVersion: component.apiVersion, buildId: component.buildId },
-    });
-    const before = read();
-    assert.deepEqual(before.files, Object.fromEntries(runtime));
-    return { before, read, buildId: component.buildId };
-  } catch (error) {
-    if (error.status === 1 || error.code === "ERR_ASSERTION") return undefined;
-    throw error;
-  }
-}
-
 test("built MCP keeps one stdio session across native HCM outages", { timeout: 180_000 }, async (t) => {
   assert.ok(process.env.WSHCM_USERNAME && process.env.WSHCM_PASSWORD, "Set WSHCM_USERNAME and WSHCM_PASSWORD");
   assert.notEqual(process.env.WSHCM_HTTPS, "true", "The owned proxy uses HTTP");
@@ -122,11 +90,9 @@ test("built MCP keeps one stdio session across native HCM outages", { timeout: 1
   t.after(cleanArtifacts);
   privateDirectory = await mkdtemp(join(tmpdir(), "boristype-recovery-artifacts-"));
   const artifactsDirectory = privateDirectory;
-  const runtime = await installedRuntime(stand);
   const sourcePaths = [
     ...git("ls-files", "--", "packages/ws-client/src", "packages/ws-client/resources", "packages/mcp-server/src").split("\n"),
     "pnpm-lock.yaml",
-    "packages/ws-client/resources/dotnet/manifest.json",
     "packages/ws-client/package.json",
     "packages/mcp-server/package.json",
     "packages/mcp-server/test/e2e/connection-recovery.mjs",
@@ -421,29 +387,6 @@ test("built MCP keeps one stdio session across native HCM outages", { timeout: 1
         operationStatus: status.status,
       };
 
-      if (runtime) {
-        const status = await call("runtime_status");
-        assert.ok(["ready", "restart_required"].includes(status.status), JSON.stringify(status));
-        if (status.status === "ready") {
-          assert.equal(status.loaded.buildId, runtime.buildId);
-          const file = await call("read_file", { path: `x-local://wt/${helper}` });
-          assert.match(file.content, /function drop_self\(\)/);
-          assert.equal(file.sha256, helperSha256);
-          record.managedFile = { sha256: file.sha256, readTokenIssued: Boolean(file.readToken) };
-          assert.equal(record.managedFile.readTokenIssued, true);
-        }
-        assert.deepEqual(runtime.read(), runtime.before);
-        record.runtime = {
-          readiness: status.status,
-          response: status,
-          installedFilesUnchanged: true,
-          installedSha256: runtime.before.files,
-          activeSha256: runtime.before.active,
-        };
-      } else {
-        record.runtime = { readiness: "skipped", reason: "Exact packaged bootstrap and active component not already present" };
-      }
-
       proxy.next = { kind: "business", action: "drop-response" };
       const beforeMutation = mark();
       const lost = await execute(
@@ -575,7 +518,6 @@ test("built MCP keeps one stdio session across native HCM outages", { timeout: 1
   t.diagnostic(
     JSON.stringify({
       platform: receipt.version,
-      runtime: receipt.runtime.readiness,
       helper: receipt.helperRepair,
       cleanup: receipt.cleanup,
     }),

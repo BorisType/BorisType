@@ -1,12 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
 import { kestrelTransportId, kestrelManifestSha256 } from "./kestrel-pin.js";
 import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import type { WshcmClient } from "../../client.js";
 import type { WshcmRequestOptions } from "../../types.js";
 import { buildScript } from "../load.js";
-import { loadBundle, matchesArtifact } from "./bundle.js";
+import { matchesArtifact } from "./bundle.js";
 import { parseCarrier, verifyBootstrap } from "./runtime.js";
 
 const resources = new URL("../../../resources/", import.meta.url);
@@ -138,10 +137,9 @@ export async function stageKestrelComponent(soap: WshcmClient, options: WshcmReq
     if (!matchesArtifact(bytes, file)) throw new Error("Kestrel release hash mismatch: " + file.path);
     payload[file.path] = bytes.toString("base64");
   }
-  const runtime = await loadBundle(fileURLToPath(new URL("dotnet/", resources)));
-  await verifyBootstrap(admin, ".boristype-runtime", runtime.manifest.bootstrap, runtime.bootstrapPayload, null);
+  const helper = await verifyBootstrap(admin);
   const script = buildScript(await readFile(new URL("kestrel-stage.bs", resources), "utf8"), {
-    helper: runtime.manifest.bootstrap.id,
+    helper,
     manifest: JSON.stringify(manifest),
     payload: JSON.stringify(payload),
   });

@@ -14,7 +14,10 @@
 - Серверные команды по умолчанию используют Kestrel. Режим `auto` разрешает
   установку недостающего поколения. Для диагностики без автоматической установки
   используй `btc system info --transport-install manual --json`.
-  Если для стенда выбран SOAP, укажи `--transport soap` в серверной команде.
+  Для команды с поддержкой SOAP можно указать `--transport soap`.
+  `btc files` требует Kestrel. При `transport=soap` в проекте укажи
+  `--transport kestrel --transport-install manual` для уже установленного поколения.
+  `btc upload` и `btc download` работают и по SOAP.
   Установка транспорта и перезапуск ноды меняют окружение стенда.
 
 ## Отправить проект

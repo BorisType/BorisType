@@ -74,6 +74,8 @@ btc packages status "$operation_id" --json
 
 ## Файлы
 
+Команды `btc files` требуют Kestrel. Если в проекте настроен SOAP, передайте `--transport kestrel` нужной команде. Для проверки без установки используйте `btc transport status --json`. Передача файлов через `btc upload` и `btc download` доступна и по SOAP.
+
 ```sh
 btc files read x-local://data_local/example.txt --start-line 1 --end-line 20
 btc files write x-local://data_local/example.txt --from example.txt

@@ -397,9 +397,8 @@ test("real CLI remains usable through offline boot, auth and repeated service ou
   business = "report";
   for (let i = 0; i < 2; i++) {
     status = 503;
-    const runtime = await call("wshcm_runtime_status", {}, true);
-    assert.equal(runtime.error.code, "HcmUnavailable");
-    assert.equal(runtime.runtimeStatus.status, "blocked");
+    const unavailable = await call("wshcm_get_system_info", {}, true);
+    assert.equal(unavailable.error.code, "HcmUnavailable");
     status = 200;
     await info();
     assert.equal(calls.put, 1);
@@ -648,4 +647,26 @@ test("CLI EOF during a stalled setup bounds cleanup and reports an unconfirmed d
   assert.equal(calls, 0);
   assert.equal(drops, 1);
   assert.match(stderr(), /cleanup was not confirmed/);
+});
+
+test("SOAP discovery omits Kestrel file tools and status without touching HCM", async (t) => {
+  const { client, requests } = await openOwnedHelperFixture(t);
+  const names = new Set((await client.listTools()).tools.map(({ name }) => name));
+  for (const name of [
+    "read_file",
+    "write_file",
+    "delete_file",
+    "move_file",
+    "create_directory",
+    "get_file_info",
+    "list_directory",
+    "search_files",
+    "edit_file",
+    "runtime_status",
+  ]) {
+    assert.equal(names.has("wshcm_" + name), false, name);
+  }
+  for (const name of ["xquery", "execute", "get_object", "get_system_info"]) assert.ok(names.has("wshcm_" + name));
+  assert.doesNotMatch(client.getInstructions(), /wshcm_read_file|wshcm_runtime_status/);
+  assert.deepEqual(requests, []);
 });

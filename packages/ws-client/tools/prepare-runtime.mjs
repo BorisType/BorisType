@@ -85,11 +85,9 @@ function main() {
     const helperName = "BorisType.RuntimeBootstrap.B" + createHash("sha256").update(seed).digest("hex");
     const bundle = join(temporary, "bundle");
     publish("BorisType.RuntimeBootstrap", join(bundle, "bootstrap"), helperName);
-    publish("BorisType.FileSystem", join(bundle, "component"));
     const manifest = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       bootstrap: descriptor(join(bundle, "bootstrap"), helperName),
-      component: descriptor(join(bundle, "component"), "BorisType.FileSystem"),
     };
     writeFileSync(join(bundle, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
     // Publish only a complete bundle. No consumer can see a new manifest before
@@ -97,10 +95,9 @@ function main() {
     mkdirSync(dirname(output), { recursive: true });
     const staging = mkdtempSync(join(dirname(output), ".dotnet-bundle-"));
     try {
-      for (const kind of ["bootstrap", "component"]) {
-        mkdirSync(join(staging, kind));
-        for (const file of manifest[kind].files) copyFileSync(join(bundle, kind, file.path), join(staging, kind, file.path));
-      }
+      mkdirSync(join(staging, "bootstrap"));
+      for (const file of manifest.bootstrap.files)
+        copyFileSync(join(bundle, "bootstrap", file.path), join(staging, "bootstrap", file.path));
       copyFileSync(join(bundle, "manifest.json"), join(staging, "manifest.json"));
       rmSync(output, { recursive: true, force: true });
       renameSync(staging, output);

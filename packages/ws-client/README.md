@@ -14,7 +14,7 @@ npm install @boristype/ws-client@next
 | ---------------------------------------------- | ----------------------------------------------------------------------- |
 | `WshcmClient`                                  | Подключение и `callMethod(object, method, args)` через Kestrel или SOAP |
 | `WshcmApi`                                     | Файлы, XML объекты, XQuery, запуск агентов и сведения о стенде          |
-| `WshcmRuntimeError`, `WshcmObjectError`        | Ошибки с `.status` / `.details`                                         |
+| `WshcmObjectError`                             | Ошибки операций с документами с полем `.details`                        |
 | `WshcmObjectDeleteError`, `WshcmRunAgentError` | Ошибки удаления и запуска с известным ID, фазой и статусом              |
 | `wshcmSchemas`                                 | Входные schemas общего SDK                                              |
 | `Evaluator`                                    | Временный серверный модуль для выполнения BorisScript                   |
@@ -107,7 +107,7 @@ SDK сохраняет бинарные данные и пустые катал�
 ## Общий API
 
 `new WshcmApi(evaluator)` не инициализирует и не закрывает evaluator. Экземпляр
-владеет read grants и сохраняет их только в своей памяти.
+владеет read grants и сохраняет их только в своей памяти. Все методы `files` требуют Kestrel.
 
 - `files.read/write/edit/list/delete/mkdir/move/info/search(input)` — физические
   серверные файлы. `read` возвращает content/hash/координаты и readToken;
@@ -146,10 +146,6 @@ SDK сохраняет бинарные данные и пустые катал�
   `ExecutionResult` со значением или ошибкой выполнения скрипта либо преобразования результата.
   Выполнение имеет права подключённого аккаунта.
 - `packages.listSchemas/getSchema/saveSchema/deleteSchema/addObjects/removeObjects/exportPackage/inspectPackage/importPackage/importPackageFile/getOperation(input)` — штатные схемы, ZIP-артефакты, preview/import и серверные квитанции. Контракт и примеры — ниже.
-- `runtime.ensure()` автоматически подготавливает зависимости и возвращает
-  статус; локальная ошибка или потеря transport-ответа выбрасывает
-  `WshcmRuntimeError` с `.status`. `runtime.requireReady()` дополнительно
-  выбрасывает эту ошибку при любом статусе кроме ready.
 
 ## Частичное редактирование XML объектов
 
@@ -294,13 +290,13 @@ missingIds/missingCount и artifact с artifactId/localPath/mimeType/sizeBytes/s
 Файлы живут на **машине SDK**, в `~/.boristype/package-artifacts`, переживают сеанс;
 handle действует 24 часа. Абсолютный каталог можно задать через
 `new WshcmPackages(evaluator, { artifactDirectory })` или через третий аргумент
-`new WshcmApi(evaluator, runtimeOptions, { artifactDirectory })`.
+`new WshcmApi(evaluator, { artifactDirectory })`.
 У служебного снимка свой срок действия handle. Для передачи используйте отдельный ZIP по `file.path`, по умолчанию `~/.boristype/shared/packages/<operationId>.zip`.
 
 ```ts
 const options = { projectDirectory: "/work/app", sharedDirectory: "/srv/shared" };
-const source = new WshcmApi(sourceEvaluator, {}, options);
-const target = new WshcmApi(targetEvaluator, {}, options);
+const source = new WshcmApi(sourceEvaluator, options);
+const target = new WshcmApi(targetEvaluator, options);
 const exported = await source.packages.exportPackage({ objectIds: ["9007199254740993"], outputPath: "agents.zip" });
 const applied = await target.packages.importPackageFile({ inputPath: exported.file.path });
 ```
@@ -404,43 +400,23 @@ const result = await api.execute({
 
 Скрипт работает с правами подключённой учётной записи. Ошибки транспорта или ответа выбрасывают `WshcmExecutionError`. При подтверждённом отказе до запуска `.details.executionStatus` равен `not_started`. При потере ответа он равен `unknown`. После таймаута скрипт может продолжать работу. Перед повтором проверьте состояние на сервере.
 
-## Автоматическая подготовка DLL
+## Файлы и переход с SOAP
 
-Каждая файловая операция вызывает runtime gate. Manifest и SHA256 пакета
-проверяются до отправки, серверные bytes — перед загрузкой helper и компонента.
-Установщик сверяет assembly name, informational version, API, target framework
-и MVID до публикации. Загруженная assembly определяется по MVID из памяти.
-`expected`, `installed`, `loaded` — отдельные identity в status schema 1.
+`WshcmApi.files` использует обработчик `/files` в составе
+`BorisType.CliTransport.<transportId>.dll`. В режиме SOAP файловые методы
+возвращают ошибку до отправки запроса. `WshcmUploader`, `WshcmDownloader` и
+`api.logs` по-прежнему поддерживают SOAP.
 
-Для net9 HCM с настроенным `dotnetcore/shared` используются собственные пути
-`<AppDirectoryPath>/dotnetcore/shared/.boristype-runtime/`. У аккаунта должны
-быть права на создание этих файлов и загрузку managed code. SDK не меняет
-DOTNETLIBS-PATH, не устанавливает CLR и не перезапускает HCM.
+Отдельная `BorisType.FileSystem.dll`, `api.runtime`, типы её состояния и
+`WshcmRuntimeError` удалены. Проверяйте поколение через `client.getTransportStatus()`.
+Локальные настройки пакетов и путей теперь передаются вторым аргументом
+`new WshcmApi(evaluator, options)`. Прежний вызов `new WshcmApi(evaluator, {}, options)`
+также сохраняет эти настройки.
 
-При старой загруженной сборке новая подготавливается рядом и возвращается
-`restart_required`: файловые вызовы блокируются до проверки после перезапуска.
-`blocked` сообщает, например, несовместимый API, повреждение immutable файлов
-или конфликт разных builds одного version. Более новая совместимая версия
-не откатывается. Execute/system info/XQuery/XML остаются доступны.
-
-Concurrent ensure одного экземпляра объединяются, последующие вызовы проверяют
-процесс снова. Status относится к ответившему процессу; gate и файловая операция
-являются разными SOAP вызовами. Балансировка на другой процесс/узел не даёт
-гарантии готовности всего кластера. Нет автоматического retry изменения файла
-после timeout и автоматического удаления старых DLL.
-
-Расширенный второй аргумент WshcmApi/WshcmRuntime позволяет задать
-`bundleDirectory` и безопасное одно имя `installationName` под `dotnetcore/shared`.
-Обычной установке эти options не нужны. File API принимает только компонент
-BorisType.FileSystem / API 2; общий runtime manager допускает другие компоненты.
-
-Пакет содержит JavaScript, declarations, BS bridges, manifest и production DLL
-с deps.json; vendor assemblies, CLR, PDB, исходники, тесты и конфигурация стенда
-в npm-архив не входят. Сборка **из исходников** требует SDK из global.json:
-`pnpm --filter @boristype/ws-client build` готовит DLL и tsc output.
-Установке из npm .NET SDK не нужен.
-Подробнее: [документация BorisType](https://github.com/BorisType/BorisType/tree/main/docs)
-и [сценарии MCP](https://github.com/BorisType/BorisType/blob/main/docs/guides/mcp-server.md).
+Для установки Kestrel через SOAP SDK поставляет вспомогательную сборку
+`BorisType.RuntimeBootstrap`. Установка из npm не требует .NET SDK на клиенте.
+Для сборки из исходников требуется SDK из `global.json`.
+[Настройка Kestrel](https://boristype.github.io/BorisType/guides/kestrel).
 
 ## Типы и совместимость
 

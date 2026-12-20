@@ -7,15 +7,11 @@ MCP-сервер для WebSoft HCM позволяет агенту работа
 Использует [@boristype/ws-client](https://github.com/BorisType/BorisType/tree/main/packages/ws-client) для соединения с WSHCM сервером.
 
 Для диагностики агентов используйте `wshcm_list_logs` и `wshcm_read_log`. Второй инструмент читает до 64 КиБ за вызов. Для продолжения передайте `next` в `cursor`. Записи могут содержать персональные данные и секреты.
-Требуется Node.js >=24.24.0. Для файловых tools нужен net9 HCM с доступным dotnetcore/shared. Общий API
-`ws-client` в режиме SOAP автоматически подготавливает FileSystem
-**0.1.0-alpha.4 / API 2** для девяти файловых tools; execute, XQuery, system info, object, package и agent tools её не используют.
-MCP остаётся адаптером этого SDK, пригодного также для CLI.
-Файловые операции используют BS URL resolver и managed filesystem API, без Datex
-callbacks. Девять файловых tools и защита чтений прошли native e2e на Linux
-C-runtime `websoft/hcm:2025.2.1333` / CLR 9.0.11. Это evidence одной сборки;
-другие ОС/версии и полный permissions/VFS contract требуют отдельных проверок.
-[Отчёт](https://github.com/BorisType/BorisType/blob/main/refs/research/dotnet/13-read-aware-files-results.md).
+Требуется Node.js >=24.24.0. Девять инструментов для физических файлов
+и `wshcm_runtime_status` доступны в режиме Kestrel на HCM с .NET 9.
+Они используют серверный комплект из `@boristype/ws-client`. В режиме SOAP
+эти инструменты отсутствуют в `tools/list`. Запросы, XML, журналы, пакеты
+и выполнение BorisScript по-прежнему доступны на обоих транспортах.
 
 Файловые tools работают с физическими файлами. Логические URL-ресурсы в `spxml_blobs`
 ими не читаются и не обновляются; успешная правка диска может не изменить
@@ -152,7 +148,7 @@ instructions и skill не добавляют гарантий чтения, и�
 | `wshcm_create_directory`               | Создание каталога и missing parents                       |
 | `wshcm_move_file`                      | Rename без overwrite и copy/delete fallback               |
 | `wshcm_get_file_info`                  | Metadata файла/каталога без чтения содержимого            |
-| `wshcm_runtime_status`                 | Автоподготовка DLL и expected/installed/loaded identity   |
+| `wshcm_runtime_status`                 | Проверка поколения Kestrel без установки                  |
 | `wshcm_xquery`                         | Серверный XQuery, включая прямой SQL через `sql:`         |
 | `wshcm_get_system_info`                | Сводка стенда и опциональный штатный системный отчёт      |
 | `wshcm_execute`                        | Выполнить BorisScript и получить значение или ошибку      |
@@ -186,15 +182,10 @@ Read/list/search/info помечены readOnlyHint. Write/edit/delete/move им
 XQuery имеет `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`:
 запрос передаётся платформе без проверки на чтение.
 
-Отложенные read-multiple/tree не зарегистрированы; их TS stubs и пять старых BS
-stubs удалены. BS resources живут в ws-client: файловые bridges и runtime
-manager принадлежат общему SDK; typed `xquery.bs` используется `Evaluator.xquery`
-и `WshcmApi.xquery`. MCP не содержит собственной копии ресурсов.
-
-Это несовместимое обновление прототипа: read всегда возвращает JSON,
-includeMetadata удалён; edit требует readToken, write по умолчанию create-only.
-Старые ответы API 1 отвергаются. Нужный комплект DLL поставляется с ws-client;
-отдельное скачивание не требуется. [Подготовка и перезапуск](https://github.com/BorisType/BorisType/blob/main/docs/guides/dotnet.md).
+Общий SDK поставляет серверные ресурсы. Файловые запросы идут прямо
+в маршрут `files` своего поколения Kestrel. Для чтения возвращается JSON.
+Правка требует `readToken`, запись по умолчанию создаёт новый файл.
+[Переход с SOAP](https://github.com/BorisType/BorisType/blob/main/docs/guides/dotnet.md).
 
 ### Пакеты объектов
 
@@ -398,25 +389,9 @@ retry. **Timeout клиента не означает остановку сер�
 
 ### Статус runtime
 
-В режиме SOAP `wshcm_runtime_status({})` проверяет и при необходимости **устанавливает**
-зависимости в `AppDirectoryPath()/dotnetcore/shared/.boristype-runtime/`.
-Tool не read-only: может создавать файлы и загружать code. Тот же gate
-автоматически выполняется перед каждой файловой операцией.
-
-Status schema 1 содержит `status`, `reason`, `expected`, `installed`, `loaded`,
-`changed`, `process` (PID/start/CLR/architecture). Identity содержит
-`id/version/apiVersion/buildId`; buildId — MVID, загруженный из памяти.
-`ready` допускает файловый вызов. `restart_required` означает, что новая сборка
-подготовлена, но процесс использует другую; SDK не перезапускает HCM.
-`blocked` — диагностируемое препятствие: API, права, corrupted bytes,
-BuildConflict и т.п. Локальная/transport ошибка имеет `process:null`.
-
-Ошибки файлового gate возвращают JSON `{error:{code:"RuntimeNotReady",message},
-runtimeStatus:...}`. XQuery/XML не блокируются отсутствующей или старой DLL.
-Подготовка не откатывает новую совместимую версию и не перезаписывает mapped DLL.
-После перезапуска следующий вызов проверяет состояние снова. Status одного
-процесса не подтверждает готовность других узлов; файловый вызов следует за
-проверкой отдельным SOAP request. Timeout не отменяет установку.
+`wshcm_runtime_status({})` доступен только в режиме Kestrel и проверяет
+ответившую ноду без установки. Для диагностики HCM в режиме SOAP используйте
+`wshcm_get_system_info`. Для проверки Kestrel из CLI есть `btc transport status --json`.
 
 ### XML объектов: форма, чтение, сохранение
 
@@ -916,7 +891,7 @@ server между разговорами. Выдача текста клиент
 Ошибка любого patch оставляет файл без частичных изменений. Missing/чужой token
 или непрочитанный участок — ReadRequired; устаревшие bytes — Conflict.
 
-MCP сам передаёт DLL сохранённый hash и диапазоны. Optional expectedSha256 —
+MCP передаёт обработчику Kestrel сохранённый hash и диапазоны. Optional expectedSha256 —
 дополнительное ограничение клиента, не замена token. Ответ JSON: apiVersion,
 status applied/dry_run/unchanged, editsCount, previousSha256, sha256 и content
 только для dryRun. Preview не пишет и не расходует token; полное preview-содержимое
@@ -956,11 +931,8 @@ owner/ACL/inode/hardlinks — без гарантии. Ошибка достав
 
 ### Поиск
 
-`wshcm_search_files` использует ту же автоматически подготавливаемую
-`BorisType.FileSystem.dll` версии `0.1.0-alpha.4` / API 2 из ws-client.
-[Подготовка и версия CLR](https://github.com/BorisType/BorisType/blob/main/docs/guides/dotnet.md).
-BS разрешает `x-local://` через `UrlToFilePath`, C# получает абсолютный физический
-каталог и не вызывает Datex обратно.
+`wshcm_search_files` использует файловый обработчик Kestrel. Он разрешает
+`x-local://` на ноде, проверяет физический путь и передаёт его в поиск.
 
 Пример arguments для поиска содержимого:
 
@@ -1128,9 +1100,10 @@ pnpm --filter @boristype/mcp-server test:e2e
 Для другого локального стенда передать его credentials через environment.
 E2E использует отдельные `WSHCM_E2E_*` переменные, определяет текущий IP контейнера,
 подключается к порту 80 и отключает Node environment proxy только в дочернем CLI.
-File e2e вызывают `wshcm_runtime_status`, автоматически подготавливают bundle
-из ws-client и сверяют installed SHA256 и loaded MVID. При `restart_required`
-серия останавливается; HCM автоматически не перезапускается. Пути fixtures
+Перед запуском установите на тестовую ноду комплект из того же SDK через
+`btc transport install` и проверьте `btc transport status --json`.
+Файловые серии используют `--transport kestrel --transport-install manual`,
+сверяют `wshcm_runtime_status` и SHA-256 сборки на диске. Пути fixtures
 ожидаются под `/WebsoftServer/wt`. На Docker Desktop прямой IP
 контейнера может быть недоступен; такой маршрут этим запуском не проверялся.
 
@@ -1138,8 +1111,7 @@ File e2e вызывают `wshcm_runtime_status`, автоматически п�
 через Docker, проверяют чтение/запись/перезапись/list/delete, ошибки и cleanup
 после EOF, SIGTERM и SIGINT. Нужен эксклюзивный доступ к стенду на время запуска.
 Они выполняются последовательно и прекращают native серию после первой ошибки.
-Ошибка очистки проваливает тест; fallback может удалить только однозначно
-определённую библиотеку этого запуска, никогда маску `unsafe_eval_*`.
+Тесты проверяют неизменность списка `unsafe_eval_*.bs`. Ошибка очистки прерывает проверку.
 Без параметров стенда команда завершается ошибкой, а не успешным skip.
 
 Обычный `test` и CI не подключаются к HCM. E2E не скачивает, не разворачивает
@@ -1148,11 +1120,10 @@ File e2e вызывают `wshcm_runtime_status`, автоматически п�
 
 С теми же environment variables отдельно выполнить `test:e2e:edit` и
 `test:e2e:read-aware`: второй проверяет диапазоны/чужой token/stale bytes,
-guarded overwrite и mkdir/info/binary rename. Текущие результаты всех серий —
+guarded overwrite и mkdir/info/binary rename. Прежние результаты через SOAP —
 в [отчёте alpha.4](https://github.com/BorisType/BorisType/blob/main/refs/research/dotnet/13-read-aware-files-results.md).
 
-Поиск имеет отдельную acceptance-команду с той же автоматической подготовкой
-DLL и проверкой identity:
+Поиск проверяется отдельно с тем же установленным комплектом.
 
 ```bash
 WSHCM_E2E_CONTAINER=boristype-c-runtime-net9-wt-1 \
@@ -1162,9 +1133,7 @@ pnpm --filter @boristype/mcp-server test:e2e:search
 
 Она создаёт своё ограниченное дерево, проверяет имена/содержимое/Unicode/newlines,
 exclusions, links, binary, result limit, regex и quoted path/query через настоящий
-CLI/stdio/SOAP/DLL, затем проверяет cleanup. Не запускает стенд; SDK автоматически подготавливает
-DLL. Native test прошёл 2026-11-06 на Linux HCM 2025.2.1333 / CLR 9.0.11;
-Windows, другие версии и полный path/permissions contract требуют своих проверок.
+CLI/stdio/Kestrel, затем проверяет очистку своего каталога.
 
 Targeted edit проверяется отдельно на том же запущенном стенде:
 
@@ -1176,7 +1145,7 @@ pnpm --filter @boristype/mcp-server test:e2e:edit
 
 Проверены BOM/no-BOM, metadata SHA256, preview/apply, stale hash, ambiguous и
 missing second edit без частичной записи, invalid UTF-8/NUL, link policy и cleanup.
-Native команды не запускают стенд; общий SDK автоматически подготавливает DLL.
+Файловые команды тестов требуют уже запущенного стенда с Kestrel.
 
 XQuery имеет отдельную команду с теми же `WSHCM_E2E_*` переменными:
 

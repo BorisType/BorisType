@@ -188,3 +188,32 @@ test("a push with no transport uses direct upload once even when the reply is lo
   await assert.rejects(session.push(dir), /socket hang up|network|ECONNRESET|request failed/i);
   assert.deepEqual(requests, [transportPath + "/status", transportPath + "/files"]);
 });
+
+test("files reject SOAP selected explicitly or in project config before connecting", async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), "btc-files-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  let calls = 0;
+  const server = createServer((_req, res) => {
+    calls++;
+    res.writeHead(503).end();
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  t.after(() => server.close());
+  for (const [transport, args] of [
+    ["kestrel", ["read", path, "--transport", "soap"]],
+    ["soap", ["read", path]],
+    ["soap", ["write", path, "--from", "nonexistent-file"]],
+    ["soap", ["edit", path, "--edits", "invalid-json"]],
+  ]) {
+    await writeFile(join(cwd, "btconfig.properties"), `host=127.0.0.1\nport=${server.address().port}\ntransport=${transport}\n`);
+    const result = await new Promise((done) =>
+      execFile(process.execPath, [cli, "files", ...args], { cwd, timeout: 10000 }, (error, stdout, stderr) =>
+        done({ error, stdout, stderr }),
+      ),
+    );
+    assert.equal(result.error?.code, 1);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /files.*require.*Kestrel/i);
+  }
+  assert.equal(calls, 0);
+});

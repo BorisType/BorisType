@@ -1,10 +1,9 @@
 # MCP: устройство, решения и проверки
 
 Пользовательский вход — [гайд](../../docs/guides/mcp-server.md), точный контракт —
-[README пакета](../../packages/mcp-server/README.md) и schemas tools. Текущий
-сервер предоставляет девять физических file tools, XQuery, одиннадцать tools для форм, объектов и их конфигурации,
-запуск агентов, execute/system info/runtime status и десять tools пакетов объектов. Общий [SDK/runtime](../dotnet/managed-runtime.md) владеет
-платформенной логикой; MCP — адаптер.
+[README пакета](../../packages/mcp-server/README.md) и schemas tools. Регистрация зависит от транспорта.
+Девять операций с физическими файлами и `wshcm_runtime_status` доступны через
+Kestrel. [Установщик SDK](../dotnet/managed-runtime.md) по-прежнему использует SOAP.
 Node tsc/BS resources независимы от TS→BS compiler и script/module ABI.
 
 [Пакеты объектов](object-packages.md): реализованные схемы/export/inspect/import/status,
@@ -15,7 +14,7 @@ immutable артефакты и точные границы native acceptance; �
 | ------------------------------------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | Где регистрировать tool, как упакованы resources, кто закрывает evaluator | [Transport/lifecycle](transport-and-lifecycle.md)       | [Первый native file e2e](../research/mcp/04-local-e2e.md), [checkpoint](../research/mcp/08-filesystem-checkpoint.md)                           |
 | Как stdio восстанавливает HCM доступ в том же процессе                    | [Восстановление HCM](resilient-connection.md)           | [Native proxy acceptance](../research/mcp/connection-recovery/README.md)                                                                       |
-| Почему BS resolver + standalone JSON DLL                                  | [.NET bridge](../dotnet/bridge.md)                      | [Callback crash, причина неизвестна](../research/mcp/06-dotnet-probe.md)                                                                       |
+| Как Kestrel разрешает файловые URL                                        | [.NET bridge](../dotnet/bridge.md)                      | [Callback crash, причина неизвестна](../research/mcp/06-dotnet-probe.md)                                                                       |
 | Как token подтверждает выданные диапазоны, почему hash не CAS             | [Files/read grants](../dotnet/files-and-read-grants.md) | [Alpha.4/API 2 native](../research/dotnet/13-read-aware-files-results.md)                                                                      |
 | Что означает пустая/усечённая search выдача                               | [Bounded search](../dotnet/search.md)                   | [First search](../research/dotnet/06-search-results.md)                                                                                        |
 | Почему disk edit не меняет SQL blob                                       | [Paths/storage](../platform/paths-and-storage.md)       | [Routing/hydration](../research/dotnet/15-url-storage-routing-research.md)                                                                     |
@@ -38,8 +37,7 @@ immutable артефакты и точные границы native acceptance; �
 После build `pnpm --filter @boristype/mcp-server test` проверяет локальный
 protocol/state/XML/templates, `test:pack` — настоящий tarball с workspace deps.
 VM doubles не являются C-runtime acceptance. Отдельные `test:e2e*` требуют
-подготовленного эксклюзивного Linux Docker stand, credentials и net9 host с правами
-на автоматическую подготовку DLL для files/search; обычный test их не запускает.
+подготовленного эксклюзивного Linux Docker stand, credentials и для files/search активного поколения Kestrel; обычный test их не запускает.
 
 Историческая native acceptance: Linux HCM 2025.2.1333/CLR 9.0.11/PostgreSQL.
 Windows HCM/MSSQL/все типы/полные бизнес-сценарии ею не подтверждаются.

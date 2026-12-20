@@ -23,7 +23,7 @@ const infoResponse = z
 /** Physical server files with bounded UTF-8 transport and per-instance read grants. */
 export class WshcmFiles {
   private readonly reads = new ReadState();
-  constructor(private readonly evaluator: WshcmEvaluator) {}
+  constructor(private readonly evaluator: Pick<WshcmEvaluator, "directFileCall">) {}
 
   /** Read the text and byte metadata without creating or updating a read grant. */
   async readText(input: TextInput<"read">) {

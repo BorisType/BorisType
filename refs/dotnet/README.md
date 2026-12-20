@@ -6,8 +6,8 @@ workspace layout — [package README](../../packages/dotnet/README.md).
 acceptance новой ревизии после переноса Markdown.
 
 - [Workspace/metadata/packaging](workspace.md): независимые проекты и версии,
-  SDK versus target versus host CLR, installation ZIP/hashes и managed CI.
-- [BS→.NET bridge](bridge.md): unique string ABI, resolver, Datex callback crash
+  SDK, target framework, CLR ноды и проверка комплекта в CI.
+- [Путь файлового запроса](bridge.md): Kestrel, resolver, Datex callback crash
   с неизвестной причиной, зависимости и пределы hot loading.
 - [Bounded search](search.md): glob/UTF-8/limits/partial coverage, порядок subset,
   cooperative deadline и альтернатива grep/BS traversal.
@@ -19,14 +19,12 @@ acceptance новой ревизии после переноса Markdown.
 - [Websoft.Code и варианты OmniCode](../research/ws-client-runtime/websoft-code.md):
   поставляемый backend редактора/консоли, его side effects и отличие от provisioning.
 
-Текущая FileSystem — **0.1.0-alpha.5/API 2**. Alpha.1 metadata-only,
-alpha.2 search/API 1 и alpha.3 files/edit/API 1 — завершённые промежуточные этапы.
-Общий SDK ws-client включает production DLL и автоматически подготавливает их
-для MCP/будущего CLI. [Managed runtime](managed-runtime.md) описывает lifecycle,
-различие installed/loaded и restart_required.
-XQuery/XML object tools используют native BS API без этой DLL.
+В поставке исходники `BorisType.FileSystem` компилируются в сборку транспорта.
+Отдельный проект остаётся для тестов и разработки. [Установщик Kestrel](managed-runtime.md)
+описывает доставку и проверку поколения. Ранние результаты с отдельной DLL
+относятся к исторической реализации через SOAP.
 
-Managed tests проверяют actual temporary files, pack tests — installation artifact,
+Managed tests проверяют actual temporary files, pack tests — сборку установщика,
 Windows/Ubuntu CI — эти managed проверки. Windows **HCM** этим не аттестован.
 Native evidence относится к Linux HCM 2025.2.1333/CLR 9.0.11; probes требуют
 отдельного установленного runtime и не запускаются автоматически. Команды

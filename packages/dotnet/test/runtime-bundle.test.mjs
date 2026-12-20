@@ -21,45 +21,39 @@ test("SDK runtime bundle contains only production files with actual PE identity"
     });
     assert.equal(result.status, 0, result.stderr + result.stdout);
     const manifest = JSON.parse(readFileSync(join(output, "manifest.json"), "utf8"));
-    assert.equal(manifest.schemaVersion, 1);
+    assert.equal(manifest.schemaVersion, 2);
     assert.match(manifest.bootstrap.id, /^BorisType\.RuntimeBootstrap\.B[a-f0-9]{64}$/);
     assert.equal(manifest.bootstrap.apiVersion, 1);
-    assert.equal(manifest.component.id, "BorisType.FileSystem");
-    assert.equal(manifest.component.apiVersion, 2);
-    for (const kind of ["bootstrap", "component"]) {
-      const descriptor = manifest[kind];
-      assert.equal(descriptor.targetFramework, "net9.0");
-      assert.deepEqual(readdirSync(join(output, kind)).sort(), descriptor.files.map((f) => f.path).sort());
-      assert.deepEqual(descriptor.files.map((f) => f.path).sort(), [descriptor.id + ".deps.json", descriptor.id + ".dll"].sort());
-      for (const file of descriptor.files) {
-        const bytes = readFileSync(join(output, kind, file.path));
-        assert.equal(file.bytes, bytes.length);
-        assert.equal(file.sha256, createHash("sha256").update(bytes).digest("hex"));
-      }
-      const identity = JSON.parse(
-        execFileSync(
-          "dotnet",
-          [
-            join(root, "packages/dotnet/tools/AssemblyIdentity/bin/Release/net9.0/AssemblyIdentity.dll"),
-            join(output, kind, descriptor.entryAssembly),
-          ],
-          { encoding: "utf8", timeout: 30_000 },
-        ),
-      );
-      assert.equal(descriptor.id, identity.id);
-      assert.equal(descriptor.buildId, identity.buildId);
-      assert.equal(descriptor.version, identity.version);
-      assert.equal(descriptor.apiVersion, identity.apiVersion);
-      assert.equal(identity.targetFramework, ".NETCoreApp,Version=v9.0");
+    assert.deepEqual(Object.keys(manifest).sort(), ["bootstrap", "schemaVersion"]);
+    assert.deepEqual(readdirSync(output).sort(), ["bootstrap", "manifest.json"]);
+    const descriptor = manifest.bootstrap;
+    assert.equal(descriptor.targetFramework, "net9.0");
+    assert.deepEqual(readdirSync(join(output, "bootstrap")).sort(), descriptor.files.map((f) => f.path).sort());
+    assert.deepEqual(descriptor.files.map((f) => f.path).sort(), [descriptor.id + ".deps.json", descriptor.id + ".dll"].sort());
+    for (const file of descriptor.files) {
+      const bytes = readFileSync(join(output, "bootstrap", file.path));
+      assert.equal(file.bytes, bytes.length);
+      assert.equal(file.sha256, createHash("sha256").update(bytes).digest("hex"));
     }
+    const identity = JSON.parse(
+      execFileSync(
+        "dotnet",
+        [
+          join(root, "packages/dotnet/tools/AssemblyIdentity/bin/Release/net9.0/AssemblyIdentity.dll"),
+          join(output, "bootstrap", descriptor.entryAssembly),
+        ],
+        { encoding: "utf8", timeout: 30_000 },
+      ),
+    );
+    assert.equal(descriptor.id, identity.id);
+    assert.equal(descriptor.buildId, identity.buildId);
+    assert.equal(descriptor.version, identity.version);
+    assert.equal(descriptor.apiVersion, identity.apiVersion);
+    assert.equal(identity.targetFramework, ".NETCoreApp,Version=v9.0");
     // A release may be rebuilt from another checkout. Otherwise identical
     // sources must not yield a new MVID and a same-version install conflict.
     const relocated = join(temporary, "another checkout");
-    for (const relative of [
-      "packages/dotnet/src/BorisType.FileSystem",
-      "packages/dotnet/src/BorisType.RuntimeBootstrap",
-      "packages/dotnet/tools/AssemblyIdentity",
-    ]) {
+    for (const relative of ["packages/dotnet/src/BorisType.RuntimeBootstrap", "packages/dotnet/tools/AssemblyIdentity"]) {
       cpSync(join(root, relative), join(relocated, relative), {
         recursive: true,
         filter: (path) => !["bin", "obj"].includes(basename(path)),

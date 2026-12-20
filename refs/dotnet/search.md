@@ -1,9 +1,8 @@
 # Ограниченный managed поиск
 
-Поиск выполняется через `Search.FindJson(string rootPath,string requestJson)`;
-это единственный bridge method с таким именем. Managed cancellation имеет
-другое имя `FindJsonWithCancellation`. BS разрешает root URL, DLL получает
-абсолютный physical path, MCP добавляет исходный URL к относительным matches.
+[Файловый обработчик Kestrel](../../packages/dotnet/probes/HttpMapping/Cli/FileEndpoint.cs)
+разрешает URL на ноде, передаёт абсолютный физический путь и токен отмены
+в `Search.FindJsonWithCancellation`. MCP добавляет исходный URL к относительным совпадениям.
 Текущий JSON API — **2**; alpha.2/API 1 в [первом native отчёте](../research/dotnet/06-search-results.md)
 является историческим checkpoint, не совместимой конфигурацией текущего MCP.
 
@@ -78,4 +77,4 @@ budget; overload reflection не предполагается. Deadline дете
 Native regression с API 2 записана в [alpha.4 report](../research/dotnet/13-read-aware-files-results.md).
 Она относится к Linux HCM/CLR 9.0.11, не Windows HCM; текущий Markdown перенос
 не был новым runtime acceptance. Запуск — отдельный `test:e2e:search` с уже
-установленной совместимой DLL и подготовленным эксклюзивным локальным stand.
+установленным поколением Kestrel на выделенном локальном стенде.

@@ -22,8 +22,7 @@ async function objectResult(action: () => Promise<unknown>) {
 export function registerObjectTools(server: McpServer, api: WshcmApi, comparison?: WshcmApi): void {
   const readAnnotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: true };
   const writeAnnotations = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
-  const description =
-    " Form loading and hooks may execute code. The XML API has no file DLL dependency, atomic compare-and-save or UI workflow guarantee.";
+  const description = " Form loading and hooks may execute code. The XML API has no atomic compare-and-save or UI workflow guarantee.";
   const xmlOutput =
     " Use outputMode:'file' for a temporary UTF-8 XML file in shared/objects (24h), or outputPath for a new .xml in the project. Returns file.path in file mode. Relative paths require one project root.";
   const xmlInput = " Supply exactly one of xml or inputPath. A file input defaults to file output. Set outputMode:'inline' for XML text.";

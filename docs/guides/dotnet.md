@@ -1,59 +1,17 @@
-# .NET библиотеки
+# .NET на сервере HCM
 
-`BorisType.FileSystem` — самостоятельная C# библиотека для физических файлов
-на сервере WebSoft HCM. [Девять файловых инструментов MCP](../reference/mcp-files.md) используют
-**BorisType.FileSystem 0.1.0-alpha.5 / API 2** через общий SDK.
-API 2 несовместим с alpha.3 / API 1; комплект поставляется автоматически.
+[Девять файловых инструментов MCP](../reference/mcp-files.md), [`btc files`](../reference/cli/files-read.md) и `WshcmApi.files` требуют [Kestrel](./kestrel.md) на HCM с .NET 9.
+Обработчики входят в `BorisType.CliTransport.<transportId>.dll` и принимают запросы по маршруту `/api/boristype/builds/<transportId>/files`.
+Отдельная установка `BorisType.FileSystem.dll` больше не требуется.
 
-Для XQuery и работы с XML документов эта DLL не нужна.
+## Переход с SOAP
 
-По умолчанию в [CLI, MCP и SDK через Kestrel](./kestrel.md) файловые запросы обслуживает
-сборка `BorisType.CliTransport.<transportId>.dll`
-по маршруту `/api/boristype/builds/<transportId>/files`. Состояние этого компонента показывает
-[`btc transport status`](../reference/cli/transport-status.md).
-Дальше описана подготовка `BorisType.FileSystem` при работе через SOAP.
+1. Выберите `transport=kestrel` в `btconfig.properties`, `WSHCM_TRANSPORT=kestrel` в MCP или `transport: "kestrel"` в SDK. Для общей ноды настройте [ручную установку](./kestrel.md#manual).
+2. Проверьте [`btc transport status --json`](../reference/cli/transport-status.md) или [`wshcm_runtime_status`](../reference/mcp/wshcm_runtime_status.md). Проверка не устанавливает комплект. При `active` проверьте `runtime.restart`.
+3. При `missing` проверьте, ожидается ли перезапуск. Для установки недостающего поколения используйте [`btc transport install`](../reference/cli/transport-install.md). При `auto` установить его может и первый запрос на чтение. Установщик использует административный SOAP и вспомогательную сборку `BorisType.RuntimeBootstrap`.
 
-## Автоматическая подготовка для MCP и SDK
-
-Установки npm-пакета достаточно для доставки DLL: production assemblies,
-manifest и hashes включены в ws-client. При первом файловом вызове SDK
-проверяет пакет, доставляет helper через BS file primitives и проверяет
-серверный readback перед GetAssembly. Установщик подготавливает компонент
-в неизменяемом каталоге и определяет загруженную assembly по MVID из памяти.
-Отдельно скачивать или распаковывать DLL не нужно.
-
-Требуются net9 HCM, настроенный managed search root `dotnetcore/shared` и
-права серверного аккаунта на запись/загрузку managed code. Собственный корень —
-`<AppDirectoryPath>/dotnetcore/shared/.boristype-runtime/`. SDK не меняет
-конфигурацию и не устанавливает CLR. Нестандартная конфигурация без shared
-может привести к ошибке bootstrap. Установка из npm не требует .NET SDK;
-сборка ws-client из исходников требует SDK из global.json.
-
-В MCP вызовите [`wshcm_runtime_status`](../reference/mcp/wshcm_runtime_status.md) с `{}`
-или любой файловый инструмент. Оба варианта могут записать файлы и загрузить DLL на ноде.
-
-| Статус           | Значение и действие                                                                                           |
-| ---------------- | ------------------------------------------------------------------------------------------------------------- |
-| ready            | Загружен требуемый build или более новый совместимый API; файловые операции доступны                          |
-| restart_required | Новая DLL подготовлена рядом, но процесс использует другую. После штатного перезапуска HCM повторить проверку |
-| blocked          | Проверить reason: несовместимый API, hash/metadata mismatch, BuildConflict, права или transport/host error    |
-
-Status schema 1 разделяет `expected`, `installed`, `loaded` identity:
-`id/version/apiVersion/buildId`. buildId — MVID; hash файла на диске не
-определяет уже загруженный code. `process` обозначает ответивший PID/start/CLR,
-а при локальной или неизвестной transport ошибке равен null.
-Файловые ошибки сохраняют runtimeStatus как JSON; XQuery/XML остаются доступны.
-
-Установщик не откатывает новую совместимую версию, не перезаписывает loaded DLL
-и не перезапускает HCM. Разные builds одного version могут дать BuildConflict;
-повторная публикация с тем же номером не считается обычным обновлением.
-Следующий вызов после restart проверяет состояние заново. Gate и операция —
-разные SOAP calls: один status не аттестует весь кластер. Timeout не отменяет
-работу сервера. Старые installation directories автоматически не удаляются.
-
-Для самостоятельных managed consumers installation ZIP остаётся отдельным
-build artifact; это не обязательный этап установки MCP.
-[Сборка и состав архивов](https://github.com/BorisType/BorisType/blob/main/packages/dotnet/README.md).
+При явном выборе SOAP сервер MCP не регистрирует файловые инструменты и `wshcm_runtime_status`. В CLI и SDK файловая операция завершается ошибкой до отправки запроса.
+Ранее установленные DLL остаются на ноде. Они могут требоваться старым клиентам. Команды `btc upload` и `btc download` по-прежнему поддерживают SOAP.
 
 ## Использование через MCP
 
@@ -69,8 +27,7 @@ build artifact; это не обязательный этап установки
 | `wshcm_move_file`        | Rename без overwrite и copy/delete fallback        |
 | `wshcm_get_file_info`    | Metadata без чтения содержимого                    |
 
-BS bridge разрешает платформенный URL через `UrlToFilePath` и передаёт в DLL
-физический путь. DLL не вызывает ядро BorisScript через Datex callbacks.
+Kestrel разрешает `x-local://` относительно корня установки HCM на ответившей ноде.
 
 Text IO использует strict UTF-8 и ограничение файла 1 MiB; write добавляет BOM,
 edit сохраняет исходный BOM. MCP требует `readToken` и прочитанное покрытие
@@ -81,7 +38,7 @@ edit сохраняет исходный BOM. MCP требует `readToken` и 
 ## Ограничения
 
 Физический путь и логический URL могут обозначать разные данные. Например,
-`LoadUrlData` с SQL storage hook может читать blob из `spxml_blobs`, а DLL —
+`LoadUrlData` с SQL storage hook может читать blob из `spxml_blobs`, а Kestrel —
 другие байты на диске. Изменение или удаление дисковой копии не обновляет blob.
 ReadToken и hash относятся к физическому файлу.
 
@@ -96,10 +53,8 @@ owner/ACL/inode/hardlinks не гарантируется. Move не замен�
 
 ## Границы проверок
 
-DLL alpha.4 / API 2 и все девять файловых tools с read guards прошли ограниченную
-native acceptance на **Linux HCM 2025.2.1333 / CLR 9.0.11**. Это результат одной
-C-runtime сборки. Windows HCM, другие версии HCM и JS runtime этим не проверены.
-Managed/pack tests выполняются вне HCM и не расширяют эту границу.
+Старые отчёты об отдельной DLL относятся к прежнему пути через SOAP.
+На [Linux HCM 2025.2.1333](https://github.com/BorisType/BorisType/blob/main/refs/dotnet/managed-runtime.md) файловые проверки прошли через Kestrel сразу после установки и после перезапуска ноды. Для Windows HCM и других версий нужна отдельная проверка.
 
 [Основания и результаты](https://github.com/BorisType/BorisType/blob/main/refs/dotnet/README.md)
 собраны во внутренней базе. Подготовка SDK, сборка, упаковка, vendor references

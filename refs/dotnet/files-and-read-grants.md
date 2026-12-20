@@ -1,6 +1,6 @@
 # Файловые изменения, чтения и внешняя гонка
 
-Актуальное ядро — BorisType.FileSystem **alpha.5/API 2** и девять MCP tools.
+Код BorisType.FileSystem **alpha.5/API 2** входит в [поколение Kestrel](bridge.md). Все девять файловых инструментов MCP требуют этот транспорт.
 [Публичный контракт](../../packages/mcp-server/README.md) задаёт параметры;
 здесь собраны основания и ограничения из промежуточных designs alpha.3/API 1
 и реализации учёта чтений. Optional `includeMetadata`, необязательный hash для
@@ -8,7 +8,7 @@ edit и unconditional overwrite относятся к прежнему API, не
 
 ## Разделение ответственности
 
-MCP `ReadState` хранит факт выдачи диапазонов клиенту; DLL проверяет bytes/hash
+SDK `ReadState` хранит факт выдачи диапазонов клиенту. Обработчик Kestrel проверяет bytes/hash
 и покрытие patches. Hash или угаданный oldText сами по себе не доказывают,
 что клиент получил текст. Состояние принадлежит **одному createServer**, точной
 строке URL и версии исходных bytes. Другой экземпляр не принимает token;
@@ -55,7 +55,7 @@ mutation попытки edit/write/delete grant URL инвалидируется
 
 Delete остаётся явной операцией без чтения всего binary file. Правило чтения
 не является sandbox против клиента, намеренно вызывающего delete/create либо
-прямой SOAP. DLL доверяет ranges, полученным от MCP, и не хранит sessions.
+прямой SOAP. Обработчик доверяет ranges, полученным от SDK, и не хранит sessions.
 
 ## IO и commit
 
@@ -94,7 +94,7 @@ CrossDevice/UnsupportedPlatform/UnsupportedFilesystem — явные ошибк�
 Managed Linux `/dev/shm` проверка cross-device отказа не становится native HCM
 проверкой этого случая. Windows managed CI также не аттестует Windows HCM.
 
-Read-multiple отложен до измерения стоимости SOAP; directory-tree потребовал бы
+Read-multiple отложен до измерения стоимости отдельных запросов; directory-tree потребовал бы
 bounded recursive listing. Search не показывает пустые каталоги и не заменяет
 дерево полностью. Удалённые stubs не являются обещанными capabilities.
 
@@ -108,7 +108,7 @@ HCM 2025.2.1333/CLR 9.0.11. [Прежний alpha.3 report](../research/dotnet/0
 переаттестовывают текущий head.
 
 Managed tests нужны для actual files/coverage/rename, protocol/VM — для
-schemas/tokens/carriers; отдельный native runner — для URL resolver/reflection
+schemas/tokens/carriers; отдельный native runner — для маршрута Kestrel и разрешения URL
 в HCM. Stable local files не доказывают special files/VFS, TOCTOU sandbox,
 hard syscall cancellation, owner/ACL, cluster или external CAS. Физические
 байты не равны SQL-backed URL: [storage](../platform/paths-and-storage.md).

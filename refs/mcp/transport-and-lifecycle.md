@@ -9,8 +9,9 @@
 подключения. Caller владеет connection/transport. CLI `startServer` создаёт
 стабильный evaluator facade, подключает StdioServerTransport и обслуживает shutdown.
 [server.ts](../../packages/mcp-server/src/server.ts) регистрирует девять файловых
-tools, XQuery, шесть tools для форм и объектов, запуск агентов, execute, system info, runtime status и десять
-tools пакетов объектов. Общий API и grants принадлежат
+инструментов при наличии `directFileCall` и статус Kestrel при наличии клиента
+с этим транспортом. В режиме SOAP эти десять инструментов отсутствуют.
+Общий API и grants принадлежат
 ws-client/WshcmApi; MCP handlers — в
 [tools](../../packages/mcp-server/src/tools/), templates — в
 [resources](../../packages/ws-client/resources/). Аннотации readOnly/destructive/
@@ -35,14 +36,14 @@ base main `ed8935d`. Его четыре handlers и семь registered stubs �
 [Native file e2e](../research/mcp/04-local-e2e.md) фиксирует pre-DLL наблюдения:
 LoadUrlText UTF-8 без BOM давал CP1251 mojibake, DetectContentCharset не помог,
 DecodeCharset(LoadUrlData,'utf-8') — помог. PutUrlText создавал BOM даже для
-empty string. Нынешние files проходят strict UTF-8 DLL; старые templates/hashes
+empty string. Обработчик Kestrel использует strict UTF-8; старые templates/hashes
 из этого отчёта не являются текущим кодом. Независимые Docker bytes были oracle;
 вторая копия того же handler не была бы независимой проверкой.
 
 ## Lifetime и неизвестный исход
 
-`initialize`, `tools/list` и `ping` не открывают HCM connection. Первый запрос
-к HCM запускает подготовку evaluator в `x-local://wt/`. Каждый следующий eval
+`initialize`, `tools/list` и `ping` не открывают HCM connection. Первый вызов через временный модуль
+запускает подготовку evaluator в `x-local://wt/`. Каждый следующий eval
 проверяет библиотеку безопасным вызовом. Параллельные eval разделяют незавершённую
 подготовку. Потеря библиотеки допускает одну загрузку точно по своему URL
 и ещё одну проверку до отправки пользовательского кода. Через evaluator
@@ -92,7 +93,7 @@ registry install и не HCM connection. InMemoryTransport и subprocess stdio
 с doubled platform/CLR. Ни один из них не доказывает C-runtime поведение.
 
 Native `test:e2e*` требуют отдельного подготовленного Linux Docker stand,
-net9 host с правами на автоматическую подготовку DLL для files/search, explicit credentials/container,
+для files/search заранее установленное поколение Kestrel, explicit credentials/container,
 доступного IPv4/HTTP и эксклюзивного fixture scope. Они не разворачивают stand;
 missing env — явная ошибка, не silent skip. Команды и prerequisites — в
 [package README](../../packages/mcp-server/README.md). Для изменения prose
@@ -120,6 +121,6 @@ contract. [ObtainDirectory](https://wshcm-docs.boristype.dev/datex/common/562027
 а не текущее нарушение. Ограничения общего SOAP parser сохраняются. Состояние partial setup и shutdown
 проверяются отдельно от обновлений зависимостей.
 
-[Доставка managed runtime](../dotnet/managed-runtime.md) описывает bundle,
-cache/MVID и scope status. File gate выполняется отдельным SOAP вызовом перед
-операцией: балансировка по процессам не устраняется этим механизмом.
+[Установщик и проверка Kestrel](../dotnet/managed-runtime.md) описывает поставку,
+регистрацию и проверку версии. Статус одного процесса не подтверждает
+готовность других узлов.

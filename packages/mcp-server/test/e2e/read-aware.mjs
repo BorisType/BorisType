@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { localStand } from "./stand.mjs";
 
 test("read grants, line ranges and nine file tools on the local C runtime", { timeout: 120000 }, async (t) => {
   const stand = localStand();
-  const baseline = new Set(stand.evaluators());
-  const first = stand.createClient({ args: ["--transport", "soap"] });
-  const second = stand.createClient({ args: ["--transport", "soap"] });
+  const baseline = stand.evaluators();
+  const first = stand.createClient({ args: ["--transport", "kestrel", "--transport-install", "manual"] });
+  const second = stand.createClient({ args: ["--transport", "kestrel", "--transport-install", "manual"] });
   stand.exec("mkdir", "--", stand.directory);
   t.after(async () => {
     const errors = [];
@@ -19,10 +18,7 @@ test("read grants, line ranges and nine file tools on the local C runtime", { ti
         errors.push(error);
       }
     try {
-      assert.deepEqual(
-        stand.evaluators().filter((name) => !baseline.has(name)),
-        [],
-      );
+      assert.deepEqual(stand.evaluators(), baseline);
     } catch (error) {
       errors.push(error);
     }
@@ -38,10 +34,7 @@ test("read grants, line ranges and nine file tools on the local C runtime", { ti
     JSON.stringify({
       image: stand.image,
       imageId: stand.imageId,
-      carrier: "CLI/stdio/SOAP/C-runtime/DotNetCoreHost",
-      templateSha256: createHash("sha256")
-        .update(readFileSync(new URL("../../../ws-client/resources/file-operation.bs", import.meta.url)))
-        .digest("hex"),
+      carrier: "CLI/stdio/Kestrel/files",
     }),
   );
   await first.client.connect(first.transport, { timeout: 35000 });

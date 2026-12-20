@@ -120,7 +120,7 @@ remoteOptions(
   program.command("exec <file>").description("Run a local UTF-8 BorisScript file once as the authenticated administrator and print JSON."),
 ).action(execCommand);
 
-const files = remoteOptions(program.command("files").description("Manage HCM files and directories."));
+const files = remoteOptions(program.command("files").description("Manage HCM files and directories through Kestrel."));
 registerFileManagement(files, remoteOptions);
 registerLogs(program, remoteOptions);
 registerResources(program, remoteOptions);

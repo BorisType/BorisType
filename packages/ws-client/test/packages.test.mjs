@@ -199,6 +199,7 @@ test("WshcmApi honors its package artifact directory and preserves the default",
     code: "ENOENT",
     path: join(configuredDirectory, artifactId + ".json"),
   });
+  assert.throws(() => new sdk.WshcmApi(evaluator, { artifactDirectory: "relative/path" }), /must be absolute/);
   assert.throws(() => new sdk.WshcmApi(evaluator, {}, { artifactDirectory: "relative/path" }), /must be absolute/);
 });
 

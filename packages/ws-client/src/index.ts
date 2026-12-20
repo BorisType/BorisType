@@ -43,11 +43,6 @@ export { WshcmObjectDeleteError, WshcmObjectError } from "./hcm/object-error.js"
 export type { WshcmObjectDeleteErrorDetails, WshcmObjectErrorDetails } from "./hcm/object-error.js";
 export type { WshcmEvaluator } from "./hcm/types.js";
 
-export { WshcmRuntime } from "./hcm/runtime/runtime.js";
-export type { WshcmRuntimeOptions } from "./hcm/runtime/runtime.js";
-export { WshcmRuntimeError } from "./hcm/runtime/contracts.js";
-export type { RuntimeStatus, RuntimeBuildIdentity, RuntimeComponentDescriptor } from "./hcm/runtime/contracts.js";
-
 export { WshcmPackages } from "./hcm/packages/service.js";
 export { WshcmPackageError } from "./hcm/packages/contracts.js";
 export * from "./hcm/packages/schemas.js";

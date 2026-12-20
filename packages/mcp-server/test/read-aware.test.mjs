@@ -1,7 +1,5 @@
-import { withReadyRuntime } from "../../ws-client/test/helpers/runtime-transport.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { runInNewContext } from "node:vm";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { createServer } from "../build/index.js";
 
@@ -23,21 +21,8 @@ const slice = (startOffset = 0, endOffset = 8) => ({
 async function connect(t, dispatch) {
   const server = createServer({
     evaluator: {
-      eval: withReadyRuntime(async (script) =>
-        runInNewContext(`(function(){${script}})()`, {
-          UrlToFilePath: (url) => "/server/" + url.slice(10),
-          EncodeJson: JSON.stringify,
-          tools: {
-            dotnet_host: {
-              Object: {
-                GetAssembly: () => ({
-                  CallClassStaticMethod: (_type, method, args) => JSON.stringify(dispatch(method, args[0], JSON.parse(args[1]))),
-                }),
-              },
-            },
-          },
-        }),
-      ),
+      directFileCall: async (method, url, options) => dispatch(method, url, JSON.parse(JSON.stringify(options))),
+      eval: () => assert.fail("Unexpected SOAP call"),
     },
   });
   const client = new Client({ name: "guard-test", version: "1" });
@@ -68,7 +53,7 @@ test("a guessed patch and correct hash cannot replace a read in this server", as
   assert.equal(calls, 0);
 });
 
-test("range reads return tokens and forward only granted coverage to the DLL", async (t) => {
+test("range reads return tokens and forward only granted coverage to Kestrel", async (t) => {
   const requests = [];
   const call = await connect(t, (method, _physical, options) => {
     requests.push({ method, options });
@@ -190,13 +175,13 @@ test("mkdir and binary metadata use the managed bridge without granting a read t
   assert.equal(info.readToken, undefined);
 });
 
-test("move resolves both server URLs and consumes the source read grant", async (t) => {
+test("move forwards both server URLs and consumes the source read grant", async (t) => {
   const destination = "x-local://wt/новый ' $&.bs";
   const call = await connect(t, (method, physical, options) => {
-    assert.equal(physical, "/server/wt/data.bs");
+    assert.equal(physical, path);
     if (method === "ReadJson") return slice();
     assert.equal(method, "MoveJson");
-    assert.deepEqual(options, { destination: "/server/wt/новый ' $&.bs" });
+    assert.deepEqual(options, { destination });
     return { apiVersion: 2, moved: true };
   });
   const { readToken } = data(await call("read_file"));

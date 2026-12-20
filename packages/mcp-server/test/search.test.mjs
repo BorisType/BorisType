@@ -1,12 +1,10 @@
-import { withReadyRuntime } from "../../ws-client/test/helpers/runtime-transport.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { runInNewContext } from "node:vm";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { createServer } from "../build/index.js";
 
 async function connect(t, evaluate) {
-  const server = createServer({ evaluator: { eval: withReadyRuntime(evaluate) } });
+  const server = createServer({ evaluator: { directFileCall: evaluate, eval: () => assert.fail("Unexpected SOAP call") } });
   const client = new Client({ name: "search-test", version: "1.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   t.after(async () => {
@@ -29,42 +27,20 @@ function response(overrides = {}) {
   };
 }
 
-test("search tool executes the BS resolver and string DLL ABI without changing arguments", async (t) => {
+test("search tool calls Kestrel without changing arguments", async (t) => {
   const path = "x-local://wt/a$&'${other}/";
   const query = "needle ' \\ ${path}\t中文";
   let calls = 0;
   const resultBody = response();
-  const client = await connect(t, async (script) =>
-    runInNewContext(`(function () { ${script} })()`, {
-      UrlToFilePath(url) {
-        assert.equal(url, path);
-        return "/server/wt/physical";
-      },
-      EncodeJson: JSON.stringify,
-      tools: {
-        dotnet_host: {
-          Object: {
-            GetAssembly(name) {
-              assert.equal(name, "BorisType.FileSystem.dll");
-              return {
-                CallClassStaticMethod(type, method, args) {
-                  calls++;
-                  assert.equal(type, "BorisType.FileSystem.Search");
-                  assert.equal(method, "FindJson");
-                  assert.equal(args[0], "/server/wt/physical");
-                  const options = JSON.parse(args[1]);
-                  assert.equal(options.query, query);
-                  assert.equal(options.pattern, "**/*.bs");
-                  assert.deepEqual(options.excludePatterns, ["vendor/**"]);
-                  return JSON.stringify(resultBody);
-                },
-              };
-            },
-          },
-        },
-      },
-    }),
-  );
+  const client = await connect(t, async (method, url, options) => {
+    calls++;
+    assert.equal(method, "FindJson");
+    assert.equal(url, path);
+    assert.equal(options.query, query);
+    assert.equal(options.pattern, "**/*.bs");
+    assert.deepEqual(options.excludePatterns, ["vendor/**"]);
+    return resultBody;
+  });
   const result = await client.callTool({
     name: "wshcm_search_files",
     arguments: { path, query, pattern: "**/*.bs", excludePatterns: ["vendor/**"] },
@@ -76,7 +52,7 @@ test("search tool executes the BS resolver and string DLL ABI without changing a
 
 test("name-only search returns relative paths and explicit partial-result information", async (t) => {
   const body = response({ matches: [{ path: "a.bs" }], limitReason: "entries", stats: { visitedEntries: 1, filesRead: 0, readBytes: 0 } });
-  const client = await connect(t, async () => JSON.stringify(JSON.stringify(body)));
+  const client = await connect(t, async () => body);
   const result = await client.callTool({ name: "wshcm_search_files", arguments: { path: "x-local://wt/" } });
   assert.notEqual(result.isError, true);
   assert.deepEqual(JSON.parse(result.content[0].text), { root: "x-local://wt/", ...body });
@@ -85,7 +61,7 @@ test("name-only search returns relative paths and explicit partial-result inform
 for (const name of ["folder/a\\b.bs", "C:foo.bs"]) {
   test(`relative Linux filename is preserved as data: ${name}`, async (t) => {
     const body = response({ matches: [{ path: name }] });
-    const client = await connect(t, async () => JSON.stringify(JSON.stringify(body)));
+    const client = await connect(t, async () => body);
     const result = await client.callTool({ name: "wshcm_search_files", arguments: { path: "x-local://wt/" } });
     assert.notEqual(result.isError, true, JSON.stringify(result));
     assert.equal(JSON.parse(result.content[0].text).matches[0].path, name);
@@ -97,7 +73,7 @@ test("MCP response budget includes the root URL envelope", async (t) => {
   const body = response({
     matches: Array.from({ length: 32 }, (_, index) => ({ path: "a.bs", line: index + 1, column: 1, text: "needle" + "x".repeat(7894) })),
   });
-  const client = await connect(t, async () => JSON.stringify(JSON.stringify(body)));
+  const client = await connect(t, async () => body);
   const result = await client.callTool({ name: "wshcm_search_files", arguments: { path: root, query: "needle" } });
   assert.notEqual(result.isError, true);
   assert.ok(Buffer.byteLength(result.content[0].text, "utf8") <= 262144);
@@ -114,25 +90,25 @@ for (const wire of [
   "{}",
   JSON.stringify("not json"),
   JSON.stringify("null"),
-  JSON.stringify(JSON.stringify(response({ apiVersion: 99 }))),
-  JSON.stringify(JSON.stringify(response({ matches: [{ path: "../escape" }] }))),
-  JSON.stringify(JSON.stringify(response({ matches: [{ path: "a", line: 1 }] }))),
-  JSON.stringify(JSON.stringify(response({ stats: {} }))),
+  response({ apiVersion: 99 }),
+  response({ matches: [{ path: "../escape" }] }),
+  response({ matches: [{ path: "a", line: 1 }] }),
+  response({ stats: {} }),
 ]) {
-  test(`search rejects malformed or incompatible DLL response: ${String(wire).slice(0, 90)}`, async (t) => {
+  test(`search rejects malformed or incompatible Kestrel response: ${String(JSON.stringify(wire)).slice(0, 90)}`, async (t) => {
     const client = await connect(t, async () => wire);
     const result = await client.callTool({ name: "wshcm_search_files", arguments: { path: "x-local://wt/" } });
     assert.equal(result.isError, true);
   });
 }
 
-test("unavailable DLL is a tool error", async (t) => {
+test("unavailable Kestrel route is a tool error", async (t) => {
   const client = await connect(t, async () => {
-    throw new Error("Cannot load BorisType.FileSystem.dll");
+    throw new Error("Kestrel route unavailable");
   });
   const result = await client.callTool({ name: "wshcm_search_files", arguments: { path: "x-local://wt/" } });
   assert.equal(result.isError, true);
-  assert.match(result.content[0].text, /BorisType.FileSystem.dll/);
+  assert.match(result.content[0].text, /Kestrel route unavailable/);
 });
 
 for (const args of [

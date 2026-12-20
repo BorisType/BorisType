@@ -30,22 +30,25 @@ test("real npm archive carries verified runtime assets and resolves them from th
     const target = { name: packageManifest.name, version: packageManifest.version };
     await inspectArchive(archive, target);
     const altered = structuredClone(manifest);
-    altered.component.buildId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    altered.bootstrap.buildId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
     await writeFile(join(bundle, "manifest.json"), JSON.stringify(altered));
     execFileSync("tar", ["-czf", archive, "package"], { cwd: temporary });
     await assert.rejects(inspectArchive(archive, target, { verifyManagedIdentity: true }), /runtime assembly identity mismatch/i);
     await writeFile(join(bundle, "manifest.json"), JSON.stringify(manifest));
     execFileSync("tar", ["-czf", archive, "package"], { cwd: temporary });
     await inspectArchive(archive, target, { verifyManagedIdentity: true });
-    for (const kind of ["bootstrap", "component"]) {
-      const descriptor = manifest[kind];
-      assert.deepEqual((await readdir(join(bundle, kind))).sort(), descriptor.files.map((file) => file.path).sort());
-      for (const file of descriptor.files) {
-        assert.match(file.path, /\.(?:dll|deps\.json)$/);
-        const bytes = await readFile(join(bundle, kind, file.path));
-        assert.equal(bytes.length, file.bytes);
-        assert.equal(createHash("sha256").update(bytes).digest("hex"), file.sha256);
-      }
+    assert.ok(
+      !entries.some((path) =>
+        /BorisType\.FileSystem|dotnet\/component\/|\/(?:runtime-operation|file-operation|search-files)\.bs$/.test(path),
+      ),
+    );
+    const descriptor = manifest.bootstrap;
+    assert.deepEqual((await readdir(join(bundle, "bootstrap"))).sort(), descriptor.files.map((file) => file.path).sort());
+    for (const file of descriptor.files) {
+      assert.match(file.path, /\.(?:dll|deps\.json)$/);
+      const bytes = await readFile(join(bundle, "bootstrap", file.path));
+      assert.equal(bytes.length, file.bytes);
+      assert.equal(createHash("sha256").update(bytes).digest("hex"), file.sha256);
     }
     const sdk = await import(pathToFileURL(join(extracted, "build/index.js")));
     const kestrel = JSON.parse(await readFile(join(extracted, "resources/kestrel/manifest.json"), "utf8"));
@@ -60,17 +63,13 @@ test("real npm archive carries verified runtime assets and resolves them from th
       truncated: false,
       limitReason: null,
     });
-    const deps = manifest.component.files.find((file) => file.path.endsWith(".deps.json"));
+    const deps = descriptor.files.find((file) => file.path.endsWith(".deps.json"));
     const { appendFile } = await import("node:fs/promises");
-    await appendFile(join(bundle, "component", deps.path), " ");
+    await appendFile(join(bundle, "bootstrap", deps.path), " ");
     execFileSync("tar", ["-czf", archive, "package"], { cwd: temporary });
     await assert.rejects(inspectArchive(archive, target), /runtime artifact hash mismatch/i);
-    await rm(join(bundle, "component", manifest.component.entryAssembly));
-    const offlineApi = new sdk.WshcmApi({ eval: async () => assert.fail("Corrupt extracted bundle reached server") });
-    await assert.rejects(
-      offlineApi.runtime.ensure(),
-      (error) => error instanceof sdk.WshcmRuntimeError && error.status.reason === "ArtifactMismatch",
-    );
+    const { loadBundle } = await import(pathToFileURL(join(extracted, "build/hcm/runtime/bundle.js")));
+    await assert.rejects(loadBundle(bundle), (error) => error.reason === "ArtifactMismatch");
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }

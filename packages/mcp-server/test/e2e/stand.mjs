@@ -96,13 +96,17 @@ export function localStand() {
       const response = await client.callTool({ name: "wshcm_runtime_status", arguments: {} }, { timeout: 35000 });
       assert.notEqual(response.isError, true, JSON.stringify(response.content));
       const status = JSON.parse(response.content[0].text);
-      assert.equal(status.status, "ready", JSON.stringify(status));
-      const { component } = JSON.parse(readFileSync(new URL("../../../ws-client/resources/dotnet/manifest.json", import.meta.url), "utf8"));
-      const file = component.files.find((item) => item.path === component.entryAssembly);
-      const installed = `/WebsoftServer/dotnetcore/shared/.boristype-runtime/components/${component.id}/${component.version}-${component.buildId}/${file.path}`;
+      assert.equal(status.status, "active", "Install the bundled Kestrel transport on the test stand first");
+      const { transportId, buildId, files } = JSON.parse(
+        readFileSync(new URL("../../../ws-client/resources/kestrel/manifest.json", import.meta.url), "utf8"),
+      );
+      assert.equal(status.transportId, transportId);
+      assert.equal(status.buildId, buildId);
+      const assembly = `BorisType.CliTransport.${transportId}.dll`;
+      const file = files.find((item) => item.path === `release/${assembly}`);
+      const installed = `/WebsoftServer/components/bt_cli_transport_v1/transports/${transportId}/${assembly}`;
       const installedSha256 = exec("sha256sum", installed).toString("utf8").split(/\s/)[0];
       assert.equal(installedSha256, file.sha256);
-      assert.equal(status.loaded.buildId, component.buildId);
       return { ...status, installedSha256 };
     },
   };

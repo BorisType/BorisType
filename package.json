@@ -13,7 +13,6 @@
     "test:expressions": "pnpm --filter @boristype/bt-ir test:expressions",
     "build:dotnet": "pnpm --filter @boristype/dotnet-workspace build:dotnet",
     "test:dotnet": "pnpm --filter @boristype/dotnet-workspace test:dotnet",
-    "pack:dotnet": "pnpm --filter @boristype/dotnet-workspace pack:dotnet",
     "test:dotnet:pack": "pnpm --filter @boristype/dotnet-workspace test:dotnet:pack",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",

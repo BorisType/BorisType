@@ -1,6 +1,6 @@
 # Инструменты MCP
 
-[Подключите сервер](../../guides/mcp-server.md) и откройте `tools/list` в клиенте. Этот список доступен даже при выключенном HCM. Для первого запроса к стенду вызовите [`wshcm_get_system_info`](./wshcm_get_system_info.md) с `{}`.
+[Подключите сервер](../../guides/mcp-server.md) и откройте `tools/list` в клиенте. Этот список доступен даже при выключенном HCM. Только в режиме Kestrel в нём есть [девять файловых инструментов](../mcp-files.md) и `wshcm_runtime_status`. Для первого запроса к стенду вызовите [`wshcm_get_system_info`](./wshcm_get_system_info.md) с `{}`.
 
 На странице каждого инструмента приведён объект `arguments` для `tools/call`. В ответе проверьте `isError` и прочитайте `content[0].text`. Обычно это JSON. У записи и удаления файла ответ текстовый. ID документов передавайте десятичными строками.
 
@@ -13,7 +13,7 @@
 | Инструмент                                              | Задача                                                  | CLI                                                                       |
 | ------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------- |
 | [`wshcm_get_system_info`](./wshcm_get_system_info.md)   | Узнать версии HCM, ОС и СУБД                            | [`btc system info`](../cli/system-info.md)                                |
-| [`wshcm_runtime_status`](./wshcm_runtime_status.md)     | Проверить Kestrel или подготовить файловую DLL          | —                                                                         |
+| [`wshcm_runtime_status`](./wshcm_runtime_status.md)     | Проверить поколение Kestrel без установки               | [`btc transport status`](../cli/transport-status.md)                      |
 | [`wshcm_xquery`](./wshcm_xquery.md)                     | Получить строки каталога или результат SQL              | [`btc xquery`](../cli/xquery.md)                                          |
 | [`wshcm_execute`](./wshcm_execute.md)                   | Выполнить BorisScript и прочитать возвращённое значение | [`btc exec`](../cli/exec.md)                                              |
 | [`wshcm_run_agent`](./wshcm_run_agent.md)               | Запустить существующего серверного агента               | [`btc agents run`](../cli/agents-run.md)                                  |

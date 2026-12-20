@@ -71,7 +71,7 @@ claude mcp list
 включая Claude Desktop, описаны в
 [конфигурации package README](https://github.com/BorisType/BorisType/blob/main/packages/mcp-server/README.md#конфигурация).
 
-Откройте `tools/list` в клиенте. Для проверки Kestrel без установки вызовите `wshcm_runtime_status`. Для получения системного отчёта вызовите `wshcm_get_system_info` с `{}` и найдите `summary.hcmVersion`. Если нужны физические файлы, отдельно вызовите `wshcm_runtime_status` с `{}` и проверьте `status`. [Значения статусов](../reference/mcp/wshcm_runtime_status.md)
+Откройте `tools/list` в клиенте. В режиме SOAP в списке нет девяти [файловых инструментов](../reference/mcp-files.md) и `wshcm_runtime_status`. Для работы с ними выберите Kestrel и перезапустите MCP-сервер. На обоих транспортах версию HCM можно получить из `summary.hcmVersion` в ответе `wshcm_get_system_info` с `{}`.
 
 В сыром ответе MCP смотрите сначала на `isError`, затем на `content[0].text`. Обычно внутри находится JSON. Например, успешные `wshcm_write_file` и `wshcm_delete_file` возвращают обычную строку, как и некоторые ошибки файловых операций. В справочнике показаны аргументы для `tools/call` и содержимое результата после чтения этой оболочки.
 
@@ -179,7 +179,7 @@ Skill не устанавливает сервер или DLL и не добав
 
 ## Проверки
 
-XML object suite `test:e2e:objects` не требует BorisType DLL и проверяет
+XML object suite `test:e2e:objects` проверяет
 form/create/read/whole replace, XML negatives и stale/consumed token на одном
 собственном `cost_center`, с независимым удалением/cleanup. На Linux HCM
 2025.2.1333 / CLR 9.0.11 / PostgreSQL 16 прошло 8/8 tests без skips.
@@ -195,9 +195,8 @@ form/create/read/whole replace, XML negatives и stale/consumed token на од�
 
 Есть managed, MCP protocol/VM, stdio и pack проверки, а также отдельные native
 команды test:e2e, test:e2e:edit, test:e2e:read-aware, test:e2e:search. Native suites
-требуют уже установленного локального stand/DLL и ограничиваются своими fixtures.
-Все четыре серии прошли на Linux HCM 2025.2.1333 / CLR 9.0.11 с alpha.4/API 2:
-28/28 + 1/1 + 1/1 + 1/1, без skips. Байты и cleanup проверены независимо.
-Это evidence одной C-сборки; JS runtime и Windows HCM этим не проверены.
+требуют запущенного Linux-стенда с активным поколением Kestrel из SDK.
+Они сверяют SHA-256 установленной сборки и её `buildId`, проверяют байты файлов
+и отсутствие новых временных модулей. Отчёт alpha.4 ниже относится к прежнему пути через SOAP.
 [Контракт и границы](https://github.com/BorisType/BorisType/blob/main/refs/dotnet/files-and-read-grants.md),
 [результаты](https://github.com/BorisType/BorisType/blob/main/refs/research/dotnet/13-read-aware-files-results.md).

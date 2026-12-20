@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { bundleManifestSchema, type RuntimeComponentDescriptor } from "./contracts.js";
+import { bundleManifestSchema } from "./contracts.js";
 
 export class BundleFailure extends Error {
   constructor(
@@ -25,23 +25,19 @@ export async function loadBundle(directory: string) {
   } catch (error) {
     throw new BundleFailure("InvalidBundle", String(error));
   }
-  async function payload(kind: string, component: RuntimeComponentDescriptor) {
-    const files: Record<string, string> = {};
-    for (const file of component.files) {
-      let bytes: Buffer;
-      try {
-        const path = join(directory, kind, file.path);
-        if ((await stat(path)).size !== file.bytes) throw new Error(`Size mismatch: ${kind}/${file.path}`);
-        bytes = await readFile(path);
-      } catch (error) {
-        throw new BundleFailure("ArtifactMismatch", String(error));
-      }
-      if (!matchesArtifact(bytes, file)) throw new BundleFailure("ArtifactMismatch", `Hash mismatch: ${kind}/${file.path}`);
-      files[file.path] = bytes.toString("base64");
+  const { bootstrap } = manifest;
+  const files: Record<string, string> = {};
+  for (const file of bootstrap.files) {
+    let bytes: Buffer;
+    try {
+      const path = join(directory, "bootstrap", file.path);
+      if ((await stat(path)).size !== file.bytes) throw new Error(`Size mismatch: bootstrap/${file.path}`);
+      bytes = await readFile(path);
+    } catch (error) {
+      throw new BundleFailure("ArtifactMismatch", String(error));
     }
-    return files;
+    if (!matchesArtifact(bytes, file)) throw new BundleFailure("ArtifactMismatch", `Hash mismatch: bootstrap/${file.path}`);
+    files[file.path] = bytes.toString("base64");
   }
-  const bootstrapPayload = await payload("bootstrap", manifest.bootstrap);
-  const componentPayload = await payload("component", manifest.component);
-  return { manifest, bootstrapPayload, componentPayload };
+  return { bootstrap, files };
 }

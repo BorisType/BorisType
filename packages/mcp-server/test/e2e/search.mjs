@@ -1,23 +1,18 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { localStand } from "./stand.mjs";
 
-// Explicit command only: requires an already running stand; SDK prepares bundled DLLs.
-test("MCP search → BS path resolver → installed .NET DLL", { timeout: 120_000 }, async (t) => {
+// Explicit command only: requires an already running stand; the bundled Kestrel transport must be active.
+test("MCP search → Kestrel → physical files", { timeout: 120_000 }, async (t) => {
   const stand = localStand();
-  const baseline = new Set(stand.evaluators());
-  const { client, transport } = stand.createClient({ args: ["--transport", "soap"] });
-  let owned;
+  const baseline = stand.evaluators();
+  const { client, transport } = stand.createClient({ args: ["--transport", "kestrel", "--transport-install", "manual"] });
   stand.exec("mkdir", "-p", "--", `${stand.directory}/sub`, `${stand.directory}/vendor`);
   t.after(async () => {
     const errors = [];
     try {
       await client.close();
-      const added = stand.evaluators().filter((name) => !baseline.has(name));
-      if (owned && added.length === 1 && added[0] === owned) stand.removeEvaluator(owned);
-      assert.deepEqual(added, [], "Search evaluator cleanup must succeed without fallback");
+      assert.deepEqual(stand.evaluators(), baseline);
     } catch (error) {
       errors.push(error);
     }
@@ -43,20 +38,12 @@ test("MCP search → BS path resolver → installed .NET DLL", { timeout: 120_00
     JSON.stringify({
       image: stand.image,
       imageId: stand.imageId,
-      carrier: "CLI/stdio/SOAP/C-runtime/DotNetCoreHost",
-      templateSha256: createHash("sha256")
-        .update(readFileSync(new URL("../../../ws-client/resources/search-files.bs", import.meta.url)))
-        .digest("hex"),
+      carrier: "CLI/stdio/Kestrel/files",
     }),
   );
   await client.connect(transport, { timeout: 35_000 });
-  try {
-    t.diagnostic(JSON.stringify({ runtime: await stand.runtime(client) }));
-  } finally {
-    const added = stand.evaluators().filter((name) => !baseline.has(name));
-    if (added.length === 1) owned = added[0];
-  }
-  assert.ok(owned, "Exclusive stand required: expected one new evaluator");
+  t.diagnostic(JSON.stringify({ runtime: await stand.runtime(client) }));
+  assert.deepEqual(stand.evaluators(), baseline);
   async function search(options) {
     const result = await client.callTool({ name: "wshcm_search_files", arguments: { path: stand.url, ...options } }, { timeout: 20_000 });
     assert.notEqual(result.isError, true, JSON.stringify(result.content));
