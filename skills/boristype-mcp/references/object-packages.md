@@ -11,3 +11,33 @@
 Если важна проверка исхода после таймаута, задай отдельный UUID `operationId` перед каждым изменяющим вызовом. Запроси `wshcm_get_package_operation` на том же стенде под той же учёткой. Статус `completed` с `verification: "platform_report_only"` подтверждает завершение штатной обработки пакета.
 
 Прямой экспорт без изменения схемы и просмотр на целевой стороне проверены на Linux HCM 2025.2.1333. Имена параметров и доступные каталоги сверяй с описаниями инструментов установленной версии. [Контракт и примеры](https://github.com/BorisType/BorisType/blob/8feccfb/docs/reference/mcp-packages.md) · [Результаты проверки](https://github.com/BorisType/BorisType/blob/8feccfb/refs/mcp/object-packages.md)
+
+## После импорта шаблон виден, но чтение возвращает InvalidScope
+
+`completed` подтверждает завершение обработки пакета. Проверь на **целевом стенде** и карточку владельца, и её определения. В примерах замени `<ID типа результата>` точной десятичной строкой без преобразования в JavaScript Number.
+
+1. Вызови `wshcm_get_custom_field_definitions` с `{"mode":"list","objectType":"event_assessment_plan"}`. В ответе `templateType` равен `event_result_type`, а `templateSelector` — `event_result_type_id`. Возьми точный десятичный ID типа результата из этого поля документа и сверь его с `templates[].templateId` в реестре.
+2. Открой владельца через `wshcm_get_object` с `{"id":"<ID типа результата>"}`. Убедись, что `id` совпадает с запрошенным ID, а `root` равен `event_result_type`.
+3. Передай тот же ID строкой в `wshcm_get_custom_field_definitions`. Для адресного чтения нужен тип владельца.
+
+```json
+{ "scope": { "objectType": "event_result_type", "templateId": "<ID типа результата>" } }
+```
+
+| Результат адресного чтения                                    | Что проверить                                                                                          |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `InvalidScope: The template owner record could not be opened` | Если карточка не открывается, проверь ID, доступ к документу и наличие карточки в ZIP.                 |
+| `exists: false`                                               | Владелец открывается, но для него нет определений. Проверь выбор шаблонов при экспорте и флаг импорта. |
+| `exists: true`                                                | Сопоставь полученные `fields` и `pages` с ожидаемыми, даже если шаблон зарегистрирован.                |
+
+**Если в ZIP только определения.** При прямом экспорте `customTemplates: ["event_result_type"]` запрашивает все зарегистрированные шаблоны типа. Для переноса самой карточки добавь её ID в `objectIds` при вызове `wshcm_export_package` на исходном стенде.
+
+```json
+{ "customTemplates": ["event_result_type"], "objectIds": ["<ID типа результата>"] }
+```
+
+На целевом стенде заново вызови `wshcm_inspect_package`. По всем страницам `items` проверь наличие типа в `customTemplateTypes` и отдельной карточки с нужным ID. Для импорта передай новый `inspectionId` и `includeCustomTemplates: true` в `wshcm_import_package`. Если ограничиваешь выбор объектов, включи владельца. После `completed` снова прочитай карточку и определения.
+
+При [переносе между двумя стендами Linux HCM 2025.2.1333](https://github.com/BorisType/BorisType/issues/100) пакет только с определениями дал `completed`, но адресное чтение вернуло `InvalidScope`. После переноса владельца вместе с шаблоном чтение вернуло `exists: true` и ожидаемые поля.
+
+[Проверка владельца в SDK](https://github.com/BorisType/BorisType/blob/75d5b2c794680dd27d9f76bb51fbcd7928667917/packages/ws-client/resources/custom-field-definitions.bs#L44-L59) · [Селектор в декларации документа](https://github.com/wshcmx/types/blob/1d76d40c87ad6a9c249bd16f1bfea035dd815940/lib/xml/event_assessment_plan/index.d.ts#L102)
