@@ -1,0 +1,100 @@
+[
+  {
+    "id": "positive",
+    "code": "for (var i = 0; i < 2; i++) {} return i;",
+    "node": 2,
+    "borisScriptJs": 2,
+    "hcmLinuxC": 2
+  },
+  {
+    "id": "original",
+    "code": "for (var i = 0, j = 10; i < 2; i++) {} return j;",
+    "node": 10,
+    "borisScriptJs": 10,
+    "hcmLinuxC": 10
+  },
+  {
+    "id": "before",
+    "code": "for (var i = 0, j = 10; false; i++) {} return i;",
+    "node": 0,
+    "borisScriptJs": 10,
+    "hcmLinuxC": 10
+  },
+  {
+    "id": "outside",
+    "code": "var i = 0, j = 10; return i;",
+    "node": 0,
+    "borisScriptJs": 10,
+    "hcmLinuxC": 10
+  },
+  {
+    "id": "distinct",
+    "code": "var a = 2, b = 3, c = 5; return '' + a + '/' + b + '/' + c;",
+    "node": "2/3/5",
+    "borisScriptJs": "5/3/5",
+    "hcmLinuxC": "5/3/5"
+  },
+  {
+    "id": "effect",
+    "code": "var x = 0; for (var c = 0, d = (x = 4); c < 0; c++) {} return x;",
+    "node": 4,
+    "borisScriptJs": 4,
+    "hcmLinuxC": 4
+  },
+  {
+    "id": "order",
+    "code": "var x = 0; for (var a = (x = x * 10 + 1), b = (x = x * 10 + 2), c = (x = x * 10 + 3); false; a++) {} return x;",
+    "node": 123,
+    "borisScriptJs": 123,
+    "hcmLinuxC": 123
+  },
+  {
+    "id": "header",
+    "code": "var n = 0; for (var i = 0, j = 10; i < 2; i++) { if (++n > 4) return 'guard'; } return '' + i + '/' + j + '/' + n;",
+    "node": "2/10/2",
+    "borisScriptJs": "10/10/0",
+    "hcmLinuxC": "10/10/0"
+  },
+  {
+    "id": "before-loop",
+    "code": "var n = 0; var i = 0, j = 10; for (; i < 2; i++) { if (++n > 4) return 'guard'; } return '' + i + '/' + j + '/' + n;",
+    "node": "2/10/2",
+    "borisScriptJs": "10/10/0",
+    "hcmLinuxC": "10/10/0"
+  },
+  {
+    "id": "reversed",
+    "code": "var n = 0; for (var j = 10, i = 0; i < 2; i++) { if (++n > 4) return 'guard'; } return '' + i + '/' + j + '/' + n;",
+    "node": "2/10/2",
+    "borisScriptJs": "2/0/2",
+    "hcmLinuxC": "2/0/2"
+  },
+  {
+    "id": "three",
+    "code": "var n = 0; for (var i = 0, j = 10, k = 100; i < 2; i++) { if (++n > 4) return 'guard'; } return '' + i + '/' + j + '/' + n;",
+    "node": "2/10/2",
+    "borisScriptJs": "100/10/0",
+    "hcmLinuxC": "100/10/0"
+  },
+  {
+    "id": "single",
+    "code": "var n = 0; var j = 10; for (var i = 0; i < 2; i++) { if (++n > 4) return 'guard'; } return '' + i + '/' + j + '/' + n;",
+    "node": "2/10/2",
+    "borisScriptJs": "2/10/2",
+    "hcmLinuxC": "2/10/2"
+  },
+  {
+    "id": "two",
+    "code": "var n = 0; var i = 0; var j = 10; for (; i < 2; i++) { if (++n > 4) return 'guard'; } return '' + i + '/' + j + '/' + n;",
+    "node": "2/10/2",
+    "borisScriptJs": "2/10/2",
+    "hcmLinuxC": "2/10/2"
+  },
+  {
+    "id": "assign",
+    "code": "var n = 0; var i; var j; for (i = 0, j = 10; i < 2; i++) { if (++n > 4) return 'guard'; } return '' + i + '/' + j + '/' + n;",
+    "node": "2/10/2",
+    "borisScriptJs": "2/10/2",
+    "hcmLinuxC": "2/10/2"
+  }
+]

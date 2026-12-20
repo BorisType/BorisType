@@ -80,6 +80,13 @@ Bare top-level `var x=1; var x=2` сохраняется как два объя�
 Нативный захват локальной переменной после возврата внешней функции не обеспечивает
 JS closures; bare не должен полагаться на него.
 
+В рукописном BorisScript объявляйте каждую переменную отдельно.
+В проверенных JS-реализации и Linux C-runtime HCM 2025.2.1333 запись
+`var i = 0, j = 10;` дала `i = 10` и `j = 10`. В заголовке
+`for (var i = 0, j = 10; i < 2; i++)` тело поэтому не выполнялось.
+С `var i = 0; var j = 10; for (; i < 2; i++)` выполнились обе итерации.
+[Исходники и результаты проверок](https://github.com/BorisType/BorisType/blob/main/refs/research/compiler-control-flow/2026-12-20-for-initializers.json).
+
 Для portable identifiers использовать `[A-Za-z_][A-Za-z0-9_]*`, исключая reserved
 words. `$` не распознаётся scanner supplied JS. BorisType оставляет `var $x = 1`
 без Error; автоматического sanitization в `__dollar__` нет. Unicode identifier
