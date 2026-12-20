@@ -3,11 +3,7 @@ import type { PushCommandOptions } from "../../core/pushing/types";
 import { withEvaluator } from "./remote";
 
 export async function systemInfoCommand(options: PushCommandOptions & { report?: boolean; json?: boolean }): Promise<void> {
-  const result = await withEvaluator(
-    options,
-    (evaluator) => new WshcmApi(evaluator).systemInfo({ includeReport: options.report }),
-    "directSystemReport",
-  );
+  const result = await withEvaluator(options, (evaluator) => new WshcmApi(evaluator).systemInfo({ includeReport: options.report }));
   if (options.json) {
     console.log(JSON.stringify(result));
     return;

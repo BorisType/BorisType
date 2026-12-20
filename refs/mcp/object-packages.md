@@ -298,12 +298,12 @@ WSHCM_HOST/PORT/USERNAME/PASSWORD и WSHCM_PACKAGE_CONTAINER для контро
 [packages.mjs](../../packages/ws-client/test/e2e/packages.mjs), script
 `pnpm --filter @boristype/ws-client test:e2e:packages`.
 
-MCP проверяет реальные CLI/stdio/listTools/callTool и SOAP: schema CRUD с сохранением
+MCP проверяет реальные CLI/stdio/listTools/callTool и Kestrel. Сценарий покрывает schema CRUD с сохранением
 baseline, direct-ID export, local artifact bytes/size/hash, paged immutable inspect,
 default import двух cost_centers после изменения и точный readback, durable status.
 Исходный документ baseline irsd/novyy/0 objects сохранён byte-for-byte. Удалены
 только exact own fixture IDs, связанные report/download записи, известные operation
-и native extraction directories, две own ZIP/sidecar пары и own evaluators. Общий
+и native extraction directories, две собственные пары ZIP/sidecar и отсутствие новых временных модулей. Общий
 artifact directory/чужие записи не удаляются. Stderr измеряется отдельно от stdout.
 
 [SDK native receipt](../research/mcp/object-packages-sdk-2026-11-17.json)

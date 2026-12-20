@@ -11,7 +11,7 @@ export function registerResources(program: Command, remoteOptions: (command: Com
     .option("--json", "Print structured JSON")
     .action(async (url, options) => {
       const input = wshcmSchemas.inspectResource.parse({ url, includeContent: options.content });
-      const info = await kestrelApi(options, "resources").inspectResource(input);
+      const info = await kestrelApi(options).inspectResource(input);
       if (options.json) return console.log(JSON.stringify(info));
       console.log("Node", JSON.stringify(info.node));
       for (const name of ["logical", "physical"] as const) {

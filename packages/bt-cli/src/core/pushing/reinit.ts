@@ -12,7 +12,7 @@ import { componentStartupInitMethod } from "../startup-object-library";
 import { collectComponentInitScripts, collectStandaloneInitScripts } from "./init-scripts";
 import type { InitScript } from "./types";
 
-/** SOAP can discard a thrown platform diagnostic. Return it in the evaluator result. */
+/** Return startup diagnostics with the script name and phase. */
 async function executeStartupInit(evaluator: Evaluator, script: InitScript): Promise<void> {
   const result = await evaluator.eval(
     "var outcome = 'ok'; try {\n" +
@@ -50,7 +50,6 @@ export async function reinitModules(evaluator: Evaluator, distPath: string): Pro
       await evaluator.evalCode(reset + "\nreturn;");
     }
   } catch (error) {
-    // A network error after dispatch must not trigger DeploySession's full upload + reinit retry.
     if (startup)
       throw new Error("Reinit failed after dispatching startup objects. Check the stand before retrying: " + (error as Error).message, {
         cause: error,

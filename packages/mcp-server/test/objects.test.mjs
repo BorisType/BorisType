@@ -1,3 +1,5 @@
+import { objectResponse } from "../../ws-client/test/helpers/object-platform.mjs";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -13,7 +15,15 @@ const id = "7349577710243911718";
 const xml = "<cost_center><name>Привет &amp; 'quoted' ${request}</name><n>42</n></cost_center>";
 
 async function connect(t, evaluate = () => assert.fail("Unexpected platform call"), options) {
-  const server = createServer({ evaluator: { eval: evaluate } }, options);
+  const server = createServer(
+    {
+      evaluator: {
+        directObjectRead: (operation, input) => evaluate({ ...input, operation }),
+        directPlatformCall: (_route, input) => evaluate(input),
+      },
+    },
+    options,
+  );
   const client = new Client({ name: "object-test", version: "1" });
   const [a, b] = InMemoryTransport.createLinkedPair();
   t.after(async () => {
@@ -79,7 +89,7 @@ function platform() {
   };
   state.evaluate = (script) => {
     state.calls++;
-    return runInNewContext(`(function () { ${script} })()`, {
+    return objectResponse(script, {
       ParseJson: JSON.parse,
       EncodeJson: JSON.stringify,
       FetchForm: () => form,
@@ -131,7 +141,7 @@ test("copy_object accepts one source ID and returns the saved copy ID as a strin
   let calls = 0;
   const client = await connect(t, () => {
     calls++;
-    return JSON.stringify(JSON.stringify({ ok: true, id: newId, writeStatus: "saved" }));
+    return JSON.stringify({ ok: true, id: newId, writeStatus: "saved" });
   });
   const { tools } = await client.listTools();
   const tool = tools.find(({ name }) => name === "wshcm_copy_object");
@@ -148,7 +158,7 @@ test("copy_page_type accepts an LPE code and optional name and returns only the 
   let calls = 0;
   const client = await connect(t, () => {
     calls++;
-    return JSON.stringify(JSON.stringify({ ok: true, id: newId, writeStatus: "saved" }));
+    return JSON.stringify({ ok: true, id: newId, writeStatus: "saved" });
   });
   const { tools } = await client.listTools();
   const tool = tools.find(({ name }) => name === "wshcm_copy_page_type");
@@ -170,7 +180,7 @@ test("list_object_types exposes separate object and catalog entries with registr
     ],
     sources: { exchangeObjectTypes: "available", registeredCatalogs: "available" },
   };
-  const client = await connect(t, () => JSON.stringify(JSON.stringify({ ok: true, ...page })));
+  const client = await connect(t, () => JSON.stringify({ ok: true, ...page }));
   assert.deepEqual(await call(client, "list_object_types", {}), page);
   const { tools } = await client.listTools();
   const registry = tools.find((tool) => tool.name === "wshcm_list_object_types");
@@ -178,34 +188,38 @@ test("list_object_types exposes separate object and catalog entries with registr
 });
 
 test("list_object_data_types combines an either-side match with an exact side filter", async (t) => {
-  const client = await connect(t, (script) =>
-    runInNewContext(`(function () { ${script} })()`, {
-      ParseJson: JSON.parse,
-      EncodeJson: JSON.stringify,
-      XQueryLiteral: JSON.stringify,
-      XQuery(query) {
-        assert.match(
-          query,
-          /\(\$type\/object_type = "subdivision" or \$type\/sec_object_type = "subdivision"\) and \$type\/object_type = "group"/,
-        );
-        return [
-          {
-            id: { Value: 9007199254740993n },
-            code: { Value: "links" },
-            name: { Value: "Связи" },
-            object_type: { HasValue: true, Value: "group" },
-            sec_object_type: { HasValue: true, Value: "subdivision" },
-          },
-        ];
+  const client = await connect(t, (input) =>
+    runInNewContext(
+      readFileSync(new URL("../../ws-client/resources/object-data-types.bs", import.meta.url), "utf8") + "\nBtReadRegistryPage(json)",
+      {
+        json: JSON.stringify(input),
+        ParseJson: JSON.parse,
+        EncodeJson: JSON.stringify,
+        XQueryLiteral: JSON.stringify,
+        XQuery(query) {
+          assert.match(
+            query,
+            /\(\$type\/object_type = "subdivision" or \$type\/sec_object_type = "subdivision"\) and \$type\/object_type = "group"/,
+          );
+          return [
+            {
+              id: { Value: 9007199254740993n },
+              code: { Value: "links" },
+              name: { Value: "Связи" },
+              object_type: { HasValue: true, Value: "group" },
+              sec_object_type: { HasValue: true, Value: "subdivision" },
+            },
+          ];
+        },
+        ArrayCount: (rows) => rows.length,
+        ArrayRange: (rows, offset, count) => rows.slice(offset, offset + count),
+        ArraySelectAll: (rows) => [...rows],
+        ArrayMerge: (rows, _, sep) => rows.join(sep),
+        StrInt: String,
+        StrLen: (value) => Buffer.byteLength(value),
+        StrLeftCharRange: (value, count) => value.slice(0, count),
       },
-      ArrayCount: (rows) => rows.length,
-      ArrayRange: (rows, offset, count) => rows.slice(offset, offset + count),
-      ArraySelectAll: (rows) => [...rows],
-      ArrayMerge: (rows, _, sep) => rows.join(sep),
-      StrInt: String,
-      StrLen: (value) => Buffer.byteLength(value),
-      StrLeftCharRange: (value, count) => value.slice(0, count),
-    }),
+    ),
   );
   assert.deepEqual(await call(client, "list_object_data_types", { objectType: "subdivision", primaryObjectType: "group", limit: 1 }), {
     offset: 0,
@@ -227,22 +241,18 @@ test("custom field lookup advertises a compact list and accepts a direct scope",
     templates: [{ templateId: id, fieldCount: 0, pageCount: 1 }],
   };
   let calls = 0;
-  const client = await connect(t, (script) => {
+  const client = await connect(t, (input) => {
     calls++;
-    const invocation = script.match(/ParseJson\(\s*('[\s\S]*')\s*\)\)\)\);\s*$/);
-    const input = JSON.parse(runInNewContext(invocation[1]));
     if (input.operation === "list") {
       assert.deepEqual(input, { operation: "list", objectType: "request", offset: 0, limit: 50 });
-      return JSON.stringify(JSON.stringify({ ok: true, listing }));
+      return JSON.stringify({ ok: true, listing });
     }
     assert.deepEqual(input, { operation: "get", scope: { objectType: "request_type", templateId: id } });
-    return JSON.stringify(
-      JSON.stringify({
-        ok: true,
-        snapshot: { url: "x-local://wt_data/lists/wtv_custom_templates.xml", xml: "<custom_templates/>" },
-        definition: { exists: true, fields: [], pages: [{ id: "main", title: "Details" }], fieldTypes: [] },
-      }),
-    );
+    return JSON.stringify({
+      ok: true,
+      snapshot: { url: "x-local://wt_data/lists/wtv_custom_templates.xml", xml: "<custom_templates/>" },
+      definition: { exists: true, fields: [], pages: [{ id: "main", title: "Details" }], fieldTypes: [] },
+    });
   });
   const { tools } = await client.listTools();
   const lookup = tools.find((tool) => tool.name === "wshcm_get_custom_field_definitions");
@@ -413,7 +423,7 @@ for (const args of [
 
 test("invalid readback after a valid save acknowledgement retains known ID and saved status", async (t) => {
   const client = await connect(t, () =>
-    JSON.stringify(JSON.stringify({ ok: true, id, formUrl, root: "cost_center", xml: "中".repeat(100000), writeStatus: "saved" })),
+    JSON.stringify({ ok: true, id, formUrl, root: "cost_center", xml: "中".repeat(100000), writeStatus: "saved" }),
   );
   const result = await call(client, "save_object", { mode: "create", formUrl, xml }, true);
   assert.equal(result.id, id);
@@ -422,15 +432,13 @@ test("invalid readback after a valid save acknowledgement retains known ID and s
 
 test("long native failure diagnostics cannot discard known ID, phase and save status", async (t) => {
   const client = await connect(t, () =>
-    JSON.stringify(
-      JSON.stringify({
-        ok: false,
-        id,
-        phase: "readback",
-        writeStatus: "saved",
-        error: { code: "PlatformError", message: "x".repeat(65537) },
-      }),
-    ),
+    JSON.stringify({
+      ok: false,
+      id,
+      phase: "readback",
+      writeStatus: "saved",
+      error: { code: "PlatformError", message: "x".repeat(65537) },
+    }),
   );
   const result = await call(client, "save_object", { mode: "create", formUrl, xml }, true);
   assert.equal(result.id, id);
@@ -453,7 +461,7 @@ for (const payload of [
   "{}",
   "not json",
   JSON.stringify("not json"),
-  JSON.stringify(JSON.stringify({ ok: true, id: "2", formUrl, root: "cost_center", xml, schemaXml: "<cost_center/>" })),
+  JSON.stringify({ ok: true, id: "2", formUrl, root: "cost_center", xml, schemaXml: "<cost_center/>" }),
 ]) {
   test(`invalid/mismatched read response grants no replace token: ${String(payload).slice(0, 60)}`, async (t) => {
     const client = await connect(t, () => payload);
@@ -464,22 +472,19 @@ for (const payload of [
 const patchXml = "<cost_center><name>patched</name></cost_center>";
 const patchFixture = { id, formUrl, root: "cost_center", xml };
 const schemaXml = '<cost_center><name TYPE="string"/><n TYPE="integer"/></cost_center>';
-const wire = (body) => JSON.stringify(JSON.stringify(body));
+const wire = (body) => JSON.stringify(body);
 
 async function patchClient(t, evaluatePatch = () => assert.fail("Unexpected patch dispatch"), options) {
   let reads = 0;
   let patches = 0;
   const client = await connect(
     t,
-    (script) => {
-      const payload = script.match(/BtObjectOperation\(ParseJson\(('.*')\)\)\)\);\s*$/)?.[1];
-      assert.ok(payload, "SDK sent an object operation request");
-      const request = JSON.parse(runInNewContext(payload));
+    (request) => {
       if (request.operation === "get_object") {
         reads++;
         return wire({ ok: true, ...patchFixture, schemaXml });
       }
-      assert.equal(request.operation, "patch_object");
+      assert.equal(request.mode, "patch");
       patches++;
       return evaluatePatch(request);
     },

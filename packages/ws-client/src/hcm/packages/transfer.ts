@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { open, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
@@ -18,12 +18,6 @@ async function readChunk(e: WshcmEvaluator, operationId: string, start: number, 
   const bytes = Buffer.from(data, "base64");
   if (bytes.length !== end - start || bytes.toString("base64") !== data) throw new Error("Invalid package chunk size or encoding");
   return bytes;
-}
-export async function hashRemotePackage(e: WshcmEvaluator, operationId: string, sizeBytes: number): Promise<string> {
-  const hash = createHash("sha256");
-  for (let start = 0; start < sizeBytes; start += chunkBytes)
-    hash.update(await readChunk(e, operationId, start, Math.min(start + chunkBytes, sizeBytes)));
-  return hash.digest("hex");
 }
 export async function uploadPackage(
   e: WshcmEvaluator,

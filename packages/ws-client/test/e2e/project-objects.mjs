@@ -1,4 +1,4 @@
-// Only on an isolated HCM with cost_center and both transports.
+// Only on an isolated HCM with cost_center and the matching Kestrel generation.
 import { WshcmClient } from "../../build/index.js";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
@@ -9,7 +9,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 const { WSHCM_HOST: host, WSHCM_USERNAME: username, WSHCM_PASSWORD: password } = process.env;
 assert.ok(host && username && password);
-const client = new WshcmClient({ host, username, password, port: 80, overHttps: false, transport: "soap" });
+const client = new WshcmClient({ host, username, password, port: 80, overHttps: false, transportInstall: "manual" });
 const e = client.createEvaluator();
 const evaluate = async (code) => JSON.parse(await e.eval(code));
 const code = "bt_git_" + crypto.randomUUID().replaceAll("-", "");
@@ -21,7 +21,8 @@ try {
   const id = await evaluate(
     `var d=OpenNewDoc("x-local://wtv/wtv_cost_center.xmd");d.BindToDb(DefaultDb);var a=d.TopElem;a.name=a.code="${code}";a.parent_id=Int("9007199254740993");a.subdivisions.AddChild().subdivision_id=Int("9007199254740994");a.subdivisions.AddChild().subdivision_id=Int("9007199254740995");d.Save();return EncodeJson(StrInt(d.DocID));`,
   );
-  for (const transport of ["soap", "kestrel"]) {
+  {
+    const transport = "kestrel";
     const cwd = await mkdtemp(join(parent, "node-"));
     await writeFile(
       join(cwd, "btconfig.properties"),

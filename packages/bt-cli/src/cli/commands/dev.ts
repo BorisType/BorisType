@@ -14,7 +14,7 @@ import { DevCoordinator, WatchPackage } from "../../core/building/coordinator";
 export interface DevCommandOptions {
   /** Включён ли авто-push после линковки (по умолчанию true, отключается через --no-push) */
   push?: boolean;
-  transport?: "soap" | "kestrel";
+  transport?: "kestrel";
   transportInstall?: "auto" | "manual";
 }
 

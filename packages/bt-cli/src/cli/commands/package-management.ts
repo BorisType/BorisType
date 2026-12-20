@@ -186,7 +186,7 @@ export function registerPackageManagement(program: Command, remoteOptions: (comm
         offset: options.offset,
         limit: options.limit,
       });
-      const result = await withPlatformApi(options, ({ packages }) => packages.checkDependencies(input), "direct");
+      const result = await withPlatformApi(options, ({ packages }) => packages.checkDependencies(input));
       if (options.json) return console.log(jsonOutput(result));
       console.log("Checked " + result.scope.sourceIds.length + " of " + result.scope.objectCount + " objects");
       for (const link of result.links)

@@ -213,7 +213,7 @@ test("files reject SOAP selected explicitly or in project config before connecti
     );
     assert.equal(result.error?.code, 1);
     assert.equal(result.stdout, "");
-    assert.match(result.stderr, /files.*require.*Kestrel/i);
+    assert.match(result.stderr, /requires Kestrel|allowed choices are.*kestrel/i);
   }
   assert.equal(calls, 0);
 });

@@ -6,11 +6,18 @@
 проверены **19/19** условий smoke-прогона. Перенос путей сам по себе не является
 новой native-проверкой.
 
+2026-12-20 повторная проверка через Kestrel прошла **19/19** на Linux HCM
+2025.2.1333 C-runtime, .NET 9.0.11 и Datex.Global 2.25.12.4. Обе проверки
+очистки прошли. SHA256 отправленного `bridge.bs` совпал с локальным
+`484e64837f6351560c178c7be7afeabecbe40c178697a1f4c24a063c2de1f7e8`.
+
 ## Что требуется
 
 - .NET **9 SDK** на машине сборки и собранный `packages/ws-client` в этом workspace.
 - Существующий локальный HCM с работающим DotNetCoreHost и доступом к Docker
   с Linux-хоста; стенд запускается и останавливается отдельно от runner.
+- Установленное поколение Kestrel из текущего SDK. `run.mjs` использует
+  `transportInstall: "manual"`. Проверить установку можно через `btc transport status`.
 - Для `PlainProbe` сторонние сборки и NuGet packages не нужны.
 - Для `DatexProbe` нужна `Datex.Global.dll` **из целевой установки** вне git.
 
@@ -71,11 +78,12 @@ NODE_USE_ENV_PROXY=0 node packages/dotnet/probes/run.mjs
 ```
 
 Runner читает `bridge.bs` без изменений, печатает image ID, SHA256 кода и DLL,
-проверяет SOAP arithmetic smoke и один последовательный вызов BS. Проверки Node
-сравнивают значения и типы, декодируют JSON независимо от платформы. После запуска
-обязательны успешный `Evaluator.close()` и независимое сравнение evaluator files
-через Docker. При ошибке нет автоматического retry. HTTP timeout не отменяет
-работу на сервере; перед следующим запуском проверить состояние и cleanup.
+проверяет арифметику через `POST execute` и вызывает скрипт один раз.
+Node сравнивает значения и типы, декодирует JSON независимо от платформы.
+После `Evaluator.close()` runner через Docker сверяет список `unsafe_eval_*.bs`
+с исходным. Kestrel не создаёт таких файлов. Повторной отправки при ошибке нет.
+Таймаут HTTP не отменяет работу на сервере. Перед следующим запуском проверьте
+состояние стенда.
 
 Ожидаются `result: "OK"`, `checks: 19`, `evaluatorCleanup: true` и
 `independentCleanup: true`. Runtime/version берутся из реально исполняемой DLL.
@@ -89,8 +97,9 @@ return assembly.CallClassStaticMethod("BorisType.Probes.PlainBridge", "Ping", []
 ```
 
 У результата `GetAssembly` в этом пути метод вызывается **без `.Object`**.
-Возвращаемое значение для произвольного текста оборачивается в BS `EncodeJson`
-перед SOAP: [почему нужен JSON carrier](https://github.com/BorisType/BorisType/blob/main/refs/research/mcp/04-local-e2e.md).
+`bridge.bs` собирает результаты в один отчёт и возвращает `EncodeJson(report)`.
+В прежней версии JSON также [защищал текст при передаче через SOAP](https://github.com/BorisType/BorisType/blob/main/refs/research/mcp/04-local-e2e.md).
+Текущий runner получает строку отчёта через Kestrel.
 
 ## Известное падение: обратный вызов EncodeJson
 

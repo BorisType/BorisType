@@ -11,7 +11,7 @@ type SearchInput = Parameters<WshcmApi["files"]["search"]>[0];
 export function registerFileManagement(files: Command, remoteOptions: (command: Command) => Command) {
   const command = (name: string, description: string) =>
     remoteOptions(files.command(name).description(description)).option("--json", "Print structured JSON");
-  const fileApi = (options: Options) => kestrelApi({ ...files.opts(), ...options }, "files").files;
+  const fileApi = (options: Options) => kestrelApi({ ...files.opts(), ...options }).files;
   const ifMatch = (cmd: Command) =>
     cmd.option("--if-match <sha256>", "Require the original byte hash reported by files read --json", (value) =>
       fileTextSchemas.edit.shape.expectedSha256.unwrap().parse(value),

@@ -309,11 +309,12 @@ async function database(ev, receipt) {
     const dateRead = await get();
     const clock = inspectObjectXml(dateRead.xml, { formUrl, id }).nodes.find((n) => n.path.join("/") === "doc_info/modification/date");
     assert.ok(clock?.text, "fixture has persisted modification date");
-    const copied = await patch(dateRead.readToken, "<doc_info><modification><date>" + clock.text + "</date></modification></doc_info>");
-    assert.equal(copied.changed, false);
-    assert.equal(copied.writeStatus, "not_attempted");
-    assert.equal(copied.xml, dateRead.xml);
-    receipt.database.copiedDate = { xmlClock: clock.text, changed: copied.changed, writeStatus: copied.writeStatus };
+    await assert.rejects(
+      patch(dateRead.readToken, "<doc_info><modification><date>" + clock.text + "</date></modification></doc_info>"),
+      (error) => error.details?.writeStatus === "not_attempted" && error.details.error.code === "InvalidXml",
+    );
+    assert.equal((await get()).xml, dateRead.xml);
+    receipt.database.copiedDate = { xmlClock: clock.text, error: "InvalidXml", writeStatus: "not_attempted" };
     const before = await get();
     await new Promise((resolve) => setTimeout(resolve, 1100));
     const preview = await patch(before.readToken, "<name>preview</name>", true);

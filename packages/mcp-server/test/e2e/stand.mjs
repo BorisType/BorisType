@@ -69,10 +69,6 @@ export function localStand() {
         .filter(Boolean)
         .sort();
     },
-    removeEvaluator(name) {
-      assert.match(name, /^unsafe_eval_[a-zA-Z0-9]{32}\.bs$/);
-      exec("rm", "--", `${base}/${name}`);
-    },
     createClient({ entry = fileURLToPath(new URL("../../build/cli.js", import.meta.url)), args = [] } = {}) {
       const client = new Client({ name: "boristype-hcm-e2e", version: "1.0.0" }, { supportedProtocolVersions: ["2025-11-25"] });
       const transport = new StdioClientTransport({
@@ -85,6 +81,7 @@ export function localStand() {
           WSHCM_USERNAME: username,
           WSHCM_PASSWORD: password,
           WSHCM_HTTPS: "false",
+          WSHCM_TRANSPORT_INSTALL: "manual",
         },
         stderr: "pipe",
       });

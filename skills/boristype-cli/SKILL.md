@@ -12,7 +12,7 @@ description: Use when working in a BorisType application project with the btc CL
 
 - Настройка проекта, `bare`, диагностика сборки, линковка и ZIP —
   [путь от исходника до поставки](references/build.md).
-- Подключение, Kestrel и SOAP, отправка на стенд, копирование страницы
+- Подключение, Kestrel, установка через SOAP, отправка на стенд, копирование страницы
   и проверка результата — [команды для HCM](references/stand.md).
 
 Для локального наблюдения за изменениями используй `btc dev --no-push`.

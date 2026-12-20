@@ -1,3 +1,4 @@
+import { InstallerSoap } from "../build/installer-soap.js";
 import { liveTransport, installerFixture } from "./helpers/kestrel.mjs";
 import { getBundledKestrelIdentity } from "../build/hcm/runtime/kestrel.js";
 import assert from "node:assert/strict";
@@ -25,7 +26,7 @@ test("SOAP response preserves UTF-8 characters split across HTTP chunks", { time
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
-  const client = new WshcmClient({
+  const client = new InstallerSoap({
     overHttps: false,
     host: "127.0.0.1",
     port: server.address().port,
@@ -50,7 +51,7 @@ async function fixture(t, handler, transport = "soap") {
         server.closeAllConnections();
       }),
   );
-  return new WshcmClient({
+  return new (transport === "soap" ? InstallerSoap : WshcmClient)({
     host: "127.0.0.1",
     port: server.address().port,
     overHttps: false,
@@ -61,8 +62,8 @@ async function fixture(t, handler, transport = "soap") {
   });
 }
 
-test("both RPC transports reject invalid XML characters before contacting HCM", async (t) => {
-  for (const transport of ["soap", "kestrel"]) {
+test("installer calls reject invalid XML characters before contacting HCM", async (t) => {
+  for (const transport of ["soap"]) {
     await t.test(transport, async (t) => {
       let requests = 0;
       const client = await fixture(
@@ -139,7 +140,13 @@ test("per-request deadline covers slow streamed login, independent of the next o
   const client = await fixture(t, (_req, res) => {
     res.writeHead(200);
     const interval = globalThis.setInterval(() => res.write(" "), 10);
-    const end = globalThis.setTimeout(() => res.end('<ResultData><Result VALUE-TYPE="integer">1</Result></ResultData>'), 120);
+    const end = globalThis.setTimeout(
+      () =>
+        res.end(
+          '<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope/"><s:Body><CallMethodResponse><ResultData><Result VALUE-TYPE="integer">1</Result></ResultData></CallMethodResponse></s:Body></s:Envelope>',
+        ),
+      120,
+    );
     res.on("close", () => {
       clearInterval(interval);
       clearTimeout(end);
@@ -188,7 +195,10 @@ test("reauthentication replaces expired session cookies on the existing client",
     } else if (req.headers.cookie !== "sid=session2") {
       res.writeHead(401);
       res.end();
-    } else res.end('<ResultData><Result VALUE-TYPE="bool">1</Result></ResultData>');
+    } else
+      res.end(
+        '<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope/"><s:Body><CallMethodResponse><ResultData><Result VALUE-TYPE="bool">1</Result></ResultData></CallMethodResponse></s:Body></s:Envelope>',
+      );
   });
   await client.initialize();
   const oldCall = client.callMethod("tools", "old");
@@ -197,30 +207,20 @@ test("reauthentication replaces expired session cookies on the existing client",
     await client.initialize();
   } finally {
     oldResponse.setHeader("Set-Cookie", "sid=expired");
-    oldResponse.end('<ResultData><Result VALUE-TYPE="bool">1</Result></ResultData>');
+    oldResponse.end(
+      '<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope/"><s:Body><CallMethodResponse><ResultData><Result VALUE-TYPE="bool">1</Result></ResultData></CallMethodResponse></s:Body></s:Envelope>',
+    );
     await oldCall;
   }
   assert.equal(await client.callMethod("tools", "fixture"), true);
 });
 
-test("explicit evaluator initialization uploads the same owned module again", { timeout: 3000 }, async (t) => {
-  const uploads = [];
-  const client = await fixture(t, (req, res) => {
-    let xml = "";
-    req.setEncoding("utf8");
-    req.on("data", (chunk) => (xml += chunk));
-    req.on("end", () => {
-      assert.match(xml, /<MethodName>put_url_text_server<\/MethodName>/);
-      uploads.push(xml);
-      res.end('<ResultData><Result VALUE-TYPE="bool">1</Result></ResultData>');
-    });
-  });
-  const evaluator = client.createEvaluator();
-  await evaluator.initialize();
-  await evaluator.initialize();
-  assert.equal(uploads.length, 1);
-  await evaluator.initialize({ force: true, timeoutMs: 200 });
-  assert.deepEqual(uploads, [uploads[0], uploads[0]]);
+test("Kestrel is the only SDK transport and there is no public SOAP operation", () => {
+  const config = { host: "127.0.0.1", port: 80, overHttps: false, username: "u", password: "p" };
+  for (const transport of ["soap", "unknown", null]) assert.throws(() => new WshcmClient({ ...config, transport }), /Kestrel/);
+  const client = new WshcmClient(config);
+  assert.equal(client.callMethod, undefined);
+  assert.equal(client.createEvaluator().moduleUrl, undefined);
 });
 
 test("HTTP 500 trusts SOAP namespaces on the envelope, body and fault", async (t) => {
@@ -279,7 +279,7 @@ test("HTTP 500 trusts SOAP namespaces on the envelope, body and fault", async (t
   }
 });
 
-test("Kestrel v1 RPC requires a matching component and never sends session cookies or retries a lost reply", async (t) => {
+test("Direct execution requires a matching component and never sends session cookies or retries a lost reply", async (t) => {
   const identity = await getBundledKestrelIdentity();
   let enabled = false;
   let calls = 0;
@@ -292,16 +292,16 @@ test("Kestrel v1 RPC requires a matching component and never sends session cooki
       assert.equal(req.url, transportPath + "/status");
       return res.end(JSON.stringify(liveTransport(identity)));
     }
-    assert.equal(req.url, "/api/spxml/CallMethod");
-    assert.equal(req.headers["content-type"], "application/vnd.boristype.call.v1+json");
-    assert.equal(req.headers["x-boristype-generation"], String(identity.transportId));
+    assert.equal(req.url, transportPath + "/execute");
+    assert.equal(req.headers["content-type"], "application/json");
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const call = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     calls++;
-    if (call.method === "lost") return req.socket.destroy();
-    assert.equal(call.args[0]["@_VALUE-TYPE"], "integer");
-    res.end(JSON.stringify({ result: { "@_VALUE-TYPE": "integer", "#text": "-7" } }));
+    if (call.code === "return 0;") return req.socket.destroy();
+    assert.deepEqual(call, { code: "return -7;" });
+    res.setHeader("X-BorisType-Platform", "1");
+    res.end(JSON.stringify({ ok: true, value: { integer: "-7" } }));
   });
   await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
   t.after(() => new Promise((done) => server.close(done)));
@@ -317,8 +317,9 @@ test("Kestrel v1 RPC requires a matching component and never sends session cooki
   assert.equal(calls, 0);
   enabled = true;
   await client.initialize();
-  assert.equal(await client.callMethod("fixture", "echo", [-7n]), -7n);
-  await assert.rejects(client.callMethod("fixture", "lost"), { kind: "network" });
+  const e = client.createEvaluator();
+  assert.equal(await e.eval("return -7;"), -7n);
+  await assert.rejects(e.eval("return 0;"), (err) => err.cause.kind === "network");
   assert.equal(calls, 2);
 });
 
@@ -362,19 +363,11 @@ test("a lost exec reply over the Kestrel admin dispatcher never reruns the local
       res.setHeader("X-BorisType-Transport", "1");
       return res.end(JSON.stringify(liveTransport(identity)));
     }
-    assert.equal(req.url, "/api/spxml/CallMethod");
-    assert.equal(req.headers["content-type"], "application/vnd.boristype.call.v1+json");
-    assert.equal(req.headers["x-boristype-generation"], String(identity.transportId));
+    assert.equal(req.url, transportPath + "/execute");
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
-    const call = JSON.parse(Buffer.concat(chunks));
-    calls.push(call.method);
-    if (call.method === "execute") {
-      assert.match(JSON.stringify(call.args), /new-local-script/);
-      return req.socket.destroy();
-    }
-    res.setHeader("X-BorisType-Transport", "1");
-    res.end(JSON.stringify({ result: { "@_VALUE-TYPE": "bool", "#text": "1" } }));
+    calls.push(JSON.parse(Buffer.concat(chunks)));
+    req.socket.destroy();
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   t.after(() => new Promise((done) => server.close(done)));
@@ -391,7 +384,7 @@ test("a lost exec reply over the Kestrel admin dispatcher never reruns the local
     (e) => e.details?.executionStatus === "unknown",
   );
   assert.ok(await evaluator.close());
-  assert.deepEqual(calls, ["put_url_text_server", "execute", "drop_self"]);
+  assert.deepEqual(calls, [{ code: 'return "new-local-script";' }]);
 });
 
 test("concurrent initializations share one node check, and probing a missing node is read-only", async (t) => {
@@ -526,7 +519,7 @@ test("Kestrel confirms its exact generation before a write, even after a lost in
           changed: true,
         };
       });
-      t.mock.method(WshcmClient.prototype, "callMethod", soap.callMethod);
+      t.mock.method(InstallerSoap.prototype, "callMethod", soap.callMethod);
       const save = client.applyProjectObject("test", "1", Buffer.from("<test/>"), false);
       const ready = state === "active" || state === "lost";
       if (ready) assert.equal(await save, "saved");

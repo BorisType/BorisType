@@ -9,11 +9,7 @@ function BtPackageUuid(v) {
     }
 
 // Native package operations: physical owned transfer/receipt files, logical schema document.
-function BtPackageOperation(r) {
-    return BtPackageOperationCore(r, false, false);
-}
-
-function BtPackageOperationCore(r, direct, exportFilesChecked) {
+function BtPackageOperationCore(r, exportFilesChecked) {
     var phase = 'validate';
     var status = 'not_attempted';
     var code = 'InvalidInput';
@@ -69,7 +65,7 @@ function BtPackageOperationCore(r, direct, exportFilesChecked) {
         if (!BtPackageUuid(r.operationId)) fail('InvalidInput','Invalid operation UUID');
         // Missing evidence cannot establish that a historical mutation was never attempted.
         if (r.operation == 'status') {phase = 'receipt';status = 'unknown';code = 'ReceiptUnavailable';}
-        accountId = direct ? StrInt(LdsCurUserID) : StrInt(tools.get_cur_user_id());
+        accountId = StrInt(LdsCurUserID);
         if(accountId == '' || accountId == '0') fail('ContextUnavailable','Authenticated account identity required');
         if (!IsDirectory('x-local://trash/boristype_packages')) CreateDirectory('x-local://trash/boristype_packages');
         var identityPath = UrlToFilePath('x-local://trash/boristype_packages/identity.txt');
@@ -98,7 +94,7 @@ function BtPackageOperationCore(r, direct, exportFilesChecked) {
             if (receipt.operation != 'upload' || receipt.status != 'running') fail('Conflict','Upload is not writable');
             var archivePath = UrlToFilePath(root + '/archive.zip');
             if (FileSize(archivePath) != r.sizeBytes) fail('Conflict','Upload size changed');
-            if (!direct && StrLowerCase(HexData(SHA256(LoadFileData(archivePath)))) != r.sha256) fail('Conflict','Upload hash changed');
+            // PackagesEndpoint checks SHA-256 before admitting this request.
             PutFileData(UrlToFilePath(root + '/binding.json'),EncodeJson({sha256:r.sha256,sizeBytes:r.sizeBytes}));
             receipt.phase = 'uploaded';receipt.status = 'completed';persist();
             return {ok:true,body:receipt};
@@ -176,7 +172,7 @@ function BtPackageOperationCore(r, direct, exportFilesChecked) {
         if(r.operation == 'delete') d.TopElem.DeleteChildByKey(r.schemaId);
         if(r.operation == 'export') {
             // A named schema can return to its earlier contents after an unsuccessful file lookup.
-            if(direct && opt(r,'schemaId') != undefined && exportFilesChecked != true)
+            if(opt(r,'schemaId') != undefined && exportFilesChecked != true)
                 fail('Conflict','Could not verify the saved package file sources; read the schema again');
             advance('export'); status = 'unknown';
             var wanted = [];
@@ -349,5 +345,5 @@ function BtReadOrImportPackage(r,root,receipt,receiptPath) {
     }
 }
 function BtDirectPackage(json, exportFilesChecked) {
-    return EncodeJson(BtPackageOperationCore(ParseJson(json), true, exportFilesChecked));
+    return EncodeJson(BtPackageOperationCore(ParseJson(json), exportFilesChecked));
 }

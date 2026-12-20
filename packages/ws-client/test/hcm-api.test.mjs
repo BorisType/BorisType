@@ -16,7 +16,11 @@ const slice = (partial = false) => ({
   endOffset: partial ? 1 : 2,
   totalLength: 2,
 });
-const evaluator = (body) => ({ eval: async () => JSON.stringify(JSON.stringify(body)), directFileCall: async () => body });
+const evaluator = (body) => ({
+  directObjectRead: async () => JSON.stringify(body),
+  directPlatformCall: async () => JSON.stringify(body),
+  directFileCall: async () => body,
+});
 
 test("SDK overwrite requires a read grant covering the full file", async () => {
   assert.equal(typeof sdk.WshcmApi, "function", "WshcmApi must be exported from the SDK");
@@ -171,21 +175,21 @@ test("SDK xquery returns typed recursive rows with exact bigint and whole real",
     rows: [
       {
         entries: [
-          ['"id"', 7349577710243911718n],
+          ['"id"', { integer: "7349577710243911718" }],
           ['"score"', 1],
           ['"nested"', [{ entries: [['"text"', '"Я中👋\\r\\n"']] }]],
         ],
       },
     ],
-    returnedRows: 1n,
+    returnedRows: 1,
     truncated: false,
     limitReason: null,
   };
   let calls = 0;
   const api = new sdk.WshcmApi({
-    eval: async () => {
+    directPlatformCall: async () => {
       calls++;
-      return carrier;
+      return JSON.stringify(carrier);
     },
   });
   assert.deepEqual(await api.xquery({ query: "sql: SELECT id" }), {
@@ -216,7 +220,7 @@ for (const input of [
 test("SDK xquery rejects invalid input and incompatible response without retry", async () => {
   let calls = 0;
   const api = new sdk.WshcmApi({
-    eval: async () => {
+    directPlatformCall: async () => {
       calls++;
       return JSON.stringify("{}");
     },
@@ -243,7 +247,7 @@ test("SDK exposes native object error phase and known persisted ID as structured
 test("SDK marks lost save responses as unknown and does not retry", async () => {
   let calls = 0;
   const api = new sdk.WshcmApi({
-    eval: async () => {
+    directPlatformCall: async () => {
       calls++;
       throw new Error("timeout");
     },

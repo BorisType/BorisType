@@ -14,22 +14,18 @@ async function read(name: string, contains: string | undefined, options: Options
     process.once("SIGTERM", abort);
   }
   try {
-    await withPlatformApi(
-      options,
-      async ({ logs }) => {
-        const pages = options.follow ? logs.follow(input, stop.signal) : [await logs.read(input)];
-        for await (const page of pages) {
-          if (options.json) console.log(JSON.stringify(page));
-          else {
-            if ("rotation" in page && page.rotation) console.error("Log rotation (" + page.rotation + "): " + page.name);
-            for (const line of page.lines) console.log(line);
-            if (page.omitted) console.error("Some records were omitted due to the line or byte limit.");
-            if (page.more && !options.follow) console.error("More data available at --cursor " + page.next);
-          }
+    await withPlatformApi(options, async ({ logs }) => {
+      const pages = options.follow ? logs.follow(input, stop.signal) : [await logs.read(input)];
+      for await (const page of pages) {
+        if (options.json) console.log(JSON.stringify(page));
+        else {
+          if ("rotation" in page && page.rotation) console.error("Log rotation (" + page.rotation + "): " + page.name);
+          for (const line of page.lines) console.log(line);
+          if (page.omitted) console.error("Some records were omitted due to the line or byte limit.");
+          if (page.more && !options.follow) console.error("More data available at --cursor " + page.next);
         }
-      },
-      "files",
-    );
+      }
+    });
   } finally {
     process.off("SIGINT", abort);
     process.off("SIGTERM", abort);
@@ -43,7 +39,7 @@ export function registerLogs(program: Command, remoteOptions: (command: Command)
   command("list", "List log file names")
     .option("--prefix <prefix>", "Filter names by literal prefix")
     .action(async (options) => {
-      const result = await withPlatformApi(options, ({ logs }) => logs.list({ prefix: options.prefix }), "files");
+      const result = await withPlatformApi(options, ({ logs }) => logs.list({ prefix: options.prefix }));
       if (options.json) console.log(JSON.stringify(result));
       else {
         for (const name of result.names) console.log(name);

@@ -1,15 +1,10 @@
-import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { objectIdSchema as id } from "./object-id.js";
 import { readPageTree, layouts, type PageTree } from "./page-tree.js";
 import { container, vertical } from "./template-links.js";
-import { buildScript } from "./load.js";
 import type { WshcmEvaluator } from "./types.js";
 import { UnauthorizedError, WshcmDispatchError } from "../exceptions.js";
 
-const script = ["page-tree", "page-edit"]
-  .map((name) => readFileSync(new URL("../../resources/" + name + ".bs", import.meta.url), "utf8"))
-  .join("\n");
 const placement = {
   parentId: id.optional(),
   zone: z
@@ -195,11 +190,9 @@ export async function editPage(evaluator: WshcmEvaluator, input: z.input<typeof 
   if (Buffer.byteLength(request) > 128 * 1024) throw new Error("Page edit exceeds 128 KiB");
   let result: z.output<typeof receipt>;
   try {
-    const wire = evaluator.directPlatformCall
-      ? await evaluator.directPlatformCall("objects/mutate", plan)
-      : await evaluator.eval(buildScript(script + "\nreturn EncodeJson(BtEditPage('${request}'));", { request }));
+    const wire = await evaluator.directPlatformCall("objects/mutate", plan);
     if (typeof wire !== "string") throw new Error("Invalid edit response");
-    result = receipt.parse(JSON.parse(evaluator.directPlatformCall ? wire : JSON.parse(wire)));
+    result = receipt.parse(JSON.parse(wire));
   } catch (error) {
     const rejected = error instanceof UnauthorizedError || (error instanceof WshcmDispatchError && !error.dispatched);
     result = {

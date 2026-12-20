@@ -121,7 +121,7 @@
   [Read-grant/CAS основания](refs/dotnet/files-and-read-grants.md).
 - **Acceptance matrix неполная.** Одна Linux HCM/CLR сборка и Windows managed CI
   не заменяют Windows HCM, MSSQL, другие версии, permissions/path/encoding limits
-  и shutdown во время SOAP. [Файловый checkpoint](refs/research/mcp/08-filesystem-checkpoint.md),
+  и завершение во время активного запроса Kestrel. [Файловый checkpoint](refs/research/mcp/08-filesystem-checkpoint.md),
   [transport/native e2e](refs/research/mcp/04-local-e2e.md).
 - **XML objects: дополнительные подтверждения.** Custom lifecycle/types, новая модель,
   external data, authorization и concurrent save не аттестованы. Нужны owned fixtures,

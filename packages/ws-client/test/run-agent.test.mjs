@@ -10,11 +10,9 @@ test("agent launch sends an exact ID and serializes parameter values as data", a
   let calls = 0;
   const result = await runAgent(
     {
-      async eval(source) {
+      async directPlatformCall(route, request) {
         calls++;
-        const match = source.match(/ParseJson\(('.*')\)/);
-        assert.ok(match);
-        const request = JSON.parse(JSON.parse('"' + match[1].slice(1, -1).replace(/\\'/g, "'") + '"'));
+        assert.equal(route, "agents/run");
         assert.equal(request.agentId, agentId);
         assert.equal(request.mode, "async");
         assert.deepEqual(request.params, [{ name: "note", value: params.note }]);
@@ -42,14 +40,14 @@ test("agent launch rejects code, imprecise IDs, reserved parameters and unbounde
     { agentId, mode: "sync", waitTimeoutMs: 20001 },
   ]) {
     let calls = 0;
-    await assert.rejects(runAgent({ eval: async () => calls++ }, input));
+    await assert.rejects(runAgent({ directPlatformCall: async () => calls++ }, input));
     assert.equal(calls, 0);
   }
 });
 
 test("sync agent launch reports ending and a wait timeout as distinct receipts", async () => {
   for (const status of ["ended", "wait_timeout"]) {
-    const result = await runAgent({ eval: async () => JSON.stringify({ agentId, status }) }, { agentId, mode: "sync" });
+    const result = await runAgent({ directPlatformCall: async () => JSON.stringify({ agentId, status }) }, { agentId, mode: "sync" });
     assert.deepEqual(result, { agentId, status });
   }
 });
@@ -59,12 +57,12 @@ test("thread IDs are exact strings and optional when the platform cannot report 
   for (const mode of ["async", "sync"]) {
     const status = mode === "async" ? "accepted" : "ended";
     const response = { agentId, status, threadId };
-    const result = await runAgent({ eval: async () => JSON.stringify(response) }, { agentId, mode });
+    const result = await runAgent({ directPlatformCall: async () => JSON.stringify(response) }, { agentId, mode });
     assert.deepEqual(result, response);
   }
   for (const value of [0, Number(threadId), "-1", "0", "18446744073709551616"]) {
     await assert.rejects(
-      runAgent({ eval: async () => JSON.stringify({ agentId, status: "accepted", threadId: value }) }, { agentId }),
+      runAgent({ directPlatformCall: async () => JSON.stringify({ agentId, status: "accepted", threadId: value }) }, { agentId }),
       (error) => error.details.phase === "response",
     );
   }
@@ -77,11 +75,14 @@ test("agent launch preserves native validation failures", async () => {
     executionStatus: "not_started",
     error: { code: "UnknownParameter", message: "Agent parameter is undeclared" },
   };
-  await assert.rejects(runAgent({ eval: async () => JSON.stringify(details) }, { agentId, params: { note: "new" } }), (error) => {
-    assert.equal(error.name, "WshcmRunAgentError");
-    assert.deepEqual(error.details, details);
-    return true;
-  });
+  await assert.rejects(
+    runAgent({ directPlatformCall: async () => JSON.stringify(details) }, { agentId, params: { note: "new" } }),
+    (error) => {
+      assert.equal(error.name, "WshcmRunAgentError");
+      assert.deepEqual(error.details, details);
+      return true;
+    },
+  );
 });
 
 test("agent launch does not replay a lost or invalid reply", async () => {
@@ -115,7 +116,7 @@ test("agent launch does not replay a lost or invalid reply", async () => {
     await assert.rejects(
       runAgent(
         {
-          eval: async () => {
+          directPlatformCall: async () => {
             calls++;
             return evaluate();
           },

@@ -11,39 +11,25 @@ export function createRemoteClient(options: PushCommandOptions, directory = proc
 export async function withEvaluator<T>(
   options: PushCommandOptions,
   action: (evaluator: Evaluator) => Promise<T>,
-  direct?: "directFileCall" | "directSystemReport" | "directObjectRead" | "directPlatformCall",
   directory = process.cwd(),
 ): Promise<T> {
-  const client = createRemoteClient(options, directory);
-  const evaluator = client.createEvaluator();
-  if (direct && evaluator[direct]) return action(evaluator);
-  await client.initialize();
-  try {
-    await evaluator.initialize();
-    return await action(evaluator);
-  } finally {
-    if (!(await evaluator.close())) console.error("Temporary evaluator cleanup unconfirmed");
-  }
+  return action(createRemoteClient(options, directory).createEvaluator());
 }
 
 export async function uploadCommand(source: string, destination: string, options: PushCommandOptions & { chunkSize?: number }) {
   if (options.chunkSize !== undefined && (!Number.isSafeInteger(options.chunkSize) || options.chunkSize < 1 || options.chunkSize > 4194304))
     throw new Error("chunk-size must be an integer between 1 and 4194304");
-  const urls = await withEvaluator(
-    options,
-    async (evaluator) => {
-      const uploader = new WshcmUploader({ evaluator, path: source, destination, chunkSize: options.chunkSize });
-      await uploader.prepare();
-      try {
-        await uploader.upload();
-        return await uploader.finish();
-      } catch (error) {
-        await uploader.cancel().catch(() => {});
-        throw error;
-      }
-    },
-    "directFileCall",
-  );
+  const urls = await withEvaluator(options, async (evaluator) => {
+    const uploader = new WshcmUploader({ evaluator, path: source, destination, chunkSize: options.chunkSize });
+    await uploader.prepare();
+    try {
+      await uploader.upload();
+      return await uploader.finish();
+    } catch (error) {
+      await uploader.cancel().catch(() => {});
+      throw error;
+    }
+  });
   console.log(JSON.stringify(urls));
 }
 

@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { packagePlatform } from "./helpers/package-platform.mjs";
 import { objectPackage } from "./helpers/package-fixtures.mjs";
-
-const library = await readFile(new URL("../resources/package-operation.bs", import.meta.url), "utf8");
 
 function fixture() {
   const id = randomUUID();
@@ -46,7 +43,7 @@ function fixture() {
       },
     },
   });
-  const call = (input) => p.evaluator.eval(library + "\nreturn BtPackageOperation(" + JSON.stringify(input) + ");");
+  const call = async (input) => JSON.parse(await p.evaluator.directPlatformCall("packages", input));
   async function upload() {
     assert.equal((await call({ operation: "upload", operationId: id })).ok, true);
     p.files.set(url, bytes);
@@ -65,7 +62,7 @@ function fixture() {
   return { upload, seal, apply, url, calls };
 }
 
-test("a sealed SOAP upload goes straight to the native importer using the original ZIP", async () => {
+test("a sealed Kestrel upload goes straight to the native importer using the original ZIP", async () => {
   const f = fixture();
   await f.upload();
   assert.equal((await f.seal()).ok, true);
@@ -78,11 +75,11 @@ test("a sealed SOAP upload goes straight to the native importer using the origin
   ]);
 });
 
-test("SOAP checks the uploaded ZIP digest before accepting it for import", async () => {
+test("Kestrel checks the uploaded ZIP digest before accepting it for import", async () => {
   const f = fixture();
   await f.upload();
   const failed = await f.seal("0".repeat(64));
-  assert.equal(failed.code, "Conflict");
+  assert.equal(failed.code, "InvalidPackage");
   assert.equal((await f.apply()).ok, false);
   assert.deepEqual(f.calls, []);
 });

@@ -1,7 +1,7 @@
 # XQuery: выдача, потери типов и неизвестный исход
 
 `wshcm_xquery` передаёт query без изменений серверному XQuery, включая `sql:`.
-BorisType DLL, отдельное SQL connection и read-only validator не используются.
+Установленный обработчик `POST xquery` использует общий с `POST execute` код проекции XML и типизированных значений. Целые передаются как десятичные строки с тегом, SDK восстанавливает `bigint`. Отдельного SQL-подключения или проверки на чтение нет.
 Запрос может изменять данные; annotations помечают его destructive/non-idempotent.
 Row/output limits ограничивают **ответ**, а не работу/память БД. Timeout клиента
 не гарантирует отмены, rollback или отсутствие side effects; blind retry после
@@ -64,7 +64,7 @@ JS runtime, все decimal/date/duplicate aliases, transactions и cancellation
 Datex и [types revision a3b1e43](https://github.com/wshcmx/types/blob/a3b1e43d0b2add53bbc1f2acc2c5128360e8c97b/lib/core/index.d.ts#L252)
 задают reference сигнатур, не runtime acceptance.
 
-## Typed SOAP/XQuery после #66–69
+## История типизированного SOAP и XQuery после #66–69
 
 Все SOAP integer, включая небольшие значения, представлены bigint; JS number
 всегда real. Native date/XML не получают неявного fallback общего кодека.

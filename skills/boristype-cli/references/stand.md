@@ -7,18 +7,13 @@
 
 ## Проверить подключение
 
-- `btc transport status --json` проверяет поколение Kestrel без установки
-  даже при выбранном SOAP. Запрос может загрузить уже установленную DLL.
+- `btc transport status --json` проверяет поколение Kestrel без установки. Запрос может загрузить уже установленную DLL.
   Проверь поле `status`. Для `missing` код выхода может быть успешным.
   При `active` сравни `transportId`, `buildId` и сведения о перезапуске.
-- Серверные команды по умолчанию используют Kestrel. Режим `auto` разрешает
+- Все команды HCM используют Kestrel. Режим `auto` разрешает
   установку недостающего поколения. Для диагностики без автоматической установки
   используй `btc system info --transport-install manual --json`.
-  Для команды с поддержкой SOAP можно указать `--transport soap`.
-  `btc files`, `btc cache` и `btc resources inspect` требуют Kestrel.
-  При `transport=soap` в проекте укажи
-  `--transport kestrel --transport-install manual` для уже установленного поколения.
-  `btc upload` и `btc download` работают и по SOAP.
+  SOAP нужен только установщику. Замени `transport=soap` на `transport=kestrel`. Для разового вызова с устаревшей настройкой передай `--transport kestrel --transport-install manual`.
   Установка транспорта и перезапуск ноды меняют окружение стенда.
 
 ## Отправить проект

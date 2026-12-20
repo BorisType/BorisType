@@ -1,13 +1,10 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { WshcmDispatchError } from "../exceptions.js";
-import { buildScript } from "./load.js";
 import { WshcmObjectError, type WshcmObjectErrorDetails } from "./object-error.js";
 import { objectIdSchema } from "./object-id.js";
 import type { WshcmEvaluator } from "./types.js";
 
-const template = readFileSync(new URL("../../resources/custom-field-definitions.bs", import.meta.url), "utf8");
 const registryBytes = 512 * 1024;
 const definitionBytes = 256 * 1024;
 const requestBytes = 2 * 1024 * 1024;
@@ -278,11 +275,7 @@ export class WshcmCustomFieldDefinitions {
     const maySave = request.operation === "patch" && !request.dryRun;
     let wire: unknown;
     try {
-      wire = this.evaluator.directPlatformCall
-        ? await this.evaluator.directPlatformCall("custom-fields", request)
-        : await this.evaluator.eval(
-            buildScript(template + "\nreturn EncodeJson(EncodeJson(BtCustomFields(ParseJson('${request}'))));", { request: json }),
-          );
+      wire = await this.evaluator.directPlatformCall("custom-fields", request);
     } catch (cause) {
       const unsent = cause instanceof WshcmDispatchError && !cause.dispatched;
       throw failure("TransportError", "Custom field request failed", "transport", maySave && !unsent ? "unknown" : "not_attempted", cause);
@@ -290,11 +283,9 @@ export class WshcmCustomFieldDefinitions {
 
     try {
       const maxDecoded = request.operation === "list" ? definitionBytes : (registryBytes + definitionBytes) * 2;
-      if (typeof wire !== "string" || Buffer.byteLength(wire, "utf8") > maxDecoded * 6 + 2) throw new Error("Invalid native carrier");
-      const payload: unknown = this.evaluator.directPlatformCall ? wire : JSON.parse(wire);
-      if (typeof payload !== "string" || !payload.isWellFormed() || Buffer.byteLength(payload, "utf8") > maxDecoded)
+      if (typeof wire !== "string" || !wire.isWellFormed() || Buffer.byteLength(wire, "utf8") > maxDecoded)
         throw new Error("Invalid native envelope");
-      const value: unknown = JSON.parse(payload);
+      const value: unknown = JSON.parse(wire);
       const failed = errorResponse.safeParse(value);
       if (failed.success)
         throw new WshcmObjectError({ phase: failed.data.phase, writeStatus: failed.data.writeStatus, error: failed.data.error });

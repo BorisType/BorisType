@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { kestrelTransportId, kestrelManifestSha256 } from "./kestrel-pin.js";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
-import type { WshcmClient } from "../../client.js";
+import type { InstallerSoap } from "../../installer-soap.js";
 import type { WshcmRequestOptions } from "../../types.js";
 import { buildScript } from "../load.js";
 import { matchesArtifact } from "./bundle.js";
@@ -97,7 +97,7 @@ export async function getBundledKestrelIdentity() {
 
 // Each uploaded entry point contains one fixed package action and accepts no code from callers.
 // File existence is checked even if Datex has cached a compiled module after deletion.
-async function runOnce(soap: WshcmClient, action: string, options: WshcmRequestOptions) {
+async function runOnce(soap: InstallerSoap, action: string, options: WshcmRequestOptions) {
   const url = `x-local://wt/bt_install_${randomBytes(16).toString("hex")}.bs`;
   const source = `"META:ALLOW-CALL-FROM-CLIENT:1"
 function run() {
@@ -116,7 +116,9 @@ function drop_self() {
   return true;
 }`;
   try {
-    await soap.callMethod("tools", "put_url_text_server", [url, source], options);
+    const uploaded = await soap.callMethod("tools", "put_url_text_server", [url, source], options);
+    // HCM 2025.2 returns a typed undefined. Never run a module after a negative or malformed acknowledgement.
+    if (uploaded !== undefined && uploaded !== true) throw new Error("HCM rejected the Kestrel installer upload");
     return await soap.callMethod(url, "run", [], options);
   } catch (cause) {
     // Only cleanup may be repeated. Preserve the original error for live activation confirmation.
@@ -126,7 +128,7 @@ function drop_self() {
 }
 
 /** Publish only this npm package's fixed transport; the caller confirms activation over HTTP. */
-export async function stageKestrelComponent(soap: WshcmClient, options: WshcmRequestOptions = {}) {
+export async function stageKestrelComponent(soap: InstallerSoap, options: WshcmRequestOptions = {}) {
   await soap.initialize(options);
   const admin = { eval: (script: string) => runOnce(soap, script, options) };
   if ((await admin.eval("return true;")) !== true) throw new Error("CLI installation requires an authenticated full administrator");

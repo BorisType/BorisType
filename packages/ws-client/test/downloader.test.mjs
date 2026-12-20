@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, posix } from "node:path";
-import { runInNewContext } from "node:vm";
+import { join } from "node:path";
 import { test } from "node:test";
 import * as sdk from "../build/index.js";
 
@@ -12,49 +11,19 @@ async function setup(t, entries, transform = (response) => response) {
   const destination = join(directory, "copy");
   const requests = [];
   const evaluator = {
-    moduleUrl: "x-local://wt/sample/current.bs",
-    async eval(script) {
-      let request;
-      const root = "/stand/sample";
-      const lookup = (path) => entries[path === root ? "" : path.slice(root.length + 1)];
-      const wire = runInNewContext("(function(){" + script + "})()", {
-        ParseJson(text) {
-          request = JSON.parse(text);
-          requests.push(request);
-          return request;
-        },
-        EncodeJson: JSON.stringify,
-        tools: {
-          dotnet_host: {
-            Object: {
-              GetAssembly: () => ({
-                CallClassStaticMethod(_, method, [value]) {
-                  if (method === "IsPathFullyQualified") return posix.isAbsolute(value);
-                  if (method === "GetFullPath") return value;
-                  assert.equal(method, "GetAttributes");
-                  return { ToString: () => (lookup(value)?.kind === "link" ? "ReparsePoint" : "Normal") };
-                },
-              }),
-            },
-          },
-        },
-        FilePath: posix.join,
-        UrlToFilePath: (url) => url.replace("x-local://wt/sample", root),
-        StrLowerCase: (value) => value.toLowerCase(),
-        StrBegins: (s, prefix) => s.startsWith(prefix),
-        StrContains: (s, part) => s.includes(part),
-        ParentDirectory: posix.dirname,
-        IsDirectory: (path) => lookup(path)?.kind === "directory",
-        ReadDirectoryByPath: (path) => lookup(path).names.map((name) => posix.join(path, name)),
-        FileName: posix.basename,
-        FileSize: (path) => lookup(path).length,
-        GetFileModDate: () => "v1",
-        StrDate: (value) => value,
-        ArrayCount: (items) => items.length,
-        Base64Encode: (bytes) => bytes.toString("base64"),
-        LoadFileDataRange: (path, start, end) => lookup(path).subarray(start, end),
-      });
-      return JSON.stringify(transform(JSON.parse(wire), request, requests));
+    async directFileCall(method, source, input) {
+      assert.equal(source, "x-local://wt/sample");
+      assert.ok(["DownloadInfo", "DownloadChunk"].includes(method));
+      const request = { ...input, operation: method === "DownloadInfo" ? "info" : "read" };
+      requests.push(request);
+      const entry = entries[input.parts.join("/")];
+      const response =
+        method === "DownloadChunk"
+          ? { data: entry.subarray(input.start, input.end).toString("base64") }
+          : Buffer.isBuffer(entry)
+            ? { kind: "file", size: entry.length, modified: "v1" }
+            : entry;
+      return transform(response, request, requests);
     },
   };
   return {
@@ -93,7 +62,7 @@ test("downloads nested binary data, empty files/directories and skips links; tra
   assert.deepEqual(progress.at(-1), [7, 7]);
 });
 
-test("directory copy omits the active evaluator and keeps identically named files elsewhere", async (t) => {
+test("directory copy preserves all user scripts including identically named files", async (t) => {
   const { downloader, destination } = await setup(t, {
     "": { kind: "directory", names: ["current.bs", "another.bs", "nested"] },
     "current.bs": Buffer.from("helper"),
@@ -102,9 +71,9 @@ test("directory copy omits the active evaluator and keeps identically named file
     "nested/current.bs": Buffer.from("keep"),
   });
   const result = await downloader.download();
-  assert.deepEqual((await readdir(destination)).sort(), ["another.bs", "nested"]);
+  assert.deepEqual((await readdir(destination)).sort(), ["another.bs", "current.bs", "nested"]);
   assert.equal(await readFile(join(destination, "nested", "current.bs"), "utf8"), "keep");
-  assert.deepEqual(result, { path: destination, files: 2, bytes: 8, skippedLinks: 0 });
+  assert.deepEqual(result, { path: destination, files: 3, bytes: 14, skippedLinks: 0 });
 });
 
 test("publishes a single file under the exact destination once, including concurrent downloads", async (t) => {

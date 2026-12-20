@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { WshcmClient } from "../../build/index.js";
 import { executeXQuery } from "../../build/xquery.js";
@@ -7,7 +8,7 @@ import { inspect } from "node:util";
 const { WSHCM_USERNAME: username, WSHCM_PASSWORD: password } = process.env;
 if (!username || !password) throw new Error("Set WSHCM_USERNAME and WSHCM_PASSWORD for the existing HCM stand");
 const client = new WshcmClient({
-  transport: process.env.WSHCM_TRANSPORT ?? "soap",
+  transportInstall: "manual",
   overHttps: process.env.WSHCM_HTTPS === "true",
   host: process.env.WSHCM_HOST || "127.0.0.1",
   port: process.env.WSHCM_PORT || "80",
@@ -17,7 +18,7 @@ const client = new WshcmClient({
 });
 const e = client.createEvaluator();
 const report = {
-  runtime: "Existing HCM server; authenticated temporary evaluator (record server build separately)",
+  runtime: "Existing HCM server; installed Kestrel generation (record server build separately)",
   records: [],
   cleanup: false,
 };
@@ -35,10 +36,15 @@ async function check(label, action) {
     report.records.push(record);
   }
 }
+// Exercise the shipped row projector with owned native values unavailable to SQL.
+const library = readFileSync(new URL("../../resources/kestrel/release/spxml/xquery.bs", import.meta.url), "utf8");
 function owned(expression, setup = "") {
   return {
-    async eval(code) {
-      return e.eval(setup + "\n" + code.replace('XQuery("owned")', `[${expression}]`));
+    async directPlatformCall(route, { query, maxRows }) {
+      assert.equal(route, "xquery");
+      assert.equal(query, "owned");
+      const source = library.replace("XQuery(query)", () => "[" + expression + "]");
+      return e.eval(setup + "\n" + source + "\nreturn BtQueryJson('owned'," + maxRows + ");");
     },
   };
 }

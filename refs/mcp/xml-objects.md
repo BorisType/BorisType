@@ -235,7 +235,7 @@ Object delete/trash/restore, typed JSON, bulk и business adapters остают�
 
 `api.objects.references` и `api.objects.usages` выполняют один и тот же
 [обход](../../packages/ws-client/resources/object-links.bs) разрешённой формы.
-Kestrel v4 вызывает его через `objects/read`, SOAP через evaluator. Используется
+Kestrel вызывает его через `objects/read`. Используется
 `ForeignArrayCodeStr` из [XmlElem](https://wshcm-docs.boristype.dev/datex/common/5607317807203771901.html#xmlelem)
 и [lib/xmlelem/index.d.ts](https://github.com/wshcmx/types/blob/1d76d40c87ad6a9c249bd16f1bfea035dd815940/lib/xmlelem/index.d.ts).
 Вычисление `ForeignArray` и `OptForeignElem` не требуется. Простое имя

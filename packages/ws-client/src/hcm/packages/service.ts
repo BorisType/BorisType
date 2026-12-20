@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PackageContents, comparePackagePage, type PackageComparison } from "./compare.js";
 import { inspectPackageArchive, readPackageBytes, type PackageArchiveInspection } from "./archive.js";
-import { uploadPackage, downloadPackage, hashRemotePackage } from "./transfer.js";
+import { uploadPackage, downloadPackage } from "./transfer.js";
 import type { WshcmEvaluator } from "../types.js";
 import { importPackageFileSchema, packageSchemas, type ImportPackageFileInput } from "./schemas.js";
 import {
@@ -604,16 +604,6 @@ export class WshcmPackages {
       const request = this.packageRequest(state, args);
       await this.artifacts.get(state.artifact.artifactId);
       // The direct import handler verifies the stored bytes against the snapshot digest before native dispatch.
-      if (
-        !this.evaluator.directPlatformCall &&
-        (await hashRemotePackage(this.evaluator, state.sourceId, state.artifact.sizeBytes)) !== state.sha256
-      )
-        throw new WshcmPackageError({
-          code: "IntegrityChanged",
-          message: "Remote archive bytes changed",
-          phase: "input",
-          status: "not_attempted",
-        });
       const operationId = args.operationId ?? randomUUID();
       try {
         const result = await this.dispatchImport(request, operationId);

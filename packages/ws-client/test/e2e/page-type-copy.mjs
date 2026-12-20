@@ -14,7 +14,7 @@ const { WSHCM_HOST: host, WSHCM_USERNAME: username, WSHCM_PASSWORD: password } =
 assert.ok(host && username && password, "Set WSHCM_HOST, WSHCM_USERNAME and WSHCM_PASSWORD to a disposable HCM node and administrator.");
 const port = Number(process.env.WSHCM_PORT || 80);
 const overHttps = process.env.WSHCM_HTTPS === "true";
-const client = new WshcmClient({ transport: "soap", host, port, overHttps, username, password });
+const client = new WshcmClient({ transportInstall: "manual", host, port, overHttps, username, password });
 const ev = client.createEvaluator();
 const evaluate = async (script) => JSON.parse(await ev.eval(script));
 const tag = "btc_lpe_" + randomUUID().replaceAll("-", "");
@@ -147,7 +147,8 @@ try {
     assert.equal(initial.length, 6);
     const source = await read(src.id);
     const before = await originals(initial);
-    for (const transport of ["soap", "kestrel"]) {
+    {
+      const transport = "kestrel";
       const { parent, child } = source.blocks;
       const tree = JSON.parse(
         (await run(process.execPath, [cli, "page-types", "tree", src.id, "--transport", transport, "--json"], { cwd: local })).stdout,
@@ -204,7 +205,7 @@ try {
           return BigInt(result.web_mode.id).toString();
         },
       ],
-      ["soap", "Новое имя 🌍 SOAP", (code, name) => cliCopy(src.id, code, "soap", name)],
+      ["renamed", "Новое имя 🌍 Kestrel", (code, name) => cliCopy(src.id, code, "kestrel", name)],
       ["kestrel", undefined, (code, name) => cliCopy(src.id, code, "kestrel", name)],
       ["mcp", undefined, (code) => mcpCopy(src.id, code)],
     ];
@@ -240,7 +241,8 @@ try {
       assert.deepEqual(await originals(initial), before);
       console.log(label, id);
     }
-    for (const transport of ["soap", "kestrel"]) {
+    {
+      const transport = "kestrel";
       for (const [id, code, expected] of [
         [src.id, sourceCode, "Conflict"],
         [src.id, tag + "_portal", "Conflict"],
@@ -254,7 +256,7 @@ try {
         await negative(() =>
           assert.rejects(cliCopy(id, code, transport), (error) => {
             assert.equal(error.code, 1);
-            const detail = JSON.parse(error.stderr);
+            const detail = JSON.parse(error.stderr.replace(/^restart_recommended:.*\n/gm, ""));
             if (expected === "id" || expected === "code") {
               assert.ok(detail.some((issue) => issue.path?.includes(expected)));
             } else {

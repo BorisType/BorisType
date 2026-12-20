@@ -1,6 +1,6 @@
 {
-  "transportId": "d291255cf0c385097e9223b904e8adbfe9f8d5d383894c00ada173769fba5d4d",
-  "buildId": "085978ab-3942-4a79-98c6-d5180fe775f9",
+  "transportId": "a098106d74776881212c8c9fb0b54008c5b8a52d57125b26b6097bef40e90f8a",
+  "buildId": "1a0671b6-bce1-4cd0-95a1-fd5f9eff6fd1",
   "loaderRevision": 2,
   "loaderBuildId": "2e714e7b-085f-4c33-9f54-a3e6b2f34fea",
   "files": [
@@ -15,9 +15,9 @@
       "sha256": "35527e5a2a9ba2f63f0ae69c92c36b50479bdde183a016e919d29adf46af2a0a"
     },
     {
-      "path": "release/BorisType.CliTransport.d291255cf0c385097e9223b904e8adbfe9f8d5d383894c00ada173769fba5d4d.dll",
-      "bytes": 222720,
-      "sha256": "d91c1e9819022d9fc08e0e5db888bb6500dc856109da11ecd66bd07de8ce329b"
+      "path": "release/BorisType.CliTransport.a098106d74776881212c8c9fb0b54008c5b8a52d57125b26b6097bef40e90f8a.dll",
+      "bytes": 212480,
+      "sha256": "779d5f6d11c1bebfd8cc0bd8748978610b85dae60f2aa5beb7586b60e2b9632c"
     },
     {
       "path": "release/spxml/access.bs",
@@ -26,8 +26,8 @@
     },
     {
       "path": "release/spxml/custom-field-definitions.bs",
-      "bytes": 17403,
-      "sha256": "410cd437034eda88ff0698eca8a494b653ec05efc57bcaa58dc14d0b48fc4a1d"
+      "bytes": 17212,
+      "sha256": "a51cdc18b68576d49303ecbee1e1b5367652c4f89828f6efee235a3a0942f26f"
     },
     {
       "path": "release/spxml/object-data-types.bs",
@@ -41,13 +41,13 @@
     },
     {
       "path": "release/spxml/objects.bs",
-      "bytes": 73090,
-      "sha256": "b97e6ea5aad87cf71d4af0230ead8150ec8b2cc26d9811eb915ba1fead2c813f"
+      "bytes": 70779,
+      "sha256": "7f6655ec591e49d260e3c5f26d843c53bbfde2797e07d829f1fddaf14018b5be"
     },
     {
       "path": "release/spxml/package-operation.bs",
-      "bytes": 24831,
-      "sha256": "799a214406f71d276ff9ac79ba7b3fb6ab414fb6d7ec6884999f72f5f0ef027e"
+      "bytes": 24617,
+      "sha256": "5d5248c676817773ea2e2193d3459e262ffcd48ad906eaccddce769831204763"
     },
     {
       "path": "release/spxml/read-form.bs",
@@ -61,8 +61,8 @@
     },
     {
       "path": "release/spxml/xquery.bs",
-      "bytes": 5864,
-      "sha256": "d3615ced733503f21054a77a93c446ebf7a49637a8b2c7fe0ffbe7588dc3ba14"
+      "bytes": 10264,
+      "sha256": "37ea0a4bc5feacd4ed79dea3e7ef5bb1bc6c9aaf4ba57ad77bafc01d7701b5d3"
     },
     {
       "path": "spxml/component.js",

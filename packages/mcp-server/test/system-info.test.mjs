@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { runInNewContext } from "node:vm";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { createServer } from "../build/index.js";
 import { systemReport, systemSummary } from "../../ws-client/test/fixtures/system-info.mjs";
 
 async function connect(t, evalCode) {
-  const server = createServer({ evaluator: { eval: evalCode } });
+  const server = createServer({ evaluator: { directSystemReport: evalCode } });
   const client = new Client({ name: "system-info-test", version: "1" });
   const [a, b] = InMemoryTransport.createLinkedPair();
   t.after(async () => {
@@ -21,17 +20,10 @@ async function connect(t, evalCode) {
 for (const includeReport of [undefined, false, true]) {
   test(`MCP system info returns JSON and honors includeReport=${includeReport}`, async (t) => {
     let calls = 0;
-    const client = await connect(t, async (code) =>
-      runInNewContext(`(function () { ${code} })()`, {
-        EncodeJson: JSON.stringify,
-        tools_report: {
-          gather_system_info() {
-            calls++;
-            return systemReport;
-          },
-        },
-      }),
-    );
+    const client = await connect(t, async () => {
+      calls++;
+      return JSON.stringify(systemReport);
+    });
     const tool = (await client.listTools()).tools.find(({ name }) => name === "wshcm_get_system_info");
     assert.ok(tool, "System information tool is registered");
     assert.equal(tool.annotations.readOnlyHint, true);

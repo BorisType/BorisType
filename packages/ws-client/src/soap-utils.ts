@@ -192,23 +192,32 @@ function findElement(obj: unknown, key: string): unknown {
   return undefined;
 }
 
+/** Protocol fields must be unique, including when XML prefixes differ. */
+function protocolChild(parent: Record<string, unknown>, local: string) {
+  const matches = children(parent).filter(([name]) => name.split(":").at(-1) === local);
+  if (matches.length > 1 || Array.isArray(matches[0]?.[1]))
+    throw new WshcmException("Unexpected SOAP response: duplicate " + local + " element");
+  return matches[0];
+}
+
 /** Trust the envelope namespace, or HCM's standalone Fault on a SOAP HTTP 500. */
-function responseFault(parsed: unknown, allowStandalone: boolean): unknown {
+function responseBody(parsed: unknown, allowStandalone: boolean) {
   const soapNamespaces = [
     "http://schemas.xmlsoap.org/soap/envelope/",
     "http://www.w3.org/2003/05/soap-envelope",
     "http://www.w3.org/2003/05/soap-envelope/", // Native HCM spelling
   ];
   function child(local: string, scope: Record<string, unknown>[], expected?: string) {
-    for (const [name, value] of Object.entries(scope[0])) {
-      const colon = name.indexOf(":");
-      if (name.startsWith("@_") || name.slice(colon + 1) !== local || !value || typeof value !== "object" || Array.isArray(value)) continue;
-      const declaration = colon < 0 ? "@_xmlns" : `@_xmlns:${name.slice(0, colon)}`;
-      const nested = [value as Record<string, unknown>, ...scope];
-      const namespace = nested.find((element) => Object.hasOwn(element, declaration))?.[declaration];
-      if (typeof namespace === "string" && (expected === undefined ? soapNamespaces.includes(namespace) : namespace === expected)) {
-        return { scope: nested, namespace };
-      }
+    const field = protocolChild(scope[0], local);
+    if (!field) return undefined;
+    const [name, value] = field;
+    if (!value || typeof value !== "object") return undefined;
+    const colon = name.indexOf(":");
+    const declaration = colon < 0 ? "@_xmlns" : `@_xmlns:${name.slice(0, colon)}`;
+    const nested = [value as Record<string, unknown>, ...scope];
+    const namespace = nested.find((element) => Object.hasOwn(element, declaration))?.[declaration];
+    if (typeof namespace === "string" && (expected === undefined ? soapNamespaces.includes(namespace) : namespace === expected)) {
+      return { scope: nested, namespace };
     }
     return undefined;
   }
@@ -216,12 +225,13 @@ function responseFault(parsed: unknown, allowStandalone: boolean): unknown {
   const root = parsed as Record<string, unknown>;
   if (allowStandalone && root.Fault && typeof root.Fault === "object") {
     const fault = root.Fault as Record<string, unknown>;
-    if (Object.keys(fault).length === 2 && typeof fault.faultcode === "string" && typeof fault.faultstring === "string") return fault;
+    if (Object.keys(fault).length === 2 && typeof fault.faultcode === "string" && typeof fault.faultstring === "string") return { fault };
   }
   const envelope = child("Envelope", [root]);
   if (!envelope) return undefined;
   const body = child("Body", envelope.scope, envelope.namespace);
-  return body && child("Fault", body.scope, envelope.namespace)?.scope[0];
+  if (!body) return undefined;
+  return { fault: child("Fault", body.scope, envelope.namespace)?.scope[0], data: body.scope[0] };
 }
 
 /** Extract direct XML element children, excluding attributes and text. */
@@ -293,16 +303,21 @@ export function parseResponse(responseText: string, allowStandaloneFault = false
   } catch (error) {
     throw new WshcmException(`Malformed SOAP XML: ${error instanceof Error ? error.message : String(error)}`);
   }
-  const soapFault = responseFault(parsed, allowStandaloneFault);
-  const fault = soapFault ?? findElement(parsed, "Fault");
-  if (fault && typeof fault === "object") {
-    const Fault = soapFault ? WshcmSoapFault : WshcmException;
-    throw new Fault(`ERR: (${findElement(fault, "faultcode") ?? "UNKNOWN"}) ${findElement(fault, "faultstring") ?? "Unknown error"}`);
+  const body = responseBody(parsed, allowStandaloneFault);
+  const fault = body?.fault;
+  if (fault) {
+    throw new WshcmSoapFault(
+      `ERR: (${findElement(fault, "faultcode") ?? "UNKNOWN"}) ${findElement(fault, "faultstring") ?? "Unknown error"}`,
+    );
   }
-  const resultData = findElement(parsed, "ResultData");
-  if (!resultData || typeof resultData !== "object" || Array.isArray(resultData))
-    throw new WshcmException("Unexpected response: ResultData element not found");
-  const result = Object.entries(resultData).find(([name]) => name.split(":").at(-1) === "Result")?.[1];
-  if (result === undefined) throw new WshcmException("Unexpected response: Result element not found");
+  function required(parent: unknown, local: string): unknown {
+    if (parent && typeof parent === "object" && !Array.isArray(parent)) {
+      const field = protocolChild(parent as Record<string, unknown>, local);
+      if (field) return field[1];
+    }
+    throw new WshcmException("Unexpected SOAP response: expected one " + local + " element");
+  }
+  const response = required(body?.data, "CallMethodResponse");
+  const result = required(required(response, "ResultData"), "Result");
   return parseResultValue(result);
 }

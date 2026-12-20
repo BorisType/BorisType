@@ -22,7 +22,7 @@ const operations = [
   { op: "upsertPage", id: "details", set: { title: "Детали" } },
   { op: "upsertField", name, set },
 ];
-const wire = (data) => JSON.stringify(JSON.stringify(data));
+const wire = JSON.stringify;
 
 test("deleting an access-restricted page or template requires an administrator", () => {
   const native = readFileSync(new URL("../resources/custom-field-definitions.bs", import.meta.url), "utf8");
@@ -50,10 +50,9 @@ test("deleting an access-restricted page or template requires an administrator",
 
 function api(handler) {
   return new WshcmApi({
-    eval: async (code) => {
-      const invocation = code.match(/ParseJson\(\s*('[\s\S]*')\s*\)\)\)\);\s*$/);
-      assert.ok(invocation, "expected a literal native request");
-      return handler(JSON.parse(runInNewContext(invocation[1])));
+    directPlatformCall: async (route, request) => {
+      assert.equal(route, "custom-fields");
+      return handler(request);
     },
   }).customFields;
 }

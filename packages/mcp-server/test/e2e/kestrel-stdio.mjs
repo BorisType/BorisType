@@ -17,8 +17,8 @@ assert.notEqual(second.transportId, first.transportId);
 
 const stand = localStand();
 const helpers = stand.evaluators();
-const old = stand.createClient();
-const newer = stand.createClient({ entry: resolve(checkout, "packages/mcp-server/build/cli.js") });
+const old = stand.createClient({ args: ["--transport-install", "auto"] });
+const newer = stand.createClient({ args: ["--transport-install", "auto"], entry: resolve(checkout, "packages/mcp-server/build/cli.js") });
 const docker = (cmd) => execFileSync("docker", [cmd, stand.container], { timeout: 60000 });
 
 async function ready() {

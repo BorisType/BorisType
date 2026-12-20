@@ -1,11 +1,8 @@
-import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { templateData, templateZones, vertical, container } from "./template-links.js";
-import { buildScript } from "./load.js";
 import { objectIdSchema as id } from "./object-id.js";
 import type { WshcmEvaluator } from "./types.js";
 
-const script = readFileSync(new URL("../../resources/object-links.bs", import.meta.url), "utf8");
 const maxOffset = 1_000_000;
 const sources = z
   .array(id)
@@ -74,11 +71,7 @@ export async function objectLinks(
     targetId,
     ...(input.includePageMembers ? { includePageMembers: true } : {}),
   };
-  const wire = evaluator.directObjectRead
-    ? await evaluator.directObjectRead("object_links", request)
-    : await evaluator.eval(buildScript(script + "\nreturn EncodeJson(BtObjectLinks('${request}'));", { request: JSON.stringify(request) }));
-  if (typeof wire !== "string" || wire.length > 1600000) throw new Error("Invalid object links response");
-  const json = evaluator.directObjectRead ? wire : JSON.parse(wire);
+  const json = await evaluator.directObjectRead("object_links", request);
   if (typeof json !== "string" || Buffer.byteLength(json) > 262144) throw new Error("Invalid object links response size");
   const page = response.parse(JSON.parse(json));
   const ids = page.sourceIds;

@@ -1,8 +1,8 @@
 # @boristype/ws-client
 
-SDK для WebSoft HCM на Node.js 24 и новее. По умолчанию SDK, CLI и MCP используют Kestrel. Требуются HCM с .NET 9 и полный администратор. При первом обращении SDK проверяет серверный комплект. Даже чтение может установить его через административный SOAP.
+SDK для WebSoft HCM на Node.js 24.24.0 и новее. Все операции используют Kestrel. Требуются HCM с .NET 9 и полный администратор. SOAP нужен только установщику серверного комплекта.
 
-Для общей ноды задайте `transportInstall: "manual"`. Проверить наличие комплекта без установки можно через `client.getTransportStatus()`. Для явной установки вызовите `client.installKestrel()`. При `restart_required` перезапустите ноду перед использованием. При ошибке Kestrel клиент не переключается на SOAP. Для прежнего режима укажите `transport: "soap"`.
+Для общей ноды задайте `transportInstall: "manual"`. Проверить наличие комплекта без установки можно через `client.getTransportStatus()`. Для явной установки вызовите `client.installKestrel()`. При `restart_required` перезапустите ноду перед использованием. При ошибке Kestrel клиент не переключается на SOAP.
 
 ```sh
 npm install @boristype/ws-client@next
@@ -10,20 +10,20 @@ npm install @boristype/ws-client@next
 
 Публичные exports:
 
-| Export                                         | Назначение                                                              |
-| ---------------------------------------------- | ----------------------------------------------------------------------- |
-| `WshcmClient`                                  | Подключение и `callMethod(object, method, args)` через Kestrel или SOAP |
-| `WshcmApi`                                     | Файлы, XML объекты, XQuery, запуск агентов и сведения о стенде          |
-| `WshcmObjectError`                             | Ошибки операций с документами с полем `.details`                        |
-| `WshcmObjectDeleteError`, `WshcmRunAgentError` | Ошибки удаления и запуска с известным ID, фазой и статусом              |
-| `wshcmSchemas`                                 | Входные schemas общего SDK                                              |
-| `Evaluator`                                    | Временный серверный модуль для выполнения BorisScript                   |
-| `WshcmDownloader`                              | Скачивание файлов и каталогов HCM по чанкам                             |
-| `WshcmUploader`                                | Пакетная загрузка файлов через серверные BS resources                   |
-| `WshcmRequestError`, `UnauthorizedError`       | Ошибки HTTP, сети, timeout и аутентификации                             |
-| `WshcmSoapFault`, `WshcmException`             | SOAP fault с серверной диагностикой и общая ошибка SDK                  |
-| `WshcmDispatchError`                           | Ошибка evaluator с признаком отправки кода                              |
-| `renderRequest`, `parseResponse`               | Низкоуровневая сериализация SOAP                                        |
+| Export                                         | Назначение                                                     |
+| ---------------------------------------------- | -------------------------------------------------------------- |
+| `WshcmClient`                                  | Подключение, проверка статуса и установка Kestrel              |
+| `WshcmApi`                                     | Файлы, XML объекты, XQuery, запуск агентов и сведения о стенде |
+| `WshcmObjectError`                             | Ошибки операций с документами с полем `.details`               |
+| `WshcmObjectDeleteError`, `WshcmRunAgentError` | Ошибки удаления и запуска с известным ID, фазой и статусом     |
+| `wshcmSchemas`                                 | Входные schemas общего SDK                                     |
+| `Evaluator`                                    | Прямые операции Kestrel и выполнение BorisScript               |
+| `WshcmDownloader`                              | Скачивание файлов и каталогов HCM по чанкам                    |
+| `WshcmUploader`                                | Пакетная загрузка файлов через серверные BS resources          |
+| `WshcmRequestError`, `UnauthorizedError`       | Ошибки HTTP, сети, timeout и аутентификации                    |
+| `WshcmSoapFault`, `WshcmException`             | SOAP fault с серверной диагностикой и общая ошибка SDK         |
+| `WshcmDispatchError`                           | Ошибка с признаком отправки операции                           |
+| `renderRequest`, `parseResponse`               | Низкоуровневая сериализация SOAP                               |
 
 Типы опций экспортируются вместе с JavaScript declarations. Минимальный пример
 для доверенного тестового стенда, с реквизитами из environment:
@@ -52,38 +52,16 @@ try {
 
 Перед запуском задать `WSHCM_HOST`, `WSHCM_USERNAME`, `WSHCM_PASSWORD`.
 У учётной записи должны быть права на соответствующие серверные методы.
-Evaluator создаёт временный `.bs` файл на сервере и исполняет переданный код;
-использовать только доверенный код и закрывать evaluator после работы.
-`close()` возвращает false, если очистка не удалась.
 
-Клиент сохраняет строковые SOAP значения, включая whitespace, CR/LF и текст,
-похожий на числа; явный `VALUE-TYPE` по-прежнему влияет на преобразование.
-Ограничения чисел/SQL/XML целевой платформы этим не устраняются. HTTP timeout
-не отменяет выполняемый серверный код и не гарантирует rollback: операции
-с изменениями нельзя автоматически повторять после неизвестного результата.
+## Подключение и совместимость
 
-### Таймауты и состояние evaluator
+Удалите `transport: "soap"`. При первом обращении SDK проверяет поколение, а в режиме `auto` при его отсутствии запускает установку. `client.initialize()` позволяет сделать это заранее. После установки все рабочие вызовы идут по маршрутам `/api/boristype/builds/<transportId>/`.
 
-`WshcmRequestOptions.timeoutMs` ограничивает один HTTP-запрос целиком,
-включая получение тела ответа. Опции принимают `client.initialize(options)`,
-`client.callMethod(lib, method, args, options)` и
-`evaluator.initialize` / `eval` / `probe` / `close`. Без индивидуального
-deadline действует настроенный `requestTimeout`, по умолчанию 30000 мс
-socket timeout.
+Метод `client.callMethod` удалён. Для типовых задач используйте методы `WshcmApi`, для доверенного серверного кода — `api.execute({ code })`. Методы `evaluator.eval`, `evalExpr` и `evalCode` используют тот же `POST execute`. Клиент не публикует временный модуль. `initialize` и `probe` проверяют готовность, `close` сохранён для совместимости и не отправляет запросов. Для собственного `WshcmEvaluator` реализуйте `directFileCall`, `directSystemReport`, `directObjectRead` и `directPlatformCall`.
 
-В `WshcmRequestError.kind` доступны `authentication` (HTTP 401/403),
-`http`, `network` и `timeout`. У HTTP-ошибок есть `statusCode`.
-Валидный SOAP Fault сохраняет серверную диагностику, в том числе при
-HTTP 500. Если вызывающий код использует свой evaluator, он может передать
-`WshcmDispatchError` с `dispatched: false` для однозначного сбоя подготовки.
-Одиночный execute или XML write тогда сообщает, что отправки не было.
-Причины ошибок и результаты уже подтверждённых шагов сохраняются.
+`requestTimeout` по умолчанию задаёт 30 000 мс ожидания активности сокета. Для `client.initialize`, `getTransportStatus`, `installKestrel` и `evaluator.eval` можно задать `{ timeoutMs }` на каждый HTTP-запрос. Потеря ответа после отправки не означает отмену операции. Перед повтором проверьте её последствия.
 
-`await evaluator.probe(options)` проверяет только собственную библиотеку
-кодом `return 1;`. `evaluator.initialize({ force: true, timeoutMs })`
-загружает её снова по прежнему URL. Клиент SDK управляет подготовкой и
-очисткой самостоятельно. Если результат загрузки потерян, `close` всё
-равно пытается удалить возможно созданную библиотеку.
+`renderRequest` и `parseResponse` сохранены как чистые функции обработки XML. Только установщик выполняет HTTP-запросы SOAP.
 
 ## Скачать файл или каталог
 
@@ -106,22 +84,19 @@ SDK сохраняет бинарные данные и пустые катал�
 
 ## Общий API
 
-`new WshcmApi(evaluator)` не инициализирует и не закрывает evaluator. Экземпляр
-владеет read grants и сохраняет их только в своей памяти. Методы `files`, `cache` и `inspectResource` требуют Kestrel.
+`new WshcmApi(evaluator)` хранит выданные разрешения на запись в памяти экземпляра.
 
 - `inspectResource({ url, includeContent? })` сравнивает логический ресурс HCM
   и физический файл на ответившей ноде. Чтение может заполнить SQL-хранилище.
 - `cache.page({ id, evict? })` и `cache.document({ id, refresh? })` сверяют кеш
   на одной ноде. Для удаления копии страницы передайте точный `cacheId` в `evict`,
-  для обновления копии документа укажите `refresh: true`. Если выбран SOAP,
-  проверки завершаются ошибкой до отправки запроса, а попытка изменения кеша
-  возвращает `status: "not_attempted"`. При `unknown` проверьте результат на той же ноде.
+  для обновления копии документа укажите `refresh: true`. При `unknown` проверьте результат на той же ноде.
 - `files.read/write/edit/list/delete/mkdir/move/info/search(input)` — физические
   серверные файлы. `read` возвращает content/hash/координаты и readToken;
   `edit` требует прочитанные диапазоны, overwrite — полное чтение. Token другого
   экземпляра API не принимается. Ограничения совпадают с файловыми MCP tools.
 - `files.readText/writeText/editText(input)` обслуживают разовые файловые команды CLI. Для `editText` и `writeText` в режиме `overwrite` можно передать `expectedSha256` исходных байтов.
-- `objects.copy({id})` копирует документ штатным способом и возвращает `{id}` с новым десятичным ID. Копирование поддерживают SOAP и Kestrel.
+- `objects.copy({id})` копирует документ штатным способом и возвращает `{id}` с новым десятичным ID.
 - `pageTypes.copy({id, code, name?})` копирует тип страницы вместе с элементами шаблонов, как в редакторе `/lpe`. Нужен свободный код. Метод возвращает `{id}` с ID новой страницы.
 - `objects.getForm/get/save/patch(input)` — раскрытая XMD и XML объектов. ID
   передаётся строкой, replace и patch требуют token полного чтения. `.details` у `WshcmObjectError`
@@ -145,7 +120,7 @@ SDK сохраняет бинарные данные и пустые катал�
   При `wait_timeout` поток может продолжать работу.
 - `xquery({query,maxRows?})` возвращает typed `XQueryResult`: integer как bigint,
   real как number, XML-поля проецируются на сервере. SQL префикс передаётся без
-  read-only проверки. Через SOAP запросы работают без подготовки DLL.
+  read-only проверки.
 - `systemInfo({includeReport?})` возвращает `SystemInfoResult`: сводку версий
   и настроек стенда, при `includeReport: true` — также полный штатный отчёт.
   Параметр по умолчанию `{}`. Контракт описан ниже.
@@ -263,7 +238,7 @@ try {
 }
 ```
 
-В режиме Kestrel все методы `api.packages` обращаются к `/api/boristype/builds/<transportId>/packages`. SOAP и Kestrel работают с одним документом схем в HCM. Оба транспорта возвращают ревизию при чтении и позволяют проверить квитанцию по `operationId` под той же учётной записью.
+Методы `api.packages` используют `POST packages`. Для проверки квитанции используйте `operationId` под той же учётной записью. Сервер проверяет SHA-256 архива при завершении загрузки, перед просмотром и перед импортом.
 
 `packageSchemas` — экспортируемые strict Zod input schemas. Методы используют один
 контракт с десятью MCP tools (`wshcm_list_package_schemas`, `wshcm_get_package_schema`,
@@ -296,7 +271,7 @@ missingIds/missingCount и artifact с artifactId/localPath/mimeType/sizeBytes/s
 при прямом экспорте и экспорте сохранённой схемы.
 Файлы живут на **машине SDK**, в `~/.boristype/package-artifacts`, переживают сеанс;
 handle действует 24 часа. Абсолютный каталог можно задать через
-`new WshcmPackages(evaluator, { artifactDirectory })` или через третий аргумент
+`new WshcmPackages(evaluator, { artifactDirectory })` или через второй аргумент
 `new WshcmApi(evaluator, { artifactDirectory })`.
 У служебного снимка свой срок действия handle. Для передачи используйте отдельный ZIP по `file.path`, по умолчанию `~/.boristype/shared/packages/<operationId>.zip`.
 
@@ -364,7 +339,6 @@ const { report } = await api.systemInfo({ includeReport: true });
 При `transport: "kestrel"` SDK проверяет версию компонента при первом обращении и получает штатный отчёт запросом к
 `/api/boristype/builds/<transportId>/system/info` и может работать сразу после `createEvaluator()`.
 Компонент проверяет полный административный доступ на каждом запросе.
-Оба транспорта используют один разборщик сводки в SDK.
 
 Маршрут `/api/boristype/builds/<transportId>/` выбирает весь комплект серверных инструментов. `getBundledKestrelIdentity()` возвращает ожидаемые `transportId` и `buildId`. Первый вычисляется при сборке, второй соответствует MVID DLL. SDK уже содержит оба значения. Клиенты с разными комплектами работают на одной ноде независимо. Вызов `client.getTransportStatus()` проверяет свой маршрут без установки. При отсутствии поколения он возвращает ошибку с HTTP 404, при отключении администратором — 410.
 
@@ -372,7 +346,7 @@ const { report } = await api.systemInfo({ includeReport: true });
 
 В `runtime` статуса входят `installed`, `loaded` и `disabled` для поколений транспорта, `loader.active` и `loader.installed` для ревизий загрузчика. При `registration: "hot"` перезапустите ноду при ближайшей возможности. Если загрузчик обновлён на диске, `restart` меняется на `"required"`. Обработчик `onRestartRecommended(reason)` получает `"recommended"` или `"required"`, когда запрошенное поколение уже доступно. Если клиент завершился ошибкой `restart_required` до отправки операции, перезапустите ноду и повторите команду.
 
-Локальные BS и инициализаторы выполняются через штатный RPC с временным evaluator. Закрывайте его в `finally` через `await evaluator.close()`.
+Инициализаторы проекта и локальные скрипты выполняются через `POST execute` под учётной записью запроса.
 
 Типы `SystemInfoSummary` и `SystemInfoResult` экспортируются из пакета.
 
@@ -380,10 +354,9 @@ const { report } = await api.systemInfo({ includeReport: true });
 текст без дополнительной очистки, включая конфигурации INI/XML/Global Settings;
 это ещё не формализованный JSON конфигураций. CRLF/CR/LF защищены JSON carrier.
 Отчёт ограничен 256 KiB UTF-8 и отклоняется целиком при превышении, в том числе
-при запросе одной сводки. Неподдерживаемый SOAP carrier даёт ошибку.
+при запросе одной сводки.
 Лимит проверяется после сбора отчёта и не ограничивает работу самого сборщика.
-DLL не подготавливается, автоматических повторов нет; это сведения ответившего
-процесса, без гарантии единого снимка всего кластера.
+Автоматических повторов нет. Это сведения ответившего процесса, снимок всего кластера не гарантируется.
 
 Проверено на Linux C HCM 2025.2.1333 / PostgreSQL 16; другие версии, локализации
 заголовка и ОС требуют проверки. Настройки стенда не изменяются.
@@ -397,7 +370,7 @@ const result = await api.execute({
 // { ok: true, value: { name: "hello" } }
 ```
 
-Передайте серверный BorisScript и используйте `return` для результата. Документ проецируется по `TopElem`, в том числе внутри массива или объекта. Как и в XQuery, скалярное XML-поле даёт своё значение, вложенные элементы — объект, повторяющиеся — массив. Имя корня, атрибуты и смешанный текст теряются при такой проекции. Чтобы получить XML-текст, верните `doc.TopElem.GetXml()`. Эта обработка относится к `api.execute`. У низкоуровневого `evaluator.eval` свой контракт RPC.
+Передайте серверный BorisScript и используйте `return` для результата. Документ проецируется по `TopElem`, в том числе внутри массива или объекта. Как и в XQuery, скалярное XML-поле даёт своё значение, вложенные элементы — объект, повторяющиеся — массив. Имя корня, атрибуты и смешанный текст теряются при такой проекции. Чтобы получить XML-текст, верните `doc.TopElem.GetXml()`. Та же проекция действует для `evaluator.eval`. Этот метод принимает до 4 МиБ исходного кода, возвращает значение напрямую и выбрасывает исключение при ошибке.
 
 Успешный ответ имеет поля `{ok:true,value}`. В Node.js integer сохраняется как `bigint`, real как `number`, дата как ISO-строка. Строки сохраняют CRLF, CR и LF. SDK различает `null` и `undefined`. Штатные сообщения скрипта остаются в журнале HCM.
 
@@ -410,9 +383,7 @@ const result = await api.execute({
 ## Файлы и переход с SOAP
 
 `WshcmApi.files` использует обработчик `/files` в составе
-`BorisType.CliTransport.<transportId>.dll`. В режиме SOAP файловые методы
-возвращают ошибку до отправки запроса. `WshcmUploader`, `WshcmDownloader` и
-`api.logs` по-прежнему поддерживают SOAP.
+`BorisType.CliTransport.<transportId>.dll`. Через тот же маршрут работают `WshcmUploader`, `WshcmDownloader` и `api.logs`.
 
 Отдельная `BorisType.FileSystem.dll`, `api.runtime`, типы её состояния и
 `WshcmRuntimeError` удалены. Проверяйте поколение через `client.getTransportStatus()`.
@@ -427,38 +398,7 @@ const result = await api.execute({
 
 ## Типы и совместимость
 
-**Несовместимое изменение:** все SOAP `integer`, включая небольшие значения,
-возвращаются как `bigint`. Для integer-аргумента используйте `42n`; `42` всегда
-передаётся как `real`. Диапазон integer — `-9223372036854775808n`…`9223372036854775807n`.
-Отрицательные значения, включая `-7n`, пригодны для повторной передачи на вход.
-
-| HCM / SOAP  | JavaScript                      | Примечание                                               |
-| ----------- | ------------------------------- | -------------------------------------------------------- |
-| `integer`   | `bigint`                        | Точный signed int64                                      |
-| `real`      | `number`                        | Известная потеря точности в серверном SOAP-сериализаторе |
-| `string`    | `string`                        | Без угадывания чисел по тексту                           |
-| `bool`      | `boolean`                       | `true` / `false`                                         |
-| `null`      | `null`                          | Отличается от `undefined`                                |
-| `undefined` | `undefined`                     | Сохраняется и во вложенных значениях                     |
-| `Array`     | `WshcmValue[]`                  | Пустые, одиночные и смешанные массивы                    |
-| `Object`    | `{ [key: string]: WshcmValue }` | Обычные записи, рекурсивно                               |
-| XML / date  | Явная ошибка в общем кодеке     | Для XQuery есть отдельная проекция                       |
-
-`NaN`, `Infinity`, `-Infinity`, `-0` поддерживаются как real. Однако точный
-round-trip произвольного `number` не гарантируется: на Linux C HCM 2025.2.1333
-`1.2345678901234567` возвращается как `1.2345678901`, а `1e-100` — как `0`.
-
-`callMethod<T>(lib, method, args)` сохраняет generic API. `T` — утверждение типа
-вызывающим кодом, без runtime-конверсии или проверки. Используйте `bigint` в
-ожидаемых типах integer-полей. Значения можно передавать обратно с теми же типами
-в пределах поддерживаемого домена; идентичность объектов не сохраняется.
-
-Записи на входе должны иметь собственные enumerable data properties с допустимыми
-XML-именами без namespace-префикса. Имена с пробелами, `:`, XML markup,
-accessors, symbols, class instances, Date, Map, циклы, sparse arrays и пользовательские
-свойства массивов отвергаются. Ответ сохраняет namespace-префиксы, но такие ключи
-нельзя повторно отправить без явного преобразования. Строки должны состоять из
-допустимых XML 1.0 символов. Некорректные typed responses дают явную ошибку.
+`execute` и `xquery` возвращают целые числа как `bigint`. Вещественные числа приходят как `number` с точностью сериализации HCM. Например, Linux C-runtime HCM 2025.2.1333 передал `1.2345678901234567` как `1.2345678901`. `undefined` и `null` различаются. Строки сохраняют CR/LF. Даты проецируются в строки ISO. См. [правила преобразования и пределы](https://boristype.github.io/BorisType/reference/ws-client-values).
 
 ## XQuery
 
@@ -474,7 +414,7 @@ accessors, symbols, class instances, Date, Map, циклы, sparse arrays и п�
 ```
 
 `WshcmApi.xquery({ query, maxRows? })` возвращает тот же typed результат.
-Альтернатива для собственного evaluator: `executeXQuery({ eval }, query, options)`.
+Можно вызвать `executeXQuery(evaluator, query, options)` с той же сессией.
 Каталожные/SQL XML-строки проецируются на сервере по фактическим типам полей.
 Клиент получает обычные записи с `bigint`/`number`, вложенные структуры и массивы;
 полный XML API не создаётся. Повторяющиеся имена становятся массивами, schema multi
@@ -493,7 +433,7 @@ complex-поля становятся записями. Native date превра
 Запрос передаётся без изменений, включая `sql:`. Вызов не гарантирует чтение,
 идемпотентность, откат или ограничение работы БД; timeout не гарантирует отмену.
 Автоматических повторов нет. SQL→XML может терять отрицательные integer и смешивать
-NULL с пустой строкой ещё до SOAP. Для signed SQL-значений на проверенном Linux C/PG
+NULL с пустой строкой ещё до сериализации ответа. Для signed SQL-значений на проверенном Linux C/PG
 используйте, например, `CAST(-7 AS VARCHAR(32))`.
 
 MCP отдельно преобразует безопасные `bigint` в JSON number, остальные — в decimal

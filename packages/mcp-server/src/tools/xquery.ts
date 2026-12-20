@@ -11,7 +11,7 @@ export function registerXQueryTool(server: McpServer, api: WshcmApi): void {
     {
       description:
         "Query an HCM catalog by its registered name (see wshcm_list_object_types), or pass SQL with the sql: prefix. Returns rows, returnedRows, truncated and limitReason. Default maxRows=100, max 1000, output up to 256 KiB. Narrow the query itself to limit database work. " +
-        "Safe integers are JSON numbers, larger integers exact decimal strings. Pass exact IDs as strings to wshcm_get_object for full XML. SOAP real formatting can lose precision. Nonfinite reals cause an error. On Linux C/PostgreSQL, cast signed integers to text in SQL to preserve negatives. SQL NULL and empty text may coincide. " +
+        "Safe integers are JSON numbers, larger integers exact decimal strings. Pass exact IDs as strings to wshcm_get_object for full XML. Nonfinite reals cause an error. On Linux C/PostgreSQL, cast signed integers to text in SQL to preserve negatives. SQL NULL and empty text may coincide. " +
         "Queries run unchanged with the connected account and can modify data. Timeout does not guarantee cancellation. Verify effects before retrying a mutation.",
       inputSchema: wshcmSchemas.xquery,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },

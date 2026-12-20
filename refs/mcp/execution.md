@@ -2,9 +2,7 @@
 
 Контракт: [SDK](../../packages/ws-client/README.md#выполнение-borisscript),
 [MCP](../../packages/mcp-server/README.md#выполнение-серверного-borisscript).
-`WshcmApi.execute({code})` использует существующий evaluator, MCP tool
-`wshcm_execute` отвечает за JSON presentation и `isError`.
-Компилятор TS→BS и managed file runtime не участвуют.
+`WshcmApi.execute({code})` и `Evaluator.eval` используют [прямой маршрут Kestrel](transport-and-lifecycle.md). За представление результата в MCP отвечает `wshcm_execute`. На 2026-12-20 сценарии `test/e2e/execute.mjs` и `test/e2e/values.mjs` прошли на Linux C-runtime 2025.2.1333. Подтверждены границы signed int64, сохранение CR/LF, различие `undefined` и `null` в SDK и завершение кода после таймаута клиента.
 
 ## Значения String и Date на Linux HCM 2025.2.1333
 
@@ -34,7 +32,7 @@ Kestrel получил номер 2. Проверка из #123 с v1 и нов�
 ## Решение и границы
 
 Запрос нужен для библиотечных вызовов и небольших диагностических скриптов.
-Код передаётся строковым литералом в native `eval`. Значение из `return`
+Код приходит аргументом `BtExecuteJson` и передаётся в native `eval`. Значение из `return`
 попадает в ответ. Внешний try/catch получает исключения из пользовательского кода.
 Исполнение и последующая проекция значения имеют разные фазы ошибок.
 Штатные `alert` и журналы библиотек читаются отдельно на соответствующей ноде.
@@ -59,18 +57,14 @@ Nonfinite real в MCP даёт ошибку представления.
 и 48 000 символами внутреннего представления. Предел итогового ответа —
 256 KiB UTF-8. Платформа проверяет объём после вычисления значения.
 
-Как и у [system info](system-info.md#carrier-и-границы), native EncodeJson/SOAP
-не аттестован для произвольных C0 controls; неподдерживаемый binary carrier
-даёт явную ошибку, не обход codec.
+Как и у [system info](system-info.md#carrier-и-границы), произвольные управляющие символы требуют отдельной проверки. Для `Real('1.2345678901234567')` на Linux C-runtime результат совпал с `EncodeJson` внутри HCM и составил `1.2345678901`. [Источники и ограничения](../../docs/reference/ws-client-values.md).
 
 Выполнение имеет права аккаунта и доступ к серверным API, не изолирует код
 и не наследует readToken ограничения файлового API. Это намеренно произвольное
 выполнение, с readOnly=false/destructive=true/idempotent=false hints.
 Не добавлены retry, rollback, jobs/cancellation или timeout как server kill.
 Обычный transport timeout остаётся настройкой клиента, без нового input флага.
-Общий evaluator lifecycle сохраняется; native runner ожидает подтверждения
-завершения своей bounded timeout-пробы до удаления её файлов/evaluator.
-Общий shutdown при произвольном in-flight SOAP остаётся существующим долгом.
+Приёмочный сценарий дожидается завершения ограниченного скрипта после таймаута до удаления тестовых файлов.
 
 ## Журналы сервера и балансировка
 

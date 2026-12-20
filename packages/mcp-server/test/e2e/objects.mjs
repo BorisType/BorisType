@@ -9,7 +9,7 @@ test("XML object MVP through CLI/stdio/Kestrel on an exclusive local stand", { t
   const baseline = new Set(stand.evaluators());
   const { client, transport } = stand.createClient();
   const independent = new WshcmClient({
-    transport: "soap",
+    transportInstall: "manual",
     host: stand.host,
     port: 80,
     username: process.env.WSHCM_E2E_USERNAME,
@@ -17,19 +17,7 @@ test("XML object MVP through CLI/stdio/Kestrel on an exclusive local stand", { t
     overHttps: false,
     requestTimeout: 35000,
   });
-  let ownedEvaluatorName;
   let independentReady = false;
-  const callMethod = independent.callMethod.bind(independent);
-  independent.callMethod = (library, method, args) => {
-    if (library === "tools" && method === "put_url_text_server") {
-      // Capture the exact owned URL before upload, including a lost acknowledgement.
-      const match = /^x-local:\/\/wt\/(unsafe_eval_[a-zA-Z0-9]{32}\.bs)$/.exec(args[0]);
-      assert.ok(match, "Unexpected independent evaluator upload URL");
-      assert.ok(!baseline.has(match[1]), "Refusing to own a pre-existing evaluator");
-      ownedEvaluatorName = match[1];
-    }
-    return callMethod(library, method, args);
-  };
   const evaluator = independent.createEvaluator();
   const ownedIds = new Set();
   const marker = `bt-xml-e2e-${randomUUID()}`;
@@ -58,26 +46,11 @@ test("XML object MVP through CLI/stdio/Kestrel on an exclusive local stand", { t
         t.diagnostic(`Independent object cleanup: ${id}, rows=0, trash=0, opened=false`);
       }
     } finally {
-      try {
-        if (independentReady) assert.equal(await evaluator.close(), true, "Independent evaluator cleanup");
-      } finally {
-        try {
-          if (ownedEvaluatorName && stand.evaluators().includes(ownedEvaluatorName)) {
-            stand.removeEvaluator(ownedEvaluatorName);
-            t.diagnostic("Recovered exact owned independent evaluator after incomplete initialization/cleanup");
-          }
-        } finally {
-          await client.close();
-          assert.deepEqual(
-            stand.evaluators().filter((name) => !baseline.has(name)),
-            [],
-            "CLI/evaluator debris after close",
-          );
-        }
-      }
+      await evaluator.close();
+      await client.close();
+      assert.deepEqual(new Set(stand.evaluators()), baseline);
     }
   });
-  await independent.initialize();
   await evaluator.initialize();
   independentReady = true;
   await client.connect(transport, { timeout: 35000 });

@@ -83,12 +83,12 @@ function componentEvaluator(component, runtime, initialized = true) {
     StrLeftCharRange: (s, n) => s.slice(0, n),
     ...(runtime && { bt: runtime }),
   };
-  // Model the remote evaluator's result boundary, including opaque SOAP faults.
+  // Model the remote evaluator's result boundary, including transport faults.
   const execute = async (code) => {
     try {
       return runInNewContext(`(function () { ${code} })()`, context);
     } catch {
-      throw Error("SOAP fault");
+      throw Error("transport fault");
     }
   };
   return { eval: execute, evalCode: execute };

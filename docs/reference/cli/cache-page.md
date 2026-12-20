@@ -2,7 +2,7 @@
 
 Проверить кеш WTLP на выбранной ноде. Без `--evict` команда только сравнивает данные.
 
-Требуется [Kestrel](../../guides/kestrel.md). Если в проекте выбран SOAP, добавьте `--transport kestrel`.
+Требуется [Kestrel](../../guides/kestrel.md). Для проверки без установки используйте `btc transport status`.
 
 ```sh
 btc cache page 6873392342463553796 --json

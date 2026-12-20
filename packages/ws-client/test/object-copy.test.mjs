@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+const library = readFileSync(new URL("../resources/kestrel/release/spxml/objects.bs", import.meta.url), "utf8");
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
@@ -59,11 +61,17 @@ function platform({ fields, allowed = true, boundId = copyId, saveError } = {}) 
       };
     },
   };
-  const api = new WshcmApi({ eval: async (code) => runInNewContext("(function(){" + code + "})()", globals) });
+  const api = new WshcmApi({
+    directPlatformCall: async (route, input) => {
+      assert.equal(route, "objects/mutate");
+      assert.equal(input.mode, "copy");
+      return runInNewContext(library + "\nBtCopyHttpObject(input.id)", { ...globals, input });
+    },
+  });
   return { api, record, saved, calls };
 }
 
-test("SOAP copy preserves fields and references, clears is_std when present and binds a fresh exact ID", async () => {
+test("copy preserves fields and references, clears is_std when present and binds a fresh exact ID", async () => {
   for (const fields of [{ is_std: true }, {}]) {
     const { api, saved, record, calls } = platform({ fields });
     assert.deepEqual(await api.objects.copy({ id: sourceId }), { id: copyId });
@@ -103,9 +111,9 @@ test("copy preserves candidate identity on native save error without retry", asy
   assert.equal(calls.filter(([op]) => op === "save").length, 1);
 });
 
-test("SOAP authentication rejection reports that no copy was attempted", async () => {
+test("authentication rejection reports that no copy was attempted", async () => {
   const api = new WshcmApi({
-    eval: async () => {
+    directPlatformCall: async () => {
       throw new UnauthorizedError("Unauthorized", 401);
     },
   });
@@ -121,7 +129,7 @@ test("direct copy uses one mutation and reports a lost or inconsistent response 
   let calls = 0;
   let reply = { ok: true, id: copyId, writeStatus: "saved" };
   const api = new WshcmApi({
-    eval: () => assert.fail("Unexpected SOAP fallback"),
+    eval: () => assert.fail("Unexpected fallback"),
     async directPlatformCall(route, request) {
       calls++;
       assert.equal(route, "objects/mutate");

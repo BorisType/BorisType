@@ -1,21 +1,25 @@
-// Render the same projection and row bounds as the SOAP helper into an installed Datex function.
+// Both installed functions use the same typed value projection.
 import { readFile, writeFile } from "node:fs/promises";
 
 const resources = new URL("../../../../ws-client/resources/", import.meta.url);
 const template = await readFile(new URL("xquery.bs", resources), "utf8");
 const projection = await readFile(new URL("value-projection.bs", resources), "utf8");
+const execute = (await readFile(new URL("execute.bs", resources), "utf8")).replace("${projectionSource}", () => projection);
 const parts = { queryLiteral: "query", maxRows: "limit", projectionSource: projection };
 const body = template.replace(/\$\{(queryLiteral|maxRows|projectionSource)\}/g, (_, key) => parts[key]);
 const library = `function BtQueryJson(query, limit) {
     try {
         var result = BtQueryRows(query, limit);
-        BtQueryJsonValue(result.rows);
+        BtJsonValue(result.rows);
         return EncodeJson(result);
     }
     catch (err) { return EncodeJson({error:StrLeftCharRange(String(err), 2000)}); }
 }
-// Apply JSON-only type tags to the bounded projection after selecting the same rows as SOAP.
-function BtQueryJsonValue(value) {
+function BtExecuteJson(_execSource) {
+${execute}
+}
+// Tag integer, undefined and non-finite real values before JSON serialization.
+function BtJsonValue(value) {
     var kind = DataType(value);
     if (kind == 'integer') return {integer:StrSignedInt(value)};
     if (kind == 'undefined') return {special:'undefined'};
@@ -29,7 +33,7 @@ function BtQueryJsonValue(value) {
     if (kind == 'object') {
         var items = ObjectType(value) == 'JsArray' ? value : value.entries;
         var i;
-        for (i = 0; i < ArrayCount(items); i++) items[i] = BtQueryJsonValue(items[i]);
+        for (i = 0; i < ArrayCount(items); i++) items[i] = BtJsonValue(items[i]);
     }
     return value;
 }

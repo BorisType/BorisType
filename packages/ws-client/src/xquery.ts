@@ -1,7 +1,6 @@
-import { readFileSync } from "node:fs";
 import type { WshcmEvaluator } from "./hcm/types.js";
 import type { WshcmValue } from "./types.js";
-import { projectionSource, projectionDecoder, carrierRecord as record, carrierArray as array } from "./value-projection.js";
+import { projectionDecoder, carrierRecord as record, carrierArray as array } from "./value-projection.js";
 
 /** Options for bounded XQuery results; row limits do not bound database work. */
 export interface XQueryOptions {
@@ -21,7 +20,6 @@ export interface XQueryResult {
   limitReason: "rows" | "output" | null;
 }
 
-const template = readFileSync(new URL("../resources/xquery.bs", import.meta.url), "utf8");
 const maxBytes = 262144;
 
 function invalid(message: string): never {
@@ -29,7 +27,7 @@ function invalid(message: string): never {
 }
 
 /**
- * Execute XQuery once and decode the private typed carrier. Both transports pass the text to native XQuery. Row bounds limit the response, never database work.
+ * Execute XQuery once and decode the private typed carrier. Kestrel passes the text to native XQuery. Row bounds limit the response, never database work.
  * Results are limited to whole rows, depth 32, 10,000 values and 256 KiB of
  * JSON-compatible data. Strings preserve CR/LF; native dates become ISO strings.
  */
@@ -45,27 +43,13 @@ export async function executeXQuery(evaluator: WshcmEvaluator, query: string, op
   }
   const maxRows = options.maxRows === undefined ? 100 : options.maxRows;
   if (!Number.isInteger(maxRows) || maxRows < 1 || maxRows > 1000) throw new TypeError("XQuery maxRows must be an integer from 1 to 1000");
-  let response: unknown;
-  const direct = evaluator.directPlatformCall;
-  if (direct) {
-    const wire = await direct("xquery", { query, maxRows });
-    if (typeof wire !== "string" || Buffer.byteLength(wire, "utf8") > maxBytes * 2) invalid("oversized or invalid carrier");
-    response = JSON.parse(wire);
-    if (record(response, ["error"]) && typeof response.error === "string") throw new Error(response.error.slice(0, 2000));
-  } else {
-    // JSON string syntax is valid BS string syntax; escape line separator literals.
-    const literal = JSON.stringify(query)
-      .replace(/\u2028/g, "\\u2028")
-      .replace(/\u2029/g, "\\u2029");
-    const script = template.replace(/\$\{(queryLiteral|maxRows|projectionSource)\}/g, (_, name: string) =>
-      name === "projectionSource" ? projectionSource : name === "queryLiteral" ? literal : String(maxRows),
-    );
-    response = await evaluator.eval(script);
-  }
+  const wire = await evaluator.directPlatformCall("xquery", { query, maxRows });
+  if (typeof wire !== "string" || Buffer.byteLength(wire, "utf8") > maxBytes * 2) invalid("oversized or invalid carrier");
+  const response: unknown = JSON.parse(wire);
+  if (record(response, ["error"]) && typeof response.error === "string") throw new Error(response.error.slice(0, 2000));
   if (!record(response, ["rows", "returnedRows", "truncated", "limitReason"])) invalid("expected the result envelope");
   const { rows: carrier, returnedRows, truncated, limitReason } = response;
-  if (!array(carrier) || carrier.length > maxRows || returnedRows !== (direct ? carrier.length : BigInt(carrier.length)))
-    invalid("inconsistent row count");
+  if (!array(carrier) || carrier.length > maxRows || returnedRows !== carrier.length) invalid("inconsistent row count");
   if (
     typeof truncated !== "boolean" ||
     (limitReason !== null && limitReason !== "rows" && limitReason !== "output") ||
@@ -73,7 +57,7 @@ export async function executeXQuery(evaluator: WshcmEvaluator, query: string, op
   )
     invalid("inconsistent truncation metadata");
   if (limitReason === "rows" && carrier.length !== maxRows) invalid("row limit contradicts maxRows");
-  const decode = projectionDecoder(!!direct);
+  const decode = projectionDecoder();
   const rows = carrier.map((row) => decode(row, 0));
   const result: XQueryResult = { rows, returnedRows: rows.length, truncated, limitReason };
   // Conservative size accounting only: presentation policy remains the caller's.

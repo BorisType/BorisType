@@ -1,3 +1,4 @@
+import { kestrelServer } from "./kestrel-server.mjs";
 import { liveTransport } from "../../ws-client/test/helpers/kestrel.mjs";
 import { getBundledKestrelIdentity } from "../../ws-client/build/hcm/runtime/kestrel.js";
 import assert from "node:assert/strict";
@@ -62,26 +63,18 @@ test("apply refuses an inconsistent acknowledgement or dropped response and neve
     writeStatus: "saved",
   };
   let writes = 0;
-  let closes = 0;
-  const server = http.createServer(async (req, res) => {
-    let body = "";
-    for await (const part of req) body += part;
-    if (req.method === "GET") return res.end();
-    let result = '<Result VALUE-TYPE="bool">1</Result>';
-    if (body.includes("<MethodName>execute</MethodName>")) {
-      writes++;
-      if (writes === 3) return res.destroy();
-      const reply = writes === 1 ? receipt : { ...receipt, dryRun: true };
-      result = '<Result VALUE-TYPE="string">' + JSON.stringify(reply) + "</Result>";
-    } else if (body.includes("<MethodName>drop_self</MethodName>")) closes++;
-    res.end("<ResultData>" + result + "</ResultData>");
+  const server = kestrelServer((_, route) => {
+    assert.equal(route, "objects/apply");
+    writes++;
+    if (writes === 3) return;
+    return writes === 1 ? receipt : { ...receipt, dryRun: true };
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   t.after(() => new Promise((done) => server.close(done)));
   const apply = () =>
     promisify(execFile)(
       process.execPath,
-      [cli, "objects", "apply", file, "--transport", "soap", "--host", "127.0.0.1", "--port", String(server.address().port)],
+      [cli, "objects", "apply", file, "--transport", "kestrel", "--host", "127.0.0.1", "--port", String(server.address().port)],
       {
         cwd: root,
       },
@@ -91,7 +84,6 @@ test("apply refuses an inconsistent acknowledgement or dropped response and neve
     await assert.rejects(apply(), (err) => err.code === 1 && /outcome unknown/i.test(err.stderr));
   }
   assert.equal(writes, 3);
-  assert.equal(closes, 3);
 });
 
 test("Kestrel apply sends local UTF-8 XML for preview and save and never redispatches a lost reply", async (t) => {

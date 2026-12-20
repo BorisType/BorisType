@@ -76,7 +76,7 @@ program
   });
 
 function transportOption() {
-  return new Option("--transport <name>", "HCM transport (default: " + WshcmClient.defaultTransport + ")").choices(["soap", "kestrel"]);
+  return new Option("--transport <name>", "HCM transport (default: " + WshcmClient.defaultTransport + ")").choices(["kestrel"]);
 }
 
 function remoteOptions(command: Command) {

@@ -7,10 +7,8 @@ export async function downloadCommand(
   destination: string,
   options: PushCommandOptions & { chunkSize?: number },
 ): Promise<void> {
-  const result = await withEvaluator(
-    options,
-    (evaluator) => new WshcmDownloader({ evaluator, path, destination, chunkSize: options.chunkSize }).download(),
-    "directFileCall",
+  const result = await withEvaluator(options, (evaluator) =>
+    new WshcmDownloader({ evaluator, path, destination, chunkSize: options.chunkSize }).download(),
   );
   console.log(JSON.stringify(result));
 }

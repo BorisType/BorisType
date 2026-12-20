@@ -73,7 +73,7 @@ export async function editPageCommand(id: string, options: MutationOptions & { c
 
 export async function pageTreeCommand(id: string, options: Options) {
   const args = wshcmSchemas.pageTypes.tree.parse({ id });
-  const tree = await withPlatformApi(options, (api) => api.pageTypes.tree(args), "direct");
+  const tree = await withPlatformApi(options, (api) => api.pageTypes.tree(args));
   if (options.json) return console.log(jsonOutput(tree));
   const blocks = new Map(tree.blocks.map((b) => [b.id, b]));
   const templates = new Map(tree.templates.map((t) => [t.id, t.code]));
@@ -131,13 +131,8 @@ export function registerObjectManagement(objects: Command, remoteOptions: (comma
       });
       const target = options.against !== undefined ? resolve(options.against) : undefined;
       if (target && !parseBtConfigProperties(target).host) throw new Error("--against requires btconfig.properties with a host");
-      const result = await withPlatformApi(
-        options,
-        (api) =>
-          target
-            ? withEvaluator({}, (other) => api.objects.diff(input, new WshcmApi(other).objects), "directObjectRead", target)
-            : api.objects.diff(input),
-        "direct",
+      const result = await withPlatformApi(options, (api) =>
+        target ? withEvaluator({}, (other) => api.objects.diff(input, new WshcmApi(other).objects), target) : api.objects.diff(input),
       );
       if (options.json) return console.log(jsonOutput(result));
       console.log(result.count + " change(s), excluded " + result.excluded.join(", "));
@@ -147,7 +142,7 @@ export function registerObjectManagement(objects: Command, remoteOptions: (comma
     });
   command("pull <id>", "Write a new project declaration to objects/<type>/<id>.xml").action(async (id, options) => {
     const input = wshcmSchemas.objects.pull.parse({ id });
-    const result = await withPlatformApi(options, (api) => api.objects.pull(input), "direct");
+    const result = await withPlatformApi(options, (api) => api.objects.pull(input));
     console.log(options.json ? jsonOutput(result) : result.file.path);
   });
   command("references <id>", "List outgoing XMD and template references with field paths")
@@ -155,7 +150,7 @@ export function registerObjectManagement(objects: Command, remoteOptions: (comma
     .option("--max-objects <number>", "Maximum documents to inspect (1-50, default 25)", Number)
     .action(async (id, options) => {
       const args = wshcmSchemas.objects.references.parse({ id, depth: options.depth, maxObjects: options.maxObjects });
-      printLinks(await withPlatformApi(options, (api) => api.objects.references(args), "direct"), options);
+      printLinks(await withPlatformApi(options, (api) => api.objects.references(args)), options);
     });
   command("usages <id>", "Find references in a source list or one catalog page")
     .option("--sources <ids...>", "Inspect 1 to 50 source document IDs")
@@ -165,7 +160,7 @@ export function registerObjectManagement(objects: Command, remoteOptions: (comma
     .action(async (id, options) => {
       const { sources: sourceIds, catalog, offset, limit } = options;
       const args = wshcmSchemas.objects.usages.parse({ id, sourceIds, catalog, offset, limit });
-      printLinks(await withPlatformApi(options, (api) => api.objects.usages(args), "direct"), options);
+      printLinks(await withPlatformApi(options, (api) => api.objects.usages(args)), options);
     });
   const pageOptions = (cmd: Command) =>
     cmd
@@ -182,7 +177,7 @@ export function registerObjectManagement(objects: Command, remoteOptions: (comma
     .action(async (options: Options & ObjectTypesInput) => {
       const { offset, limit, kind, objectType } = options;
       const args = wshcmSchemas.objects.listTypes.parse({ offset, limit, kind, objectType });
-      const page = await withPlatformApi(options, (api) => api.objects.listTypes(args), "direct");
+      const page = await withPlatformApi(options, (api) => api.objects.listTypes(args));
       if (options.json) return console.log(jsonOutput(page));
       printPage(
         page,
@@ -198,7 +193,7 @@ export function registerObjectManagement(objects: Command, remoteOptions: (comma
     .action(async (options: Options & ObjectDataTypesInput) => {
       const { offset, limit, objectType, primaryObjectType, secondaryObjectType } = options;
       const args = wshcmSchemas.objects.listDataTypes.parse({ offset, limit, objectType, primaryObjectType, secondaryObjectType });
-      const page = await withPlatformApi(options, (api) => api.objects.listDataTypes(args), "direct");
+      const page = await withPlatformApi(options, (api) => api.objects.listDataTypes(args));
       if (options.json) return console.log(jsonOutput(page));
       printPage(
         page,
@@ -209,13 +204,13 @@ export function registerObjectManagement(objects: Command, remoteOptions: (comma
 
   xmlOutput(command("form <form-url>", "Read the expanded XMD form")).action(async (formUrl: string, options: XmlOptions) => {
     wshcmSchemas.objects.getForm.parse({ formUrl });
-    const result = await withPlatformApi(options, (api) => api.objects.getForm({ formUrl }), "direct");
+    const result = await withPlatformApi(options, (api) => api.objects.getForm({ formUrl }));
     await printXml(result, options);
   });
 
   xmlOutput(command("get <id>", "Read the full XML of a document by decimal ID")).action(async (id: string, options: XmlOptions) => {
     wshcmSchemas.objects.get.parse({ id });
-    const result = await withPlatformApi(options, (api) => api.objects.getById({ id }), "direct");
+    const result = await withPlatformApi(options, (api) => api.objects.getById({ id }));
     await printXml(result, options);
   });
 
@@ -230,10 +225,8 @@ export function registerObjectManagement(objects: Command, remoteOptions: (comma
     .action(async (id: string, options: MutationOptions & { from: string; dryRun?: boolean }) => {
       wshcmSchemas.objects.get.parse({ id });
       const xml = await readUtf8(options.from);
-      const result = await withPlatformApi(
-        options,
-        (api) => api.objects.patchById({ id, xml, dryRun: options.dryRun, ifMatch: options.ifMatch }),
-        "platform",
+      const result = await withPlatformApi(options, (api) =>
+        api.objects.patchById({ id, xml, dryRun: options.dryRun, ifMatch: options.ifMatch }),
       );
       printMutation(result, options);
     });
@@ -242,7 +235,7 @@ export function registerObjectManagement(objects: Command, remoteOptions: (comma
     .requiredOption("--form <url>", "Platform XMD form URL")
     .action(async (options: Options & { form: string; from: string }) => {
       const xml = await readUtf8(options.from);
-      const result = await withPlatformApi(options, (api) => api.objects.save({ mode: "create", formUrl: options.form, xml }), "platform");
+      const result = await withPlatformApi(options, (api) => api.objects.save({ mode: "create", formUrl: options.form, xml }));
       printMutation(result, options);
     });
 
@@ -250,14 +243,14 @@ export function registerObjectManagement(objects: Command, remoteOptions: (comma
     async (id: string, options: MutationOptions & { from: string }) => {
       wshcmSchemas.objects.get.parse({ id });
       const xml = await readUtf8(options.from);
-      const result = await withPlatformApi(options, (api) => api.objects.replaceById({ id, xml, ifMatch: options.ifMatch }), "platform");
+      const result = await withPlatformApi(options, (api) => api.objects.replaceById({ id, xml, ifMatch: options.ifMatch }));
       printMutation(result, options);
     },
   );
 
   ifMatch(command("trash <id>", "Move a document to the WebSoft trash")).action(async (id: string, options: MutationOptions) => {
     wshcmSchemas.objects.get.parse({ id });
-    const result = await withPlatformApi(options, (api) => api.objects.trashById({ id, ifMatch: options.ifMatch }), "platform");
+    const result = await withPlatformApi(options, (api) => api.objects.trashById({ id, ifMatch: options.ifMatch }));
     console.log(options.json ? jsonOutput(result) : `Moved object ${result.id} to trash`);
   });
 }

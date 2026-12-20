@@ -1,11 +1,9 @@
 import { UnauthorizedError, WshcmDispatchError } from "../exceptions.js";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { TransferFiles, type TransferFile, type TransferLocation } from "./transfer-files.js";
 import { LocalFileError } from "./local-file-access.js";
 import { z } from "zod";
 import type { WshcmEvaluator } from "./types.js";
-import { buildScript } from "./load.js";
 import { projectDeclaration, inspectObjectPatchXml, inspectObjectXml, objectRequestBytes, objectXmlBytes } from "./object-xml.js";
 import { ObjectReadState, type ObjectSnapshot } from "./object-state.js";
 import { compareDocuments } from "./object-diff.js";
@@ -15,19 +13,6 @@ import { objectLinks, walkReferences } from "./object-links.js";
 import { objectByIdSchemas, wshcmSchemas } from "./schemas.js";
 import { WshcmObjectDeleteError, WshcmObjectError } from "./object-error.js";
 import { listObjectDataTypes, listObjectTypes, type ObjectDataTypesResult, type ObjectTypesResult } from "./object-types.js";
-const revisionHelper = readFileSync(new URL("../../resources/object-revision.bs", import.meta.url), "utf8") + "\n";
-const template =
-  revisionHelper +
-  readFileSync(new URL("../../resources/object-operation.bs", import.meta.url), "utf8") +
-  "\nreturn EncodeJson(EncodeJson(BtObjectOperation(ParseJson('${request}'))));";
-const pageCopyTemplate =
-  readFileSync(new URL("../../resources/page-type-copy.bs", import.meta.url), "utf8") +
-  "\nvar request = ParseJson('${request}');\nreturn EncodeJson(EncodeJson(BtCopyPageType(request.id, request.code, request.GetOptProperty('name', ''), false)));";
-const patchHelper = readFileSync(new URL("../../resources/object-patch.bs", import.meta.url), "utf8");
-const deleteTemplate =
-  revisionHelper +
-  readFileSync(new URL("../../resources/object-delete.bs", import.meta.url), "utf8") +
-  "\nreturn EncodeJson(EncodeJson(BtDeleteObject(ParseJson('${request}'))));";
 const { id: objectId } = wshcmSchemas.objects.get.shape;
 const { formUrl } = wshcmSchemas.objects.getForm.shape;
 const boundedXml = z
@@ -72,22 +57,6 @@ const deleteFailure = z.strictObject({
   error: z.strictObject({ code: z.string().max(100), message: z.string() }),
 });
 
-function encodeRequest(request: Record<string, unknown>): string {
-  const json = JSON.stringify(request);
-  if (Buffer.byteLength(json, "utf8") > objectRequestBytes)
-    throw new Error("InputLimit: XML and validation metadata exceed the 2 MiB request budget");
-  return json;
-}
-
-/** Check both string carriers before parsing the native envelope. */
-function decodeObjectResponse(wire: unknown): unknown {
-  if (typeof wire !== "string" || Buffer.byteLength(wire, "utf8") > 4 * 1048576 * 6 + 2)
-    throw new Error("Invalid platform object response carrier");
-  const text: unknown = JSON.parse(wire);
-  if (typeof text !== "string" || Buffer.byteLength(text, "utf8") > 4 * 1048576) throw new Error("Invalid platform object response size");
-  return JSON.parse(text) as unknown;
-}
-
 function decodeDirectObject(json: string): unknown {
   if (Buffer.byteLength(json, "utf8") > 4 * 1048576) throw new Error("Invalid platform object response size");
   return JSON.parse(json) as unknown;
@@ -113,25 +82,22 @@ function byIdXmlFields(inspected: ReturnType<typeof inspectObjectXml>, mode: "pa
 
 async function execute(evaluator: WshcmEvaluator, request: Record<string, unknown>): Promise<unknown> {
   let result: unknown;
-  if (evaluator.directObjectRead && (request.operation === "get_form" || request.operation === "get_object")) {
+  if (request.operation === "get_form" || request.operation === "get_object") {
     const json = await evaluator.directObjectRead(request.operation, request);
     result = decodeDirectObject(json);
-  } else if (evaluator.directPlatformCall && (request.operation === "copy_object" || request.operation === "copy_page_type")) {
+  } else if (request.operation === "copy_object" || request.operation === "copy_page_type") {
     const { operation, ...fields } = request;
     result = decodeDirectObject(
       await evaluator.directPlatformCall("objects/mutate", { mode: operation === "copy_object" ? "copy" : operation, ...fields }),
     );
-  } else if (evaluator.directPlatformCall && (request.operation === "patch_object" || request.operation === "save_object")) {
+  } else if (request.operation === "patch_object" || request.operation === "save_object") {
     const { mode, formUrl, id, xml, dryRun, expected } = request;
     const payload = request.byId
       ? { ...byIdFields(request.ifMatch), mode, id, xml, ...(mode === "patch" ? { dryRun } : {}) }
       : { mode, formUrl, id, xml, dryRun, expected };
     result = decodeDirectObject(await evaluator.directPlatformCall("objects/mutate", payload));
-  } else if (request.operation === "copy_page_type") {
-    result = decodeObjectResponse(await evaluator.eval(buildScript(pageCopyTemplate, { request: JSON.stringify(request) })));
   } else {
-    const operation = request.operation === "patch_object" ? patchHelper + "\n" + template : template;
-    result = decodeObjectResponse(await evaluator.eval(buildScript(operation, { request: encodeRequest(request) })));
+    throw new WshcmDispatchError("Unknown object operation", false);
   }
   if (request.operation === "patch_object" || request.byId) {
     if (typeof result !== "object" || result === null || !("id" in result) || result.id !== request.id)
@@ -427,16 +393,13 @@ export class WshcmObjects {
         const snapshot = "readToken" in target ? snapshotFields(this.reads.consume(id, target.readToken)) : undefined;
         if (!snapshot) this.reads.invalidate(id);
         phase = "transport";
-        const direct = this.evaluator.directPlatformCall;
-        const wire = direct
-          ? await direct("objects/mutate", {
-              mode: "trash",
-              id,
-              ...(snapshot ? { formUrl: snapshot.formUrl, expected: snapshot } : target),
-            })
-          : await this.evaluator.eval(buildScript(deleteTemplate, { request: encodeRequest({ id, ...(snapshot ?? target) }) }));
+        const wire = await this.evaluator.directPlatformCall("objects/mutate", {
+          mode: "trash",
+          id,
+          ...(snapshot ? { formUrl: snapshot.formUrl, expected: snapshot } : target),
+        });
         phase = "response";
-        const response = direct ? decodeDirectObject(wire as string) : decodeObjectResponse(wire);
+        const response = decodeDirectObject(wire);
         if (typeof response !== "object" || response === null || !("id" in response) || response.id !== id)
           throw new Error("Object deletion response identity mismatch");
         const failed = deleteFailure.safeParse(response);

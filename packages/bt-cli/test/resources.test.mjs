@@ -111,7 +111,7 @@ test("explicit SOAP and project defaults reject cache and resource commands befo
     await assert.rejects(promisify(execFile)(process.execPath, [cli, ...args], { cwd, timeout: 10000 }), (e) => {
       assert.equal(e.code, 1);
       assert.equal(e.stdout, "");
-      assert.match(e.stderr, /requires Kestrel.*--transport kestrel/i);
+      assert.match(e.stderr, /requires Kestrel|allowed choices are.*kestrel/i);
       return true;
     });
   }

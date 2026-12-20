@@ -1,15 +1,10 @@
-import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { compareDocuments, readForm, documentTree } from "../object-diff.js";
 import { objectIdSchema as id } from "../object-id.js";
-import { buildScript } from "../load.js";
 import { templateZones, vertical, horizontal, tabs, container } from "../template-links.js";
 import type { WshcmEvaluator } from "../types.js";
 import type { PackageInspectionItem } from "./service.js";
 
-const script = ["object-open", "package-target"]
-  .map((name) => readFileSync(new URL("../../../resources/" + name + ".bs", import.meta.url), "utf8"))
-  .join("\n");
 const target = z.union([
   z.strictObject({ id, status: z.enum(["conflict", "unknown"]) }),
   z.strictObject({ id, status: z.enum(["existing", "new"]), schemaXml: z.string(), xml: z.string() }),
@@ -21,11 +16,9 @@ const dependencies = z.strictObject({
   ambiguousMode: z.boolean(),
 });
 async function probe(e: WshcmEvaluator, input: object) {
-  const wire = e.directObjectRead
-    ? await e.directObjectRead("package_target", input)
-    : await e.eval(buildScript(script + "\nreturn EncodeJson(BtPackageTarget('${request}'));", { request: JSON.stringify(input) }));
+  const wire = await e.directObjectRead("package_target", input);
   if (typeof wire !== "string") throw new Error("Invalid target response");
-  return JSON.parse(e.directObjectRead ? wire : JSON.parse(wire));
+  return JSON.parse(wire);
 }
 
 export class PackageContents {

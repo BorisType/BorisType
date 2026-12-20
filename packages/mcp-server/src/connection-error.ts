@@ -8,10 +8,10 @@ export class HcmConnectionError extends WshcmDispatchError {
   constructor(target: ConnectionTarget, cause: unknown, dispatched: boolean, closed = false) {
     const request = cause instanceof WshcmRequestError ? cause : undefined;
     const preparation = cause instanceof WshcmDispatchError && !cause.dispatched ? cause : undefined;
-    const state = closed ? "closed" : (request?.kind ?? (preparation ? "transport" : "evaluator"));
+    const state = closed ? "closed" : (request?.kind ?? "transport");
     const message = closed
       ? "The HCM connection is closed"
-      : (request?.message ?? preparation?.message ?? "The HCM evaluator could not be verified");
+      : (request?.message ?? preparation?.message ?? "The HCM transport could not be verified");
     super(message, dispatched, { cause });
     this.diagnostic = {
       error: { code: state === "authentication" ? "HcmAuthenticationFailed" : "HcmUnavailable", message },

@@ -13,7 +13,7 @@ import { objectPackage, zip } from "../helpers/package-fixtures.mjs";
 import { WshcmClient, WshcmPackages } from "../../build/index.js";
 if (!process.env.WSHCM_USERNAME || !process.env.WSHCM_PASSWORD) throw Error("WSHCM_USERNAME and WSHCM_PASSWORD required");
 const client = new WshcmClient({
-  transport: process.env.WSHCM_TRANSPORT ?? "soap",
+  transportInstall: "manual",
   host: process.env.WSHCM_HOST ?? "localhost",
   port: Number(process.env.WSHCM_PORT ?? 80),
   overHttps: false,
@@ -67,9 +67,9 @@ try {
     lookup: async (operationId) => {
       let calls = 0;
       const fresh = new WshcmPackages({
-        eval: (code) => {
+        directPlatformCall: (route, input) => {
           calls++;
-          return e.eval(code);
+          return e.directPlatformCall(route, input);
         },
       });
       try {

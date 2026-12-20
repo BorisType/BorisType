@@ -23,7 +23,7 @@ export async function uploadDist(evaluator: Evaluator, distPath: string, onProgr
     evaluator,
     path: distPath + "/*",
     destination: "x-local://",
-    rejectSpecialEntries: Boolean(evaluator.directFileCall),
+    rejectSpecialEntries: true,
   });
   await uploader.prepare();
   try {

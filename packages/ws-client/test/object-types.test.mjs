@@ -48,6 +48,11 @@ function platform({
   },
 } = {}) {
   return {
+    async directObjectRead(operation, input) {
+      assert.equal(operation, "list_types");
+      const code = readFileSync(new URL("../resources/object-types.bs", import.meta.url), "utf8");
+      return this.eval(code + "\nreturn BtReadRegistryPage(" + JSON.stringify(JSON.stringify(input)) + ");");
+    },
     async eval(code) {
       assert.doesNotMatch(code, /\b(?:OpenDoc|OpenNewDoc|XQuery|RunSql|RegisterCatalog|Save)\s*\(/);
       return runInNewContext(`(function () { ${code}\n})()`, {
@@ -223,17 +228,15 @@ test("object type list bounds the page and retains a short native diagnostic", a
 
 test("object type list rejects a page whose item kind contradicts its source", async () => {
   const evaluator = {
-    eval: async () =>
-      JSON.stringify(
-        JSON.stringify({
-          ok: true,
-          total: 1,
-          offset: 0,
-          limit: 100,
-          sources: { exchangeObjectTypes: "not_requested", registeredCatalogs: "available" },
-          items: [{ kind: "object", name: "cost_center", isCustom: false }],
-        }),
-      ),
+    directObjectRead: async () =>
+      JSON.stringify({
+        ok: true,
+        total: 1,
+        offset: 0,
+        limit: 100,
+        sources: { exchangeObjectTypes: "not_requested", registeredCatalogs: "available" },
+        items: [{ kind: "object", name: "cost_center", isCustom: false }],
+      }),
   };
   await assert.rejects(listObjectTypes(evaluator, { kind: "catalog" }), (error) => error.details?.error.code === "InvalidResponse");
 });
@@ -253,7 +256,7 @@ test("input bounds apply before transport and dispatch failure keeps its causal 
   const offline = new WshcmDispatchError("connection lost", false);
   let evaluations = 0;
   const evaluator = {
-    async eval() {
+    async directObjectRead() {
       evaluations++;
       throw offline;
     },

@@ -9,7 +9,7 @@ public static class PlainBridge
     /// <summary>Verifies a static invocation without arguments.</summary>
     public static string Ping() => "pong";
 
-    /// <summary>Returns text unchanged; the BS carrier must encode it for SOAP.</summary>
+    /// <summary>Returns text unchanged to the BorisScript caller.</summary>
     public static string Echo(string value) => value;
 
     /// <summary>Returns JSON text without exposing managed objects to the BS bridge.</summary>

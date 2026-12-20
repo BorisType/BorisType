@@ -2,27 +2,14 @@ import { readFile } from "node:fs/promises";
 import { buffer } from "node:stream/consumers";
 import { WshcmApi } from "@boristype/ws-client";
 import type { PushCommandOptions } from "../../core/pushing/types";
-import { createRemoteClient, withEvaluator } from "./remote";
+import { createRemoteClient } from "./remote";
 
-/** Resolve CLI and project settings without starting a SOAP evaluator for Kestrel-only commands. */
-export function kestrelApi(options: PushCommandOptions, command: "files" | "cache" | "resources"): WshcmApi {
-  const evaluator = createRemoteClient(options).createEvaluator();
-  const supported = command === "files" ? evaluator.directFileCall : evaluator.directPlatformCall;
-  if (!supported)
-    throw new Error(`btc ${command} requires Kestrel. Use --transport kestrel or set transport=kestrel in btconfig.properties.`);
-  return new WshcmApi(evaluator);
+export function kestrelApi(options: PushCommandOptions): WshcmApi {
+  return new WshcmApi(createRemoteClient(options).createEvaluator(), { projectDirectory: process.cwd() });
 }
 
-export function withPlatformApi<T>(
-  options: PushCommandOptions,
-  action: (api: WshcmApi) => Promise<T>,
-  mode: "direct" | "files" | "platform" = "platform",
-): Promise<T> {
-  return withEvaluator(
-    options,
-    (evaluator) => action(new WshcmApi(evaluator, { projectDirectory: process.cwd() })),
-    mode === "direct" ? "directObjectRead" : mode === "files" ? "directFileCall" : "directPlatformCall",
-  );
+export async function withPlatformApi<T>(options: PushCommandOptions, action: (api: WshcmApi) => Promise<T>): Promise<T> {
+  return action(kestrelApi(options));
 }
 
 export function jsonOutput(value: unknown): string {

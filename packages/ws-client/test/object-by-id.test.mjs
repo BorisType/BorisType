@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { runInNewContext } from "node:vm";
 import { WshcmApi, WshcmObjectDeleteError, WshcmObjectError } from "../build/index.js";
 
 const id = "18446744073709551615";
@@ -43,62 +42,30 @@ test("by-ID reads return the revision and direct mutations use one compact reque
   ]);
 });
 
-test("SOAP by-ID mutations send the inspected tree, the optional declared form, and a revision in the same call", async () => {
+test("the native handler receives original XML including the declared form, without a client-supplied tree", async () => {
   const calls = [];
   const api = new WshcmApi({
-    async eval(script) {
-      const stop = {};
-      let request;
-      assert.throws(
-        () =>
-          runInNewContext("(function(){" + script + "})()", {
-            EncodeJson: JSON.stringify,
-            ParseJson(json) {
-              request = JSON.parse(json);
-              throw stop;
-            },
-          }),
-        (error) => error === stop,
-      );
+    async directPlatformCall(route, request) {
+      assert.equal(route, "objects/mutate");
       calls.push(request);
-      return JSON.stringify(JSON.stringify(result({ mode: "trash", ...request })));
+      return JSON.stringify(result(request));
     },
   });
   const full = `<probe SPXML-FORM="${formUrl}"><id>${id}</id><doc_info/></probe>`;
   await api.objects.replaceById({ id, xml: full, ifMatch: revision });
   await api.objects.patchById({ id, xml });
   await api.objects.trashById({ id, ifMatch: revision });
-  const [{ nodes: replaceNodes, ...replace }, { nodes: patchNodes, ...patch }, trash] = calls;
-  assert.deepEqual(replace, {
-    operation: "save_object",
-    mode: "replace",
-    byId: true,
-    id,
-    xml: full,
-    root: "probe",
-    formUrl,
-    hasAudit: true,
-    ifMatch: revision,
-  });
-  assert.deepEqual(
-    replaceNodes.map((n) => n.path),
-    [[], ["id"], ["doc_info"]],
-  );
-  assert.deepEqual(patch, { operation: "patch_object", mode: "patch", byId: true, id, xml, root: "probe", dryRun: false });
-  assert.deepEqual(
-    patchNodes.map((n) => [n.path, n.mode]),
-    [
-      [[], "auto"],
-      [["name"], "auto"],
-    ],
-  );
-  assert.deepEqual(trash, { id, byId: true, ifMatch: revision });
+  assert.deepEqual(calls, [
+    { mode: "replace", id, xml: full, byId: true, ifMatch: revision },
+    { mode: "patch", id, xml, byId: true, dryRun: false },
+    { mode: "trash", id, byId: true, ifMatch: revision },
+  ]);
 });
 
 test("by-ID operations reject token, snapshot and unsupported XML inputs before dispatch", async () => {
   let calls = 0;
   const api = new WshcmApi({
-    eval: async () => {
+    directPlatformCall: async () => {
       calls++;
       return "";
     },

@@ -24,6 +24,15 @@ test("real npm archive carries verified runtime assets and resolves them from th
     for (const entry of entries) assert.match(entry, /^package\/(?:build\/|resources\/|package\.json$|README\.md$|LICENSE(?:\.md)?$)/);
     execFileSync("tar", ["-xzf", archive, "-C", temporary]);
     const extracted = join(temporary, "package");
+    const resources = await readdir(join(extracted, "resources"));
+    assert.deepEqual(resources.sort(), ["dotnet", "kestrel", "kestrel-stage.bs", "runtime-bootstrap.bs"]);
+    for (const path of entries.filter((p) => p.startsWith("package/build/") && p.endsWith(".js"))) {
+      const code = await readFile(join(temporary, path), "utf8");
+      assert.doesNotMatch(code, /unsafe_eval_|application\/vnd\.boristype\.call/);
+      if (path !== "package/build/installer-soap.js")
+        assert.doesNotMatch(code, /\/api\/spxml\/CallMethod|\/spxml_web\/main\.htm|application\/soap\+xml/);
+      if (path !== "package/build/hcm/runtime/kestrel.js") assert.doesNotMatch(code, /\.callMethod\(/);
+    }
     const bundle = join(extracted, "resources/dotnet");
     const manifest = JSON.parse(await readFile(join(bundle, "manifest.json"), "utf8"));
     const packageManifest = JSON.parse(await readFile(join(extracted, "package.json"), "utf8"));
@@ -61,8 +70,18 @@ test("real npm archive carries verified runtime assets and resolves them from th
     assert.match(kestrel.transportId, /^[0-9a-f]{64}$/);
     assert.deepEqual(await sdk.getBundledKestrelIdentity(), { transportId: kestrel.transportId, buildId: kestrel.buildId });
     assert.ok(entries.includes(`package/resources/kestrel/release/BorisType.CliTransport.${kestrel.transportId}.dll`));
-    const carrier = { rows: [{ entries: [['"id"', 7349577710243911718n]] }], returnedRows: 1n, truncated: false, limitReason: null };
-    const api = new sdk.WshcmApi({ eval: async () => carrier });
+    assert.deepEqual(entries.filter((name) => /^package\/resources\/[^/]+\.bs$/.test(name)).sort(), [
+      "package/resources/kestrel-stage.bs",
+      "package/resources/runtime-bootstrap.bs",
+    ]);
+    assert.equal(sdk.InstallerSoap, undefined);
+    const carrier = {
+      rows: [{ entries: [['"id"', { integer: "7349577710243911718" }]] }],
+      returnedRows: 1,
+      truncated: false,
+      limitReason: null,
+    };
+    const api = new sdk.WshcmApi({ directPlatformCall: async () => JSON.stringify(carrier) });
     assert.deepEqual(await api.xquery({ query: "sql: SELECT id" }), {
       rows: [{ id: 7349577710243911718n }],
       returnedRows: 1,

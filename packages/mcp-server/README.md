@@ -7,12 +7,7 @@ MCP-сервер для WebSoft HCM позволяет агенту работа
 Использует [@boristype/ws-client](https://github.com/BorisType/BorisType/tree/main/packages/ws-client) для соединения с WSHCM сервером.
 
 Для диагностики агентов используйте `wshcm_list_logs` и `wshcm_read_log`. Второй инструмент читает до 64 КиБ за вызов. Для продолжения передайте `next` в `cursor`. Записи могут содержать персональные данные и секреты.
-Требуется Node.js >=24.24.0. Девять инструментов для физических файлов,
-`wshcm_runtime_status`, `wshcm_inspect_resource`, `wshcm_page_cache`
-и `wshcm_document_cache` доступны в режиме Kestrel на HCM с .NET 9.
-Они используют серверный комплект из `@boristype/ws-client`. В режиме SOAP
-эти инструменты отсутствуют в `tools/list`. Запросы, XML, журналы, пакеты
-и выполнение BorisScript по-прежнему доступны на обоих транспортах.
+Требуется Node.js >=24.24.0. Все инструменты HCM используют один комплект Kestrel из `@boristype/ws-client` на .NET 9. Административный SOAP нужен только для установки.
 
 Файловые tools работают с физическими файлами. Логические URL-ресурсы в `spxml_blobs`
 ими не читаются и не обновляются; успешная правка диска может не изменить
@@ -30,7 +25,7 @@ TypeScript CLI: версия 7 использует новый native compiler �
 
 ## Транспорт HCM
 
-По умолчанию используется Kestrel. Требуются HCM с .NET 9 и полный администратор. Для прежнего режима задайте `--transport soap` или `WSHCM_TRANSPORT=soap`. Сам MCP продолжает работать через stdio. Для одноразовой ноды `auto` разрешает установку через административный SOAP при первом обычном вызове. Для общей ноды выберите `--transport-install manual` до первого обращения и `btc transport install` с соответствующим SDK.
+Для работы с HCM нужны Kestrel и полный администратор. Удалите `--transport soap` или `WSHCM_TRANSPORT=soap` из конфигурации MCP. Для второй ноды также проверьте `WSHCM_COMPARE_TRANSPORT`. От клиента MCP до сервера используется stdio. При `auto` первый вызов может установить недостающее поколение. Для общей ноды выберите `--transport-install manual` и выполните `btc transport install` с соответствующим SDK.
 
 В режиме Kestrel `wshcm_runtime_status({})` только проверяет поколение. Возможны `active`, `missing` и `conflict`. При `active` проверьте `runtime.registration` и `runtime.restart`. Предупреждения идут в stderr. [Подробная настройка](https://boristype.github.io/BorisType/guides/mcp-server#kestrel).
 
@@ -87,12 +82,10 @@ HCM для preview или проверки полученного ранее ins
 
 Если подготовка или запрос к HCM завершаются ошибкой, инструмент возвращает
 `isError: true` с JSON. `HcmUnavailable` содержит состояние соединения
-(network, timeout, http или evaluator), target и признак `retryable`.
+(`network`, `timeout`, `http` или `transport`), адрес и признак `retryable`.
 HTTP 401/403 дают `HcmAuthenticationFailed`; обновите учётные данные в
 конфигурации клиента и перезапустите MCP. Соединение для параллельных вызовов
-готовится один раз. Если временная библиотека этого процесса перестала
-отвечать, сервер может восстановить её по тому же URL и проверить до
-отправки пользовательского кода.
+готовится один раз. После обрыва следующая операция заново проверяет готовность Kestrel.
 
 `--connection-timeout-ms <ms>` задаёт положительное целое число, по умолчанию
 5000 мс на каждый HTTP-запрос подготовки или проверки. Обычный запрос к HCM
@@ -108,9 +101,7 @@ HTTP 401/403 дают `HcmAuthenticationFailed`; обновите учётные
 подтверждённые шаги в силе. Общий исход может остаться `unknown` с
 `lastKnownOperation`. Таймаут не отменяет серверную работу.
 
-При EOF, SIGINT или SIGTERM сервер пытается удалить свою временную библиотеку,
-если её создание уже было начато. Неподтверждённая очистка выводится в stderr.
-[Native-проверка восстановления](https://github.com/BorisType/BorisType/blob/main/refs/research/mcp/connection-recovery/README.md).
+При EOF, SIGINT или SIGTERM завершается локальная сессия. Временного модуля для инструментов на ноде нет. [Проверка восстановления](https://github.com/BorisType/BorisType/blob/main/refs/mcp/resilient-connection.md).
 
 ## Руководство для агента
 
@@ -341,10 +332,10 @@ server cancellation, rollback и distributed exactly-once нет. `completed` с
 без дополнительной очистки. По умолчанию `includeReport: false`, ключа `report` нет.
 Подробные конфигурации пока не преобразуются в формализованный JSON.
 
-Общий SDK один раз вызывает `tools_report.gather_system_info()`; DLL не нужна.
+Обработчик `GET system/info` вызывает `tools_report.gather_system_info()`.
 Сводка берётся из заголовка перед первой секцией, CRLF/CR/LF текста защищены
 JSON carrier. Отчёт больше 256 KiB UTF-8 отклоняется целиком даже при запросе
-сводки. Неподдерживаемый SOAP carrier даёт ошибку. Лимит проверяется после сбора
+сводки. Лимит проверяется после сбора
 и не ограничивает стоимость сборщика; автоматических повторов нет.
 Это сведения ответившего процесса, без гарантии снимка всего кластера.
 Tool помечен readOnly/idempotent; настройки стенда не изменяет.
@@ -393,9 +384,7 @@ retry. **Timeout клиента не означает остановку сер�
 
 ### Статус runtime
 
-`wshcm_runtime_status({})` доступен только в режиме Kestrel и проверяет
-ответившую ноду без установки. Для диагностики HCM в режиме SOAP используйте
-`wshcm_get_system_info`. Для проверки Kestrel из CLI есть `btc transport status --json`.
+`wshcm_runtime_status({})` проверяет ответившую ноду без установки. Эквивалент для CLI — `btc transport status --json`.
 
 ### XML объектов: форма, чтение, сохранение
 
@@ -796,7 +785,7 @@ standalone HCM. `objectId` передаётся как `OBJECT_ID`, `objectIds` 
 { "query": "sql: SELECT 1 AS n", "maxRows": 10 }
 ```
 
-Текст запроса передаётся без изменений в `XQuery` существующим серверным evaluator.
+Текст запроса передаётся без изменений через `POST xquery`.
 `sql:` разрешён; отдельной SQL tool и фильтрации DML/DDL сейчас нет. Инструмент
 **не гарантирует чтение, идемпотентность или откат**. Запросы с побочными эффектами
 могут изменить данные даже при ошибке либо потере ответа. Автоматических повторов
@@ -809,9 +798,7 @@ standalone HCM. `objectId` передаётся как `OBJECT_ID`, `objectIds` 
 целые строки. Весь текст ответа ограничен 256 KiB UTF-8. Первая слишком большая
 строка даёт пустой `rows`, `truncated: true`, `limitReason: "output"`.
 
-MCP использует общий `Evaluator.xquery` из ws-client. XML проецируется на сервере
-в обычные записи/массивы по фактическим типам полей. Integer-поля проходят через
-SOAP как `bigint`, real как `number`; строковые CR/LF защищены. Даты становятся
+SDK получает XML в виде записей и массивов с типами полей HCM. Целые числа декодируются в `bigint`, вещественные в `number`. Строковые CR/LF сохраняются. Даты становятся
 ISO-строками через native `EncodeJson`; дубликаты имён становятся массивами,
 schema multi сохраняет singleton-массив. Глубина до 32 и 10000 projected values;
 превышение этих пределов даёт ошибку.
@@ -820,7 +807,7 @@ JSON-политика MCP: integer в диапазоне `[-9007199254740991, 90
 выдаётся JSON number, больший по модулю — точной decimal string. Обычный
 `JSON.parse` сохраняет такие ID. Nonfinite real (`NaN`, `Infinity`, `-Infinity`)
 даёт явную ошибку; `-0` становится `0`. Undefined-поля пропускаются, элементы
-массива undefined становятся null по правилам JSON. Native SOAP-форматирование
+массива undefined становятся null по правилам JSON. Сериализация HCM
 real может округлять: `1.2345678901234567` → `1.2345678901` на проверенном runtime.
 Прямой ws-client сохраняет единый bigint-контракт независимо от размера integer.
 На проверенном Linux C/PG runtime отрицательные SQL integer, включая `-7`, уже
@@ -873,8 +860,7 @@ Search, get-info и preview не предоставляют дополнител
 
 **Изоляция чатов агента не гарантируется**, если клиент переиспользует один MCP
 server между разговорами. Выдача текста клиенту не доказывает, что модель его
-получила или осмыслила. Это политика этих tools, не sandbox против прямого SOAP
-или намеренного delete/create.
+получила или осмыслила. Прямые операции HCM и удаление с повторным созданием могут обходить это ограничение.
 
 ### Точечное редактирование
 
@@ -1006,7 +992,7 @@ x-local://wt/myapp/src/index.bs   — файл проекта
 | `--package-artifact-directory` | —                         | Абсолютный каталог локальных ZIP и метаданных         | `~/.boristype/package-artifacts` |
 | `--shared-directory`           | —                         | Общий каталог ZIP и XML на машине MCP                 | `~/.boristype/shared`            |
 | `--project-directory`          | —                         | Запасной корень проекта при отсутствии корней клиента | —                                |
-| `--transport`                  | `WSHCM_TRANSPORT`         | `soap` или `kestrel`                                  | `kestrel`                        |
+| `--transport`                  | `WSHCM_TRANSPORT`         | Только `kestrel`                                      | `kestrel`                        |
 | `--transport-install`          | `WSHCM_TRANSPORT_INSTALL` | `auto` или `manual`                                   | `auto`                           |
 | `--connection-timeout-ms`      | —                         | Deadline setup/probe на HTTP-запрос                   | `5000`                           |
 
@@ -1178,8 +1164,7 @@ pnpm --filter @boristype/mcp-server test:e2e:packages
 
 BorisType DLL не требуется. Команда создаёт собственный `cost_center`, проверяет
 form/create/read/full replace, плохие XML без изменения объекта, consumed token
-и внешнее stale изменение. Удаляет свои объекты через независимый evaluator
-и проверяет catalog/trash/OpenDoc и evaluator cleanup. На Linux HCM 2025.2.1333 /
+и внешнее изменение. После удаления проверяет каталог, корзину, OpenDoc и отсутствие новых временных модулей. На Linux HCM 2025.2.1333 /
 CLR 9.0.11 / PostgreSQL 16 прошли **8/8** tests (семь сценариев и parent), без skips.
 Это ограниченная вертикаль одного типа; остальные типы/hooks/провайдеры требуют
 отдельных native проверок. [Evidence](https://github.com/BorisType/BorisType/blob/main/refs/research/mcp/10-object-model/first-implementation.md).
@@ -1207,8 +1192,7 @@ pnpm --filter @boristype/mcp-server test:e2e:system-info
 ```
 
 Команда не подготавливает DLL и не меняет бизнес-записи. Она проверяет сводку,
-полный отчёт относительно прямого SOAP-вызова, CRLF/CR/Unicode carrier и очистку
-собственного evaluator. В диагностике выводятся только сводка, размер и hash.
+полный отчёт относительно вызова через `execute` и сохранение CRLF/CR/Unicode. В диагностике выводятся только сводка, размер и hash.
 
 Выполнение BorisScript имеет отдельную команду с теми же `WSHCM_E2E_*`:
 
@@ -1224,13 +1208,8 @@ DLL не подготавливается. [Историческая прове�
 
 ### Что остаётся проверить
 
-- Создание evaluator записывает временный `.bs` на сервер даже для чтения.
-- EOF/SIGINT/SIGTERM используют общий cleanup; неподтверждённое удаление evaluator
-  даёт ненулевой exit code. Частичная ошибка создания evaluator и завершение
-  во время активного SOAP вызова требуют отдельного исследования.
+- Даже первое чтение при `auto` может установить серверный комплект. На общей ноде заранее выберите `manual`.
 - Полный permissions/VFS contract, произвольные URL/пути и все control escapes
   на C-runtime требуют дальнейших проверок. Text read/edit поддерживают только
   strict UTF-8 в пределах 1 MiB; legacy encodings и binary text IO вне контракта.
   Для binary/large files доступны metadata и move с отдельными проверками.
-- Read/list требуют string result; неожиданный тип возвращается как tool error.
-  Общий SOAP parser пока допускает отсутствие ResultData как `undefined`.

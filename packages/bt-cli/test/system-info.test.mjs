@@ -81,6 +81,6 @@ test("transport status and manual connections only probe the requested generatio
   await writeFile(file, config + "transport=soap\ntransport.install=manual\n");
   await assert.rejects(run("system", "info", "--transport", "kestrel"), missing);
   assert.deepEqual(requests, Array(4).fill(["GET", transportPath + "/status"]));
-  await assert.rejects(run("system", "info"));
-  assert.deepEqual(requests.slice(4), [["GET", "/spxml_web/main.htm"]]);
+  await assert.rejects(run("system", "info"), (e) => /requires Kestrel/.test(e.stderr));
+  assert.deepEqual(requests.slice(4), []);
 });

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+const library = readFileSync(new URL("../resources/kestrel/release/spxml/objects.bs", import.meta.url), "utf8");
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
@@ -30,6 +32,7 @@ function platform({ canRead = true, type = "web_mode", sourceId = id, occupied, 
     },
   };
   const globals = {
+    LdsCurUserID: user.id.Value,
     EncodeJson: JSON.stringify,
     ParseJson(s) {
       return {
@@ -88,11 +91,17 @@ function platform({ canRead = true, type = "web_mode", sourceId = id, occupied, 
       },
     },
   };
-  const api = new WshcmApi({ eval: async (script) => runInNewContext("(function(){" + script + "})()", globals) });
+  const api = new WshcmApi({
+    directPlatformCall: async (route, input) => {
+      assert.equal(route, "objects/mutate");
+      assert.equal(input.mode, "copy_page_type");
+      return runInNewContext(library + '\nBtCopyHttpPageType(input.id,input.code,input.name ?? "")', { ...globals, input });
+    },
+  });
   return { api, calls };
 }
 
-test("SOAP page copy checks the source and copies it without requiring access to the LPE editor", async () => {
+test("page copy checks the source and copies it without requiring access to the LPE editor", async () => {
   for (const args of [
     { id, code },
     { id, code, name: "Копия 🌍" },
@@ -144,7 +153,7 @@ test("page copy reports partial writes after entering the helper and retains the
 test("direct page copy uses one mutation and strict typed inputs", async () => {
   const calls = [];
   const api = new WshcmApi({
-    eval: () => assert.fail("Unexpected SOAP fallback"),
+    eval: () => assert.fail("Unexpected fallback"),
     async directPlatformCall(route, payload) {
       calls.push({ route, payload });
       return JSON.stringify({ ok: true, id: newId, writeStatus: "saved" });

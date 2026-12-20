@@ -7,7 +7,7 @@ import { createServer } from "../build/index.js";
 async function connect(t, evaluate = () => assert.fail("Unexpected evaluation"), directPlatformCall) {
   const server = createServer({
     client: { callMethod: () => assert.fail("File tools must use Kestrel") },
-    evaluator: { eval: evaluate, directFileCall: evaluate, directPlatformCall },
+    evaluator: { directObjectRead: evaluate, directFileCall: evaluate, directPlatformCall: directPlatformCall ?? evaluate },
   });
   const client = new Client({ name: "mcp-test", version: "1.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -27,7 +27,7 @@ test("MCP initialization advertises the installed package version", async (t) =>
   const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.deepEqual(client.getServerVersion(), { name: "boristype-wshcm", version });
 });
-const wire = (body) => JSON.stringify(JSON.stringify(body));
+const wire = (body) => JSON.stringify(body);
 const readBody = (content) => ({
   apiVersion: 2,
   content,
@@ -202,7 +202,7 @@ test("log tools use bounded file ranges, return a cursor and reject paths", asyn
 test("dependency reads have a bounded scope and never grant a write", async (t) => {
   const id = "9007199254740993";
   const answer = { sourceIds: [id], unreadableIds: [], fields: 3, bytes: 0, limited: false, more: false, links: [] };
-  const client = await connect(t, () => JSON.stringify(JSON.stringify(answer)));
+  const client = await connect(t, () => JSON.stringify(answer));
   for (const [name, args] of [
     ["wshcm_get_object_references", { id, depth: 2, maxObjects: 4 }],
     ["wshcm_get_object_usages", { id, sourceIds: [id] }],
@@ -224,7 +224,7 @@ test("run_agent returns the native wait receipt without replaying the launch", a
   const agentId = "7349577710243911718";
   const receipt = { agentId, status: "wait_timeout", threadId: "2021440872888725827" };
   let calls = 0;
-  const client = await connect(t, () => {
+  const client = await connect(t, undefined, () => {
     calls++;
     return JSON.stringify(receipt);
   });

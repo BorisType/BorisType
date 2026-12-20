@@ -16,6 +16,7 @@ internal static class PlatformEndpoint
         ["/packages"] = new(40 * 1024 * 1024, PackagesEndpoint.Run, TransportRelease.Gate("packages", 1)),
         ["/cache"] = new(4096, CacheEndpoint.Run, TransportRelease.Gate("cache", 1)),
         ["/resources/inspect"] = new(16 * 1024, ResourceEndpoint.Run),
+        ["/execute"] = new(8 * 1024 * 1024, ExecuteEndpoint.Run),
         ["/xquery"] = new(512 * 1024, QueryEndpoint.Run),
         ["/agents/run"] = new(1024 * 1024, AgentEndpoint.Run)
     };

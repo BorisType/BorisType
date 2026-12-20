@@ -25,12 +25,12 @@ export function registerCache(program: Command, remoteOptions: (command: Command
     .option("--evict <cacheId>", "Evict only the differing entry on this node. The saved page remains intact")
     .action(async (id, options) => {
       const input = wshcmSchemas.cache.page.parse({ id, evict: options.evict });
-      display(await kestrelApi(options, "cache").cache.page(input), options.json);
+      display(await kestrelApi(options).cache.page(input), options.json);
     });
   command("document <id>", "Compare a document in the node cache with storage")
     .option("--refresh", "Replace an existing, differing cached copy from storage")
     .action(async (id, options) => {
       const input = wshcmSchemas.cache.document.parse({ id, refresh: options.refresh });
-      display(await kestrelApi(options, "cache").cache.document(input), options.json);
+      display(await kestrelApi(options).cache.document(input), options.json);
     });
 }

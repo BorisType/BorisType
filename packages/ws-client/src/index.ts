@@ -1,5 +1,5 @@
 /**
- * WSHCM Client - клиент для работы с WebSoft HCM через Kestrel или SOAP
+ * WSHCM Client - клиент для работы с WebSoft HCM через Kestrel
  *
  * @module wshcm
  */
@@ -9,6 +9,7 @@ export { Evaluator, type EvaluatorInitializeOptions } from "./evaluator.js";
 export { executeXQuery } from "./xquery.js";
 export type { XQueryOptions, XQueryResult } from "./xquery.js";
 export { WshcmException, UnauthorizedError, WshcmRequestError, WshcmSoapFault, WshcmDispatchError } from "./exceptions.js";
+// Pure XML codecs retained for compatibility. Only the installer sends SOAP over HTTP.
 export { renderRequest, parseResponse } from "./soap-utils.js";
 export { WshcmUploader } from "./uploader.js";
 export { WshcmDownloader, type WshcmDownloaderOptions, type DownloadProgressCallback, type DownloadResult } from "./downloader.js";

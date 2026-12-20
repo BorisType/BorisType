@@ -3,7 +3,6 @@ import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { buildScript } from "../load.js";
-import type { WshcmEvaluator } from "../types.js";
 import { loadBundle, matchesArtifact } from "./bundle.js";
 const bootstrapTemplate = readFileSync(new URL("../../../resources/runtime-bootstrap.bs", import.meta.url), "utf8");
 const bootstrapResponse = z.strictObject({ schemaVersion: z.literal(1), files: z.record(z.string(), z.string()) });
@@ -17,7 +16,7 @@ export function parseCarrier(wire: unknown, maxBytes: number): unknown {
 
 /** Verify the exact helper bytes on the server before resolving the managed assembly. */
 export async function verifyBootstrap(
-  evaluator: WshcmEvaluator,
+  evaluator: { eval(script: string): Promise<unknown> },
   directory = fileURLToPath(new URL("../../../resources/dotnet/", import.meta.url)),
 ) {
   const { bootstrap, files } = await loadBundle(directory);

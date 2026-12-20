@@ -25,7 +25,8 @@ try {
     [`host=${host}`, `port=${port}`, `https=${overHttps}`, `username=${username}`, `password=${password}`].join("\n"),
     { mode: 0o600 },
   );
-  for (const transport of ["soap", "kestrel"]) {
+  {
+    const transport = "kestrel";
     const client = new WshcmClient({ host, port, overHttps, username, password, transport });
     await client.initialize();
     const evaluator = client.createEvaluator();
