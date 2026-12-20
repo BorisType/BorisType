@@ -46,7 +46,7 @@
     {
       "label": "fast-xml-parser aligned",
       "dependencies": ["fast-xml-parser"],
-      "pinVersion": "^5.11.2"
+      "pinVersion": "^5.12.1"
     }
   ]
 }

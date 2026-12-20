@@ -147,18 +147,8 @@
 
 ## Зависимости
 
-- **Убрать временное CI-исключение picomatch GHSA-fc5q-39xc-vjpf.** На 2026-11-17
-  исправленная версия не опубликована; dev-tool ReDoS явно исключён в workspace
-  audit по одному GHSA, остальные high/critical остаются блокирующими. Повторно оценить не
-  позднее 2026-12-01, раньше при появлении исправления или production цепочки
-  SDK/MCP. Закрытие: совместимое обновление с соблюдением minimumReleaseAge,
-  проверка потребителей и успешный audit без исключения.
-  [Основание, область риска и проверка](refs/cli/release-and-maintenance.md#временное-исключение-picomatch-в-ci).
-
-Read-only audit от 2026-11-11: 0 high/critical, но остаются moderate
-GHSA-g3hv-75wg-m249 (minimatch 10.2.6) и low GHSA-474x-hrwr-fgx4
-(fast-xml-parser 5.11.2). Для minimatch 11.0.1 cooldown уже истёк;
-нужно проверить совместимость parent packages/major override. Для parser 5.12.0
-14-дневный cooldown заканчивается 2026-11-17T12:15:08.693Z; затем переоценить audit
-и выполнить parser regressions. Миграция документации не обновляет dependencies.
-[Датированные данные и policy](refs/cli/release-and-maintenance.md).
+- **Обновить minimatch.** На 2026-12-20 в полном и production-аудите остались
+  два предупреждения moderate для 10.2.6. Оба исправлены начиная с 11.0.8.
+  Проверить совместимость цепочки `archiver → readdir-glob` при создании ZIP,
+  а также glob-шаблоны ESLint и typescript-eslint. Повторить оба аудита.
+  [Результаты и ограничения версий](refs/cli/release-and-maintenance.md#supply-chain-и-актуальность-advisory).

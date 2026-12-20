@@ -13,8 +13,6 @@ minimumReleaseAge: 20160
 minimumReleaseAgeStrict: true
 minimumReleaseAgeIgnoreMissingTime: false
 minimumReleaseAgeExclude:
-  # Critical Windows fixes; this release reaches 14 days on 2026-12-13.
-  - "cross-spawn@7.1.2"
   - "@boristype/bt-cli"
   - "@boristype/bt-ir"
   - "@boristype/runtime"
@@ -33,16 +31,12 @@ verifyDepsBeforeRun: error
 verifyStoreIntegrity: true
 strictStorePkgContentCheck: true
 overrides:
+  # GHSA-p4f5-76q4-ffq7: keep both VitePress paths on patched Vite 6.
+  "vitepress>vite": "^6.4.6"
+  "@vitejs/plugin-vue>vite": "^6.4.6"
   # GHSA-587h-7wmj-h5pm: patched editor launch handling on Windows.
-  "vitepress>vite": "^6.4.5"
-  "@vitejs/plugin-vue>vite": "^6.4.5"
   "@changesets/cli>launch-editor": "^2.14.2"
   # GHSA-68fv: force patched source-map-js (transitive via vitepress > vue compiler / postcss)
   "source-map-js": "^1.2.2"
   # GHSA-pqg4-j6r4-53mv: patched command quoting for Changesets' editor launcher.
   "launch-editor>shell-quote": "^1.12.0"
-auditConfig:
-  ignoreGhsas:
-    # Temporary dev-tool ReDoS exception; review by 2026-12-01.
-    # Remove after a compatible fix; see refs/cli/release-and-maintenance.md.
-    - GHSA-fc5q-39xc-vjpf

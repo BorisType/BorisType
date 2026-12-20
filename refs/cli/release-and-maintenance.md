@@ -66,65 +66,50 @@ BorisType packages исключены из cooldown. Эти настройки �
 автоматически на NuGet/Actions. Actions закреплены SHA; TypeScript остаётся на
 линии 6 Compiler API. Не обновлять на TS7 как обычный bump.
 
-Read-only оценка **2026-11-11**: `pnpm audit --json` для текущего lockfile вернул
-1 moderate minimatch10.2.6 ([GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249)),
-1 low fast-xml-parser5.11.2 ([GHSA-474x-hrwr-fgx4](https://github.com/advisories/GHSA-474x-hrwr-fgx4)),
-0 high/critical. Это registry advisory snapshot, не доказательство эксплуатации.
-Minimatch присутствует в ESLint и CLI/archiver graph; fxp — ws-client и CLI,
-в том числе транзитивно у MCP через ws-client. Проверки с high gate не закрывают
-эти findings. Версии не менялись.
+### Обновление 2026-12-20
 
-`pnpm view <package>@<first-fix> time --json` показал:
+Рабочая среда и MCP перешли на [Node.js 24.24.0](https://github.com/nodejs/node/releases/tag/v24.24.0).
+Эта версия включает и [ноябрьские исправления](https://github.com/nodejs/node/releases/tag/v24.22.3).
+Порог [CI](../../.github/workflows/lint.yml) остался прежним.
+`pnpm audit --audit-level=high` проверяет весь workspace, включая dev-зависимости.
 
-| First fix             | Registry publication UTC | 14-day cutoff UTC                 |
-| --------------------- | ------------------------ | --------------------------------- |
-| minimatch11.0.1       | 2026-10-27 22:26:03.755  | 2026-11-10 22:26:03.755 (прошёл)  |
-| fast-xml-parser5.12.0 | 2026-11-03 12:15:08.693  | 2026-11-17 12:15:08.693 (ещё нет) |
+- Одно [критическое предупреждение Vite](https://github.com/advisories/GHSA-p4f5-76q4-ffq7)
+  блокировало CI по двум путям. Риск возникает при открытии сервера разработки
+  для сети. Для VitePress и его Vue-плагина подняты оба override до `^6.4.6`.
+  У MCP Inspector 2.18.0 lockfile фиксирует Vite 8.4.1, Hono 4.13.23 и
+  `@hono/node-server` 2.1.11. Inspector используется при разработке.
+- В CLI и ws-client манифесты и Syncpack задают `fast-xml-parser ^5.12.1`.
+  Версия 5.12.0 закрывала [ошибку сканирования тегов](https://github.com/advisories/GHSA-474x-hrwr-fgx4),
+  но [исправление XMLValidator](https://github.com/advisories/GHSA-7cfw-w2rf-f3jc)
+  вышло в 5.12.1. В ws-version и корне поднята нижняя граница
+  [semver](https://github.com/advisories/GHSA-rfgr-cjwv-66j6) до 7.8.6.
+- Временное исключение из minimumReleaseAge для `cross-spawn@7.1.2` больше не
+  требуется. Версия прошла 14-дневную выдержку 2026-12-13.
 
-Для minimatch требуется отдельное совместимое обновление потребителей/override:
-исправление на следующем major не станет автоматически выбранным в range10.
-Для fxp сначала дождаться cutoff либо отдельного решения о policy; затем проверить
-реальный parser/consumer contract, install/lock diff и suites. Наличие advisory
-не даёт полномочий отключать supply-chain policy. NuGet/advisory inventory
-2026-11-07 остаётся историческим: новый .NET restore/audit здесь не выполнялся.
+После `pnpm install --frozen-lockfile` проверка с порогом high прошла.
+В `pnpm audit --json` и `pnpm audit --prod --json` осталось по два предупреждения
+moderate для minimatch 10.2.6. Первое относится к [обработке glob-шаблонов](https://github.com/advisories/GHSA-g3hv-75wg-m249),
+второе — к [экранированию](https://github.com/advisories/GHSA-c859-jr93-m5j4).
+Для обоих нужна версия от 11.0.8. В CLI `archiver@8` требует `readdir-glob@^3`,
+который ограничивает minimatch диапазоном `^10.2.2`. Перед переходом на 11.x
+нужны [проверки совместимости](../../TODO.md#зависимости) для ZIP и ESLint.
 
-### Временное исключение picomatch в CI
+### Ноябрьская проверка и временное исключение picomatch
 
-2026-11-17 по запросу пользователя добавлено исключение для
-[GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf),
-чтобы не блокировать релиз до появления исправления. Актуальный audit обнаружил
-high ReDoS в picomatch 4.0.7; advisory охватывает `<=4.0.7`, first patched version
-не указана, npm latest — 4.0.7. Специально составленные повторяющиеся extglob
-шаблоны могут вызвать экспоненциальный regex backtracking и блокировать Node event
-loop. Это принятие ограниченного риска, не исправление зависимости.
+На 2026-11-11 аудит показывал одно предупреждение moderate для minimatch 10.2.6
+и одно low для fast-xml-parser 5.11.2. К тому времени minimatch 11.0.1 уже прошёл
+выдержку, а fast-xml-parser 5.12.0 завершал её 17 ноября. Позднее для обоих
+пакетов появились дополнительные предупреждения, поэтому при обновлении в декабре
+потребовалось заново проверить минимальные исправленные версии.
 
-picomatch уже присутствовал в main до реализации пакетов объектов. В текущем
-workspace он приходит через dev tooling: typescript-eslint/tinyglobby,
-VitePress/Vite, MCP Inspector/Vite и Changesets. `pnpm --filter @boristype/ws-client
---prod why picomatch` и аналогичная проверка mcp-server не показали production
-цепочек. Это не доказывает недостижимость атаки в dev/CI: её условия зависят от
-источника glob-шаблонов, и новые зависимости могут изменить область риска.
+2026-11-17 для dev-зависимости picomatch 4.0.7 добавили `auditConfig.ignoreGhsas`.
+Тогда без исключения проверка с порогом high возвращала 1, с исключением — 0.
+Из отчёта исчезало только одно предупреждение. На следующий день GitHub
+[отозвал GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf),
+поскольку описанное поведение не признали уязвимостью. При повторной проверке
+2026-12-20 на одном lockfile список предупреждений с исключением и без него
+совпал. Исключение удалено.
 
-Исключение задаётся штатным `auditConfig.ignoreGhsas` в
-[pnpm-workspace.yaml](../../pnpm-workspace.yaml) и действует для workspace audit
-локально и в CI. Команда
-[Lint & Format](../../.github/workflows/lint.yml) остаётся прежней:
-
-```sh
-pnpm audit --audit-level=high
-```
-
-Другие high/critical продолжают блокировать CI; `--prod`, `--ignore-unfixable` и
-понижение порога не используются. На том же lockfile audit с порогом high без
-исключения завершился с code 1, с исключением — code 0; сравнение полных JSON
-отчётов показало удаление только этого GHSA с сохранением остальных девяти
-advisories. pnpm 12 `audit --ignore <GHSA>` записывает исключение в workspace
-вместо выполнения audit; этот флаг нельзя использовать вместо проверки в CI.
-Для полной повторной оценки временно удалить запись ignoreGhsas и выполнить
-`pnpm audit --json`; accepted finding продолжает отслеживаться через TODO.
-
-Удалить исключение после доступного совместимого исправления с соблюдением
-minimumReleaseAge, обновлением lockfile и проверкой потребителей. Повторная ручная
-оценка — не позднее **2026-12-01**, раньше при появлении исправления или production
-цепочки SDK/MCP. Автоматического истечения у ignoreGhsas нет; задача и критерий
-закрытия записаны в [TODO](../../TODO.md).
+В pnpm 12 команда `pnpm audit --ignore <GHSA>` записывает исключение в настройки
+workspace. Для проверки без исключения нужно удалить соответствующую запись
+из настроек и выполнить `pnpm audit --json`.
