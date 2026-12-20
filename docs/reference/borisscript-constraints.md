@@ -80,6 +80,13 @@ Bare top-level `var x=1; var x=2` сохраняется как два объя�
 Нативный захват локальной переменной после возврата внешней функции не обеспечивает
 JS closures; bare не должен полагаться на него.
 
+В рукописном BorisScript объявляйте каждую переменную отдельно.
+В проверенных JS-реализации и Linux C-runtime HCM 2025.2.1333 запись
+`var i = 0, j = 10;` дала `i = 10` и `j = 10`. В заголовке
+`for (var i = 0, j = 10; i < 2; i++)` тело поэтому не выполнялось.
+С `var i = 0; var j = 10; for (; i < 2; i++)` выполнились обе итерации.
+[Исходники и результаты проверок](https://github.com/BorisType/BorisType/blob/main/refs/research/compiler-control-flow/2026-12-20-for-initializers.json).
+
 Для portable identifiers использовать `[A-Za-z_][A-Za-z0-9_]*`, исключая reserved
 words. `$` не распознаётся scanner supplied JS. BorisType оставляет `var $x = 1`
 без Error; автоматического sanitization в `__dollar__` нет. Unicode identifier
@@ -318,11 +325,13 @@ JS wall time не является C benchmark.
 Это compiler/lowering defects: выбор другого runtime не восстановит уже
 потерянную семантику output.
 
-1. **Несколько declarations в classic for init.** `for (var i=0, j=10; ...)`
-   сохраняет лишь первое объявление. Остальные initializer/side effects теряются
-   без Error, включая zero iterations.
-   [#28](https://github.com/BorisType/BorisType/issues/28). До исправления — один
-   binding в header или отдельно спроектированный init с сохранением scope/order/captures.
+1. **Несколько объявлений в инициализаторе `for`.** В цикле
+   `for (var i = 0, j = 10; i < 2; i++)` BorisType указывает на `j = 10`
+   и выдаёт ошибку BT90019. Для этого файла код не генерируется.
+   Ограничение относится к `var`, `let` и `const`. В этом примере можно написать
+   `var i = 0; var j = 10; for (; i < 2; i++)`. При переносе объявлений учитывайте
+   порядок вычислений, область видимости и замыкания. Раньше компилятор терял
+   все объявления после первого ([#28](https://github.com/BorisType/BorisType/issues/28)).
 2. **Runtime enum.** Declaration удаляется, `Kind.A` остаётся. Успешная компиляция
    не доказывает поддержку: non-const enum требует runtime object, которого нет.
 3. **Runtime namespace.** Bare flattening и META:NAMESPACE marker не
@@ -394,8 +403,8 @@ pnpm test:semantic
 Датированные результаты и их область действия приведены в
 [compiler verification](https://github.com/BorisType/BorisType/blob/main/refs/compiler/verification.md).
 
-Проверять counts/failures, не только exit status: botest допускает false-green
-с 0 tests при неизвестном filter ([#30](https://github.com/BorisType/BorisType/issues/30)).
+Сверяйте количество выполненных тестов с ожидаемым. Botest отклоняет
+неизвестные фильтры и пустую выборку ([#30](https://github.com/BorisType/BorisType/issues/30)).
 Advisory Node check не заменяет strict gate. Execution CI gates требуют approved
 runtime provisioning ([#29](https://github.com/BorisType/BorisType/issues/29)).
 

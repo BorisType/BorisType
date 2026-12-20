@@ -8,7 +8,8 @@
     "botest": "./build/index.js"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json"
+    "build": "tsc -p tsconfig.json",
+    "test": "node --test test/*.test.mjs"
   },
   "author": "punkhomov",
   "license": "ISC",

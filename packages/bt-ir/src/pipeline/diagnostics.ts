@@ -60,6 +60,8 @@ export const BtDiagnosticCode = {
   LabelledFunctionUnsupported: 90017,
   /** Invalid break/continue target or duplicate lexical label. */
   InvalidControlTarget: 90018,
+  /** A classic for initializer can only lower one declaration. */
+  MultipleForDeclarations: 90019,
 } as const;
 
 // ============================================================================

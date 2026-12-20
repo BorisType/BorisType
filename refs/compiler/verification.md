@@ -29,8 +29,9 @@ pnpm test:semantic
 ```
 
 `pnpm test` запускает уже собранные botest cases; он не выполняет build автоматически.
-У неизвестного фильтра пока возможен success с нулём tests: проверяй ненулевой состав
-и фактические результаты, [issue #30](https://github.com/BorisType/BorisType/issues/30).
+Botest проверяет все фильтры до загрузки runtime и завершает запуск с кодом 1
+при неизвестном фильтре или пустой выборке. После сборки эти проверки можно
+запустить без runtime командой `pnpm --filter botest test`.
 Отсутствующий runtime означает невыполненный gate, а не успешный skip.
 Advisory Node checks не заменяют strict Node ↔ JS BorisScript сравнение.
 

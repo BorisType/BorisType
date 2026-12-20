@@ -95,6 +95,31 @@ function virtualProgram(source) {
   return { file, program };
 }
 
+test("both entrypoints reject multiple for declarations at the second declaration without emitting partial code", () => {
+  const source = `function probe() {
+    var effects = 0;
+    for (var i = 0, j = 10; i < 2; i++) {}
+    outer: for (let k = 0, other = effects++; k < 0; k++, effects++) { continue outer; }
+    for (const a = 1, b = a + 1, c = b; c < 0;) {}
+    return j;
+  }`;
+  const { file, program } = virtualProgram(source);
+  for (const mode of COMPILE_MODES) {
+    for (const result of [compile(source, { filename: file.fileName, mode }), compileSourceFile(file, program, { mode })]) {
+      assert.equal(result.success, false);
+      assert.deepEqual(result.outputs, []);
+      const ranges = result.diagnostics.map((error) => {
+        assert.equal(error.code, 90019);
+        assert.equal(error.category, ts.DiagnosticCategory.Error);
+        assert.equal(error.file.fileName, file.fileName);
+        assert.match(error.messageText, /for.*declaration/i);
+        return source.slice(error.start, error.start + error.length);
+      });
+      assert.deepEqual(ranges, ["j = 10", "other = effects++", "b = a + 1"]);
+    }
+  }
+});
+
 test("both compilation entrypoints report every invalid control target at its source range, in every mode", () => {
   const source =
     "// 😀\r\nfunction probe() {\r\n  outer: {\r\n    continue outer;\r\n  }\r\n  break absent;\r\n  same: same: {}\r\n  break;\r\n  continue;\r\n}";

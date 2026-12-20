@@ -1,4 +1,4 @@
-import { JsEvalCodeAsyncExt, JsGlobalEnv, JsParseCode, SourceInfo } from "./patch";
+import type { SourceInfo } from "./patch";
 
 type JsEvalReturnValue = {
   err: any;
@@ -15,6 +15,8 @@ type JsEvalReturnValue = {
  * @throws Error on timeout, runtime errors, or assertion failures.
  */
 export async function evalBorisScriptAsync(code: string, filePath?: string, timeout: number = 30000): Promise<any> {
+  // The patch loads the private runtime. Selection and CLI diagnostics do not need it.
+  const { JsEvalCodeAsyncExt, JsGlobalEnv, JsParseCode } = await import("./patch.js");
   let sourceInfo: SourceInfo | undefined = undefined;
   if (filePath) {
     sourceInfo = {};

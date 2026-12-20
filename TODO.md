@@ -24,10 +24,9 @@
   устранение подавления либо доказанный альтернативный механизм. Общий verifier,
   unified walker и source maps отдельно не реализованы; это не обещанные этапы.
   [Классификация старых reviews](refs/compiler/findings.md).
-- [#28: несколько declarations в classic for initializer](https://github.com/BorisType/BorisType/issues/28).
+- [#28: поддержать несколько объявлений в инициализаторе `for`](https://github.com/BorisType/BorisType/issues/28).
+  Сейчас компилятор отклоняет такую запись с ошибкой BT90019.
 - [#29: provisioning JS runtime и required execution gates CI](https://github.com/BorisType/BorisType/issues/29).
-- [#30: fail-closed botest при пустой выборке/неизвестных фильтрах](https://github.com/BorisType/BorisType/issues/30).
-  До исправления проверять ненулевой счётчик выполненных тестов.
 
 ## CLI: build, linking и deployment
 
