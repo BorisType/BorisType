@@ -24,10 +24,9 @@
   устранение подавления либо доказанный альтернативный механизм. Общий verifier,
   unified walker и source maps отдельно не реализованы; это не обещанные этапы.
   [Классификация старых reviews](refs/compiler/findings.md).
-- [#28: несколько declarations в classic for initializer](https://github.com/BorisType/BorisType/issues/28).
+- [#28: поддержать несколько объявлений в инициализаторе `for`](https://github.com/BorisType/BorisType/issues/28).
+  Сейчас компилятор отклоняет такую запись с ошибкой BT90019.
 - [#29: provisioning JS runtime и required execution gates CI](https://github.com/BorisType/BorisType/issues/29).
-- [#30: fail-closed botest при пустой выборке/неизвестных фильтрах](https://github.com/BorisType/BorisType/issues/30).
-  До исправления проверять ненулевой счётчик выполненных тестов.
 
 ## CLI: build, linking и deployment
 
@@ -144,21 +143,3 @@
   cost_center lifecycle. Нужны отдельные resource/business adapters и bounded
   проверка invalidation; process stop не доказывает live eviction API.
   [Модель и неподтверждённые границы](refs/platform/object-model.md).
-
-## Зависимости
-
-- **Убрать временное CI-исключение picomatch GHSA-fc5q-39xc-vjpf.** На 2026-11-17
-  исправленная версия не опубликована; dev-tool ReDoS явно исключён в workspace
-  audit по одному GHSA, остальные high/critical остаются блокирующими. Повторно оценить не
-  позднее 2026-12-01, раньше при появлении исправления или production цепочки
-  SDK/MCP. Закрытие: совместимое обновление с соблюдением minimumReleaseAge,
-  проверка потребителей и успешный audit без исключения.
-  [Основание, область риска и проверка](refs/cli/release-and-maintenance.md#временное-исключение-picomatch-в-ci).
-
-Read-only audit от 2026-11-11: 0 high/critical, но остаются moderate
-GHSA-g3hv-75wg-m249 (minimatch 10.2.6) и low GHSA-474x-hrwr-fgx4
-(fast-xml-parser 5.11.2). Для minimatch 11.0.1 cooldown уже истёк;
-нужно проверить совместимость parent packages/major override. Для parser 5.12.0
-14-дневный cooldown заканчивается 2026-11-17T12:15:08.693Z; затем переоценить audit
-и выполнить parser regressions. Миграция документации не обновляет dependencies.
-[Датированные данные и policy](refs/cli/release-and-maintenance.md).

@@ -28,8 +28,8 @@ For the change at hand:
   sentinel). Missing registration silently excludes a case. Descriptive assertion
   messages help diagnosis; uniqueness is not a protocol requirement.
 - Select gates from verification. Botest needs separately supplied runtime and a
-  prior build; inspect nonzero execution counts. An unknown filter can report no
-  failures while running nothing. Node tests, JS BorisScript, managed and native C
+  prior build. Check the execution counts against the intended selection. Botest
+  rejects unknown filters and empty runs. Node tests, JS BorisScript, managed and native C
   evidence establish different things. A known-XFAIL baseline preserves failures.
 - Use the mode registry for compile-mode availability and defaults. Keep shared
   passes independent from a particular mode where their contracts allow it.

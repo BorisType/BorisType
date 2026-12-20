@@ -13,6 +13,7 @@
 
 import * as ts from "typescript";
 import { IR, type IRStatement, type IRExpression, type IRIdentifier } from "../../ir/index.ts";
+import { BtDiagnosticCode, createBtDiagnostic } from "../../pipeline/diagnostics.ts";
 import type { VisitorContext } from "../visitor.ts";
 import { visitExpression } from "../expressions.ts";
 import { getControlTargetId, getLoc, resolveVariableInScope } from "../helpers.ts";
@@ -26,8 +27,18 @@ export function visitForStatement(node: ts.ForStatement, ctx: VisitorContext): I
 
   if (node.initializer) {
     if (ts.isVariableDeclarationList(node.initializer)) {
-      const decl = node.initializer.declarations[0];
-      if (ts.isIdentifier(decl.name)) {
+      const [decl, second] = node.initializer.declarations;
+      if (second) {
+        ctx.diagnostics.push(
+          createBtDiagnostic(
+            ctx.sourceFile,
+            second,
+            "BorisType supports only one declaration in a 'for' initializer. Rewrite the declarations to preserve their order and scope.",
+            ts.DiagnosticCategory.Error,
+            BtDiagnosticCode.MultipleForDeclarations,
+          ),
+        );
+      } else if (ts.isIdentifier(decl.name)) {
         init = IR.varDecl(decl.name.text, decl.initializer ? visitExpression(decl.initializer, ctx) : null);
       }
     } else {

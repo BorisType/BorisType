@@ -7,7 +7,7 @@ MCP-сервер для WebSoft HCM позволяет агенту работа
 Использует [@boristype/ws-client](https://github.com/BorisType/BorisType/tree/main/packages/ws-client) для соединения с WSHCM сервером.
 
 Для диагностики агентов используйте `wshcm_list_logs` и `wshcm_read_log`. Второй инструмент читает до 64 КиБ за вызов. Для продолжения передайте `next` в `cursor`. Записи могут содержать персональные данные и секреты.
-Требуется Node.js >=24.22.2; для файловых tools — net9 HCM с доступным dotnetcore/shared. Общий API
+Требуется Node.js >=24.24.0. Для файловых tools нужен net9 HCM с доступным dotnetcore/shared. Общий API
 `ws-client` в режиме SOAP автоматически подготавливает FileSystem
 **0.1.0-alpha.4 / API 2** для девяти файловых tools; execute, XQuery, system info, object, package и agent tools её не используют.
 MCP остаётся адаптером этого SDK, пригодного также для CLI.

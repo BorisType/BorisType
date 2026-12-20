@@ -31,7 +31,9 @@
   "homepage": "https://github.com/BorisType/BorisType#readme",
   "devDependencies": {
     "@types/node": "^24.19.2",
-    "typescript": "^6.0.3"
+    "@types/yazl": "^3.3.1",
+    "typescript": "^6.0.3",
+    "yauzl": "3.4.0"
   },
   "peerDependencies": {
     "typescript": "^6.0.3"
@@ -43,11 +45,10 @@
     "@boristype/bt-ir": "workspace:*",
     "@boristype/ws-client": "workspace:*",
     "@boristype/ws-version": "workspace:*",
-    "@types/archiver": "^8.0.0",
-    "archiver": "^8.0.0",
     "chalk": "^6.0.1",
     "chokidar": "^6.0.0",
     "commander": "^15.0.0",
-    "fast-xml-parser": "^5.11.2"
+    "fast-xml-parser": "^5.12.1",
+    "yazl": "^3.3.1"
   }
 }

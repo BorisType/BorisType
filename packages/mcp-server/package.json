@@ -34,7 +34,7 @@
   "author": "punkhomov",
   "license": "MIT",
   "engines": {
-    "node": ">=24.22.2"
+    "node": ">=24.24.0"
   },
   "repository": {
     "type": "git",
@@ -54,7 +54,7 @@
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.4.0",
-    "@modelcontextprotocol/inspector": "^2.12.0",
+    "@modelcontextprotocol/inspector": "^2.18.0",
     "@types/node": "^24.19.2",
     "typescript": "^6.0.3"
   }

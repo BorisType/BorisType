@@ -26,12 +26,12 @@
       "label": "ESLint aligned",
       "dependencies": ["eslint"],
       "dependencyTypes": ["dev", "prod"],
-      "pinVersion": "^10.13.0"
+      "pinVersion": "^10.16.0"
     },
     {
       "label": "ESLint TS parser aligned",
       "dependencies": ["@typescript-eslint/parser"],
-      "pinVersion": "^8.72.0"
+      "pinVersion": "^8.74.0"
     },
     {
       "label": "TypeScript 6 Compiler API compatibility baseline",
@@ -46,7 +46,7 @@
     {
       "label": "fast-xml-parser aligned",
       "dependencies": ["fast-xml-parser"],
-      "pinVersion": "^5.11.2"
+      "pinVersion": "^5.12.1"
     }
   ]
 }

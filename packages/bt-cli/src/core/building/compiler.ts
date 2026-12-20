@@ -177,8 +177,6 @@ export function compile(context: BuildContext): BuildResult {
   const diagnostics = ts.getPreEmitDiagnostics(program);
   reportDiagnostics(diagnostics);
 
-  const hasErrors = diagnostics.some((d) => d.category === ts.DiagnosticCategory.Error);
-
   const allSourceFiles = filterUserSourceFiles(program.getSourceFiles());
   const sourceFiles =
     fileNames.length === 0 ? allSourceFiles : fileNames.map((fn) => program.getSourceFile(fn)).filter((sf): sf is ts.SourceFile => !!sf);
@@ -189,9 +187,12 @@ export function compile(context: BuildContext): BuildResult {
   // Emit JS через bt-ir
   const emitResult = emitSourceFiles(sourceFiles, program, options);
 
-  const hasBtIrErrors = emitResult.diagnostics.some((d) => d.category === ts.DiagnosticCategory.Error);
+  const allDiagnostics = [...diagnostics, ...emitResult.diagnostics];
+  const success = !allDiagnostics.some((d) => d.category === ts.DiagnosticCategory.Error);
 
-  fs.writeFileSync(path.join(outputDir, ".executables.json"), JSON.stringify(executables, null, 2), "utf-8");
+  if (success) {
+    fs.writeFileSync(path.join(outputDir, ".executables.json"), JSON.stringify(executables, null, 2), "utf-8");
+  }
 
   // Emit d.ts через tsc (noEmitOnError предотвратит emit при ошибках)
   if (tsConfig.options.declaration) {
@@ -201,10 +202,10 @@ export function compile(context: BuildContext): BuildResult {
   const duration = Date.now() - startTime;
 
   return {
-    success: !hasErrors && !hasBtIrErrors,
+    success,
     emitResult: { emitSkipped: false, diagnostics: [] },
     executables,
-    diagnostics: [...diagnostics, ...emitResult.diagnostics],
+    diagnostics: allDiagnostics,
     duration,
     emittedFiles: emitResult.emittedFiles,
   };
@@ -231,8 +232,8 @@ export function createWatchProgram(context: BuildContext, onRebuild?: (result: B
 
   let currentExecutables: ExecutableObjectSourceFileInfo[] = [];
   let currentEmittedFiles: string[] = [];
+  let currentDiagnostics: ts.Diagnostic[] = [];
   let buildStartTime = Date.now();
-  let hasErrors = false;
 
   const watchCompilerOptions = buildCompilerOptions(tsConfig.options);
 
@@ -242,7 +243,7 @@ export function createWatchProgram(context: BuildContext, onRebuild?: (result: B
     ts.sys,
     ts.createEmitAndSemanticDiagnosticsBuilderProgram,
     (diagnostic) => {
-      hasErrors = true;
+      currentDiagnostics.push(diagnostic);
       const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n");
       if (diagnostic.file) {
         const { line, character } = ts.getLineAndCharacterOfPosition(diagnostic.file, diagnostic.start!);
@@ -259,27 +260,31 @@ export function createWatchProgram(context: BuildContext, onRebuild?: (result: B
       // 6194 = "Found 0 errors. Watching for file changes."
       if (diagnostic.code === 6031 || diagnostic.code === 6032 || diagnostic.code === 6193) {
         buildStartTime = Date.now();
-        hasErrors = false;
         currentEmittedFiles = [];
+        currentDiagnostics = [];
         logger.info(`🔄 ${message}`);
       } else if (diagnostic.code === 6194) {
         const duration = Date.now() - buildStartTime;
 
-        const outputDir = tsConfig.options.outDir || cwd || process.cwd();
-        fs.writeFileSync(path.join(outputDir, ".executables.json"), JSON.stringify(currentExecutables, null, 2), "utf-8");
+        // TypeScript's watch summary does not include errors from bt-ir.
+        const success = !currentDiagnostics.some((d) => d.category === ts.DiagnosticCategory.Error);
+        if (success) {
+          const outputDir = tsConfig.options.outDir || cwd || process.cwd();
+          fs.writeFileSync(path.join(outputDir, ".executables.json"), JSON.stringify(currentExecutables, null, 2), "utf-8");
+        }
 
         if (onRebuild) {
           onRebuild({
-            success: !hasErrors,
+            success,
             emitResult: { emitSkipped: false, diagnostics: [] },
             executables: currentExecutables,
-            diagnostics: [],
+            diagnostics: currentDiagnostics,
             duration,
             emittedFiles: currentEmittedFiles,
           });
         }
 
-        logger.success(`✅ Build successful (${duration}ms)`);
+        if (success) logger.success(`✅ Build successful (${duration}ms)`);
       } else {
         logger.info(message);
       }
@@ -321,10 +326,7 @@ export function createWatchProgram(context: BuildContext, onRebuild?: (result: B
     // Emit JS через bt-ir
     const emitResult = emitSourceFiles(filesToEmit, program, options);
     currentEmittedFiles.push(...emitResult.emittedFiles);
-
-    if (emitResult.diagnostics.some((d) => d.category === ts.DiagnosticCategory.Error)) {
-      hasErrors = true;
-    }
+    currentDiagnostics.push(...emitResult.diagnostics);
 
     // d.ts emit обрабатывается tsc автоматически (emitDeclarationOnly + noEmitOnError)
     if (originalAfterProgramCreate) {
