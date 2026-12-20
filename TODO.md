@@ -144,11 +144,3 @@
   cost_center lifecycle. Нужны отдельные resource/business adapters и bounded
   проверка invalidation; process stop не доказывает live eviction API.
   [Модель и неподтверждённые границы](refs/platform/object-model.md).
-
-## Зависимости
-
-- **Обновить minimatch.** На 2026-12-20 в полном и production-аудите остались
-  два предупреждения moderate для 10.2.6. Оба исправлены начиная с 11.0.8.
-  Проверить совместимость цепочки `archiver → readdir-glob` при создании ZIP,
-  а также glob-шаблоны ESLint и typescript-eslint. Повторить оба аудита.
-  [Результаты и ограничения версий](refs/cli/release-and-maintenance.md#supply-chain-и-актуальность-advisory).

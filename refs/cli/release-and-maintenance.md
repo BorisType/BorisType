@@ -86,13 +86,27 @@ BorisType packages исключены из cooldown. Эти настройки �
 - Временное исключение из minimumReleaseAge для `cross-spawn@7.1.2` больше не
   требуется. Версия прошла 14-дневную выдержку 2026-12-13.
 
-После `pnpm install --frozen-lockfile` проверка с порогом high прошла.
-В `pnpm audit --json` и `pnpm audit --prod --json` осталось по два предупреждения
-moderate для minimatch 10.2.6. Первое относится к [обработке glob-шаблонов](https://github.com/advisories/GHSA-g3hv-75wg-m249),
+### Обновление minimatch
+
+После первого этапа в полном аудите и в `pnpm audit --prod` оставались два
+предупреждения moderate для minimatch 10.2.6. Первое относится к
+[обработке glob-шаблонов](https://github.com/advisories/GHSA-g3hv-75wg-m249),
 второе — к [экранированию](https://github.com/advisories/GHSA-c859-jr93-m5j4).
-Для обоих нужна версия от 11.0.8. В CLI `archiver@8` требует `readdir-glob@^3`,
-который ограничивает minimatch диапазоном `^10.2.2`. Перед переходом на 11.x
-нужны [проверки совместимости](../../TODO.md#зависимости) для ZIP и ESLint.
+Оба исправления есть начиная с 11.0.8.
+
+В CLI `archiver@8` требует `readdir-glob@^3`, который ограничивает minimatch
+диапазоном `^10.2.2`. Переопределение в корне workspace не действует при установке
+опубликованного CLI через npm. Команда [`btc artifact`](../../docs/reference/artifact-command.md)
+упаковывает весь каталог без фильтрации по шаблонам. Поэтому CLI теперь
+перечисляет файлы через Node.js и пишет ZIP с помощью `yazl`.
+[Тесты архива](../../packages/bt-cli/test/artifact.test.mjs) читают результат через `yauzl`.
+
+В инструментах разработки ESLint 10.16.0 и typescript-eslint 8.74.0 поддерживают
+minimatch 11. Lockfile выбрал 11.0.10 с обычной выдержкой в 14 дней. При сравнении
+`eslint . --format json` до и после обновления совпали набор файлов и диагностики.
+На 2026-12-20 `pnpm audit` и `pnpm audit --prod` не нашли известных уязвимостей.
+В отдельном проекте с локальными npm-архивами CLI и его внутренних зависимостей
+`npm ls --all` подтвердил отсутствие minimatch, а `btc artifact` создал `main.zip`.
 
 ### Ноябрьская проверка и временное исключение picomatch
 
