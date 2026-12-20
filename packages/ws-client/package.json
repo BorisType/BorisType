@@ -8,6 +8,8 @@
   "files": [
     "build",
     "resources",
+    "!resources/cache.bs",
+    "!resources/resource-inspect.bs",
     "README.md"
   ],
   "scripts": {

@@ -2,8 +2,7 @@
 
 Пользовательский вход — [гайд](../../docs/guides/mcp-server.md), точный контракт —
 [README пакета](../../packages/mcp-server/README.md) и schemas tools. Регистрация зависит от транспорта.
-Девять операций с физическими файлами и `wshcm_runtime_status` доступны через
-Kestrel. [Установщик SDK](../dotnet/managed-runtime.md) по-прежнему использует SOAP.
+Девять операций с физическими файлами, сравнение ресурсов, кеш страниц и документов и `wshcm_runtime_status` требуют Kestrel. [Установщик SDK](../dotnet/managed-runtime.md) по-прежнему использует SOAP.
 Node tsc/BS resources независимы от TS→BS compiler и script/module ABI.
 
 [Пакеты объектов](object-packages.md): реализованные схемы/export/inspect/import/status,

@@ -4,10 +4,10 @@ import { readFileSync } from "node:fs";
 import { Client, InMemoryTransport, ProtocolErrorCode } from "@modelcontextprotocol/client";
 import { createServer } from "../build/index.js";
 
-async function connect(t, evaluate = () => assert.fail("Unexpected evaluation")) {
+async function connect(t, evaluate = () => assert.fail("Unexpected evaluation"), directPlatformCall) {
   const server = createServer({
     client: { callMethod: () => assert.fail("File tools must use Kestrel") },
-    evaluator: { eval: evaluate, directFileCall: evaluate },
+    evaluator: { eval: evaluate, directFileCall: evaluate, directPlatformCall },
   });
   const client = new Client({ name: "mcp-test", version: "1.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -51,7 +51,7 @@ async function primed(t, evaluate, content = "abc") {
 }
 
 test("MCP advertises its implemented tools", async (t) => {
-  const client = await connect(t);
+  const client = await connect(t, undefined, () => assert.fail("Discovery must stay offline"));
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(({ name }) => name).sort(), [
     "wshcm_add_package_objects",
@@ -155,7 +155,7 @@ test("MCP advertises its implemented tools", async (t) => {
 });
 
 test("resource inspection warns about possible SQL hydration and shows only requested content", async (t) => {
-  const client = await connect(t, () =>
+  const client = await connect(t, undefined, () =>
     JSON.stringify({ node: "demo", logical: { status: "ok", data: "YWJj" }, physical: { status: "missing" } }),
   );
   const name = "wshcm_inspect_resource";
@@ -169,7 +169,7 @@ test("resource inspection warns about possible SQL hydration and shows only requ
 
 test("cache tools inspect by default and preserve uncertain outcomes as structured errors", async (t) => {
   let calls = 0;
-  const client = await connect(t, () => {
+  const client = await connect(t, undefined, () => {
     if (++calls === 2) throw Error("lost response");
     return JSON.stringify({ id: "1", node: "wt", status: "inspected", code: "demo", useFcache: true, entries: [] });
   });
@@ -178,6 +178,7 @@ test("cache tools inspect by default and preserve uncertain outcomes as structur
   const failed = await client.callTool({ name: "wshcm_document_cache", arguments: { id: "1", refresh: true } });
   assert.equal(failed.isError, true);
   assert.equal(JSON.parse(failed.content[0].text).status, "unknown");
+  assert.equal(calls, 2);
 });
 
 test("log tools use bounded file ranges, return a cursor and reject paths", async (t) => {

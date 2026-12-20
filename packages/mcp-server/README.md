@@ -7,8 +7,9 @@ MCP-сервер для WebSoft HCM позволяет агенту работа
 Использует [@boristype/ws-client](https://github.com/BorisType/BorisType/tree/main/packages/ws-client) для соединения с WSHCM сервером.
 
 Для диагностики агентов используйте `wshcm_list_logs` и `wshcm_read_log`. Второй инструмент читает до 64 КиБ за вызов. Для продолжения передайте `next` в `cursor`. Записи могут содержать персональные данные и секреты.
-Требуется Node.js >=24.24.0. Девять инструментов для физических файлов
-и `wshcm_runtime_status` доступны в режиме Kestrel на HCM с .NET 9.
+Требуется Node.js >=24.24.0. Девять инструментов для физических файлов,
+`wshcm_runtime_status`, `wshcm_inspect_resource`, `wshcm_page_cache`
+и `wshcm_document_cache` доступны в режиме Kestrel на HCM с .NET 9.
 Они используют серверный комплект из `@boristype/ws-client`. В режиме SOAP
 эти инструменты отсутствуют в `tools/list`. Запросы, XML, журналы, пакеты
 и выполнение BorisScript по-прежнему доступны на обоих транспортах.
@@ -149,6 +150,9 @@ instructions и skill не добавляют гарантий чтения, и�
 | `wshcm_move_file`                      | Rename без overwrite и copy/delete fallback               |
 | `wshcm_get_file_info`                  | Metadata файла/каталога без чтения содержимого            |
 | `wshcm_runtime_status`                 | Проверка поколения Kestrel без установки                  |
+| `wshcm_inspect_resource`               | Сравнить ресурс HCM с файлом на ноде                      |
+| `wshcm_page_cache`                     | Сверить кеш main и сбросить одну копию на ноде            |
+| `wshcm_document_cache`                 | Сверить и обновить кеш документа на ноде                  |
 | `wshcm_xquery`                         | Серверный XQuery, включая прямой SQL через `sql:`         |
 | `wshcm_get_system_info`                | Сводка стенда и опциональный штатный системный отчёт      |
 | `wshcm_execute`                        | Выполнить BorisScript и получить значение или ошибку      |

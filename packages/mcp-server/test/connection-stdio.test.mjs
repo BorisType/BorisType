@@ -649,7 +649,7 @@ test("CLI EOF during a stalled setup bounds cleanup and reports an unconfirmed d
   assert.match(stderr(), /cleanup was not confirmed/);
 });
 
-test("SOAP discovery omits Kestrel file tools and status without touching HCM", async (t) => {
+test("SOAP discovery omits Kestrel-only tools without touching HCM", async (t) => {
   const { client, requests } = await openOwnedHelperFixture(t);
   const names = new Set((await client.listTools()).tools.map(({ name }) => name));
   for (const name of [
@@ -663,10 +663,16 @@ test("SOAP discovery omits Kestrel file tools and status without touching HCM", 
     "search_files",
     "edit_file",
     "runtime_status",
+    "document_cache",
+    "page_cache",
+    "inspect_resource",
   ]) {
     assert.equal(names.has("wshcm_" + name), false, name);
   }
   for (const name of ["xquery", "execute", "get_object", "get_system_info"]) assert.ok(names.has("wshcm_" + name));
-  assert.doesNotMatch(client.getInstructions(), /wshcm_read_file|wshcm_runtime_status/);
+  assert.doesNotMatch(
+    client.getInstructions(),
+    /wshcm_read_file|wshcm_runtime_status|wshcm_inspect_resource|wshcm_page_cache|wshcm_document_cache/,
+  );
   assert.deepEqual(requests, []);
 });

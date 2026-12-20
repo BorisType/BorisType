@@ -42,6 +42,12 @@ test("real npm archive carries verified runtime assets and resolves them from th
         /BorisType\.FileSystem|dotnet\/component\/|\/(?:runtime-operation|file-operation|search-files)\.bs$/.test(path),
       ),
     );
+    for (const file of ["cache.bs", "resource-inspect.bs"]) {
+      assert.ok(!entries.includes("package/resources/" + file), file + " must only ship inside the Kestrel release");
+    }
+    const library = await readFile(join(extracted, "resources/kestrel/release/spxml/objects.bs"), "utf8");
+    assert.match(library, /function BtCache\(/);
+    assert.match(library, /function BtInspectResource\(/);
     const descriptor = manifest.bootstrap;
     assert.deepEqual((await readdir(join(bundle, "bootstrap"))).sort(), descriptor.files.map((file) => file.path).sort());
     for (const file of descriptor.files) {

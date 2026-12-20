@@ -44,15 +44,14 @@ async function rendered(id, query = "", node = host) {
 }
 // Optional peer must be a separate HCM process, with its own files and the same database.
 const peer = process.env.WSHCM_PEER;
-async function reconcile(id, marker, expected, transport) {
+async function reconcile(id, marker, expected) {
   if (!peer) return;
-  const other = new WshcmClient({ ...config, host: peer, transport });
+  const other = new WshcmClient({ ...config, host: peer, transport: "kestrel", transportInstall: "manual" });
   const client = other.createEvaluator();
   try {
     await other.initialize();
-    if (transport === "soap") await client.initialize();
     const { cache } = new WshcmApi(client);
-    const local = await api.cache.page({ id });
+    const local = await directApi.cache.page({ id });
     const remote = await cache.page({ id });
     assert.notEqual(local.node, remote.node);
     assert.equal(remote.entries.length, 1);
@@ -67,8 +66,8 @@ async function reconcile(id, marker, expected, transport) {
     assert.equal(evicted.entries[0].memory, "missing");
     assert.equal((await rendered(id, "", peer)).includes(marker), expected);
     assert.equal((await cache.page({ id, evict: cacheId })).status, "unchanged");
-    assert.deepEqual(await api.cache.page({ id }), local);
-    console.log("Verified main", local.node, remote.node, siteId, locale, transport);
+    assert.deepEqual(await directApi.cache.page({ id }), local);
+    console.log("Verified main", local.node, remote.node, siteId, locale, "kestrel");
   } finally {
     await client.close();
   }
@@ -91,26 +90,26 @@ async function exercise(id, page, stack) {
   const after = await checkTree(id);
   assert.equal(after.blocks.find((b) => b.id === stack.id).children[0][1], blockId);
   const move = { action: "move", blockId, parentId: stack.id, position: 1 };
-  const conflict = await api2.pageTypes.edit({ id, change: { action: "insert", parentId: stack.id, templateId: textId } }, page);
+  const conflict = await directApi.pageTypes.edit({ id, change: { action: "insert", parentId: stack.id, templateId: textId } }, page);
   assert.equal(conflict.status, "not_attempted");
   assert.match(conflict.error, /revision/);
   assert.ok((await rendered(id, "?lpe_preview=1")).includes(marker));
   assert.ok(!(await rendered(id)).includes(marker));
   assert.ok((await rendered(id, "?fcache=1")).includes(marker));
   assert.ok((await rendered(id)).includes(marker));
-  await reconcile(id, marker, true, "kestrel");
-  assert.equal(await change(api2, move), blockId);
+  await reconcile(id, marker, true);
+  assert.equal(await change(directApi, move), blockId);
   assert.equal((await checkTree(id)).blocks.find((b) => b.id === stack.id).children[0][0], blockId);
   const updated = "EDITED_" + marker;
-  await change(api2, { action: "update", blockId, settings: set(updated) });
+  await change(directApi, { action: "update", blockId, settings: set(updated) });
   assert.ok((await rendered(id, "?lpe_preview=1")).includes(updated));
   await change(api, { action: "remove", blockId });
   assert.ok(!(await rendered(id, "?fcache=1")).includes(marker));
   assert.ok(!(await rendered(id)).includes(marker));
-  await reconcile(id, marker, false, "soap");
-  const group = await change(api2, { action: "insert", parentId: stack.id, templateId: stack.templateId });
+  await reconcile(id, marker, false);
+  const group = await change(directApi, { action: "insert", parentId: stack.id, templateId: stack.templateId });
   const nested = await change(api, { action: "insert", parentId: group, templateId: textId, settings: set(marker) });
-  await change(api2, { action: "remove", blockId: group, subtree: true });
+  await change(directApi, { action: "remove", blockId: group, subtree: true });
   const last = await checkTree(id);
   assert.ok(!last.blocks.some((b) => [blockId, nested, group].includes(b.id)));
   assert.equal(last.blocks.length, page.blocks.length);
@@ -121,11 +120,11 @@ const source = "6873392342463553796";
 const code = "bt_tree_" + randomUUID().replaceAll("-", "");
 const vertical = "macro_stack_vertical.__service__zones";
 const soap = new WshcmClient({ ...config, transport: "soap" });
-const direct = new WshcmClient({ ...config, transport: "kestrel" });
+const direct = new WshcmClient({ ...config, transport: "kestrel", transportInstall: "manual" });
 const e = soap.createEvaluator();
 const k = direct.createEvaluator();
 const api = new WshcmApi(e);
-const api2 = new WshcmApi(k);
+const directApi = new WshcmApi(k);
 const evaluate = async (script) => JSON.parse(await e.eval(script));
 const inventory = () =>
   evaluate(`var ids=[];var x;
@@ -134,7 +133,7 @@ for(x in XQuery("for $x in web_modes where $x/code='${code}' return $x/Fields('i
 const decimal = (hex) => BigInt(hex).toString();
 async function checkTree(id) {
   const a = await api.pageTypes.tree({ id });
-  const b = await api2.pageTypes.tree({ id });
+  const b = await directApi.pageTypes.tree({ id });
   assert.deepEqual(a, b);
   assert.ok(!a.incomplete);
   assert.deepEqual(a.issues, []);
@@ -164,7 +163,7 @@ try {
     assert.ok(!original.blocks.some((b) => b.id === stack.id));
     await evaluate(`var d=OpenDoc(UrlFromDocID(Int('${stack.id}')));if(d.TopElem.mode.Value!='${code}')throw 'Wrong mode';
    d.TopElem.wvars.GetChildByKey('${vertical}').value='[]';d.Save();return EncodeJson(true);`);
-    const broken = await api2.pageTypes.tree({ id });
+    const broken = await directApi.pageTypes.tree({ id });
     for (const kind of ["not_in_zone", "unreachable"]) assert.ok(broken.issues.some((i) => i.id === childId && i.kind === kind));
     assert.deepEqual(await api.pageTypes.tree({ id: source }), original);
     console.log("Confirmed editor, ordered stack, shared templates and missing zone membership", page.blocks.length);

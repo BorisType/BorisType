@@ -85,8 +85,10 @@ export function createServer(
   registerObjectTools(server, api, connection.comparison ? new WshcmApi(connection.comparison) : undefined);
   registerPackageTools(server, api);
   registerLogTools(server, api);
-  registerResourceTool(server, api);
-  registerCacheTools(server, api);
+  if (connection.evaluator.directPlatformCall) {
+    registerResourceTool(server, api);
+    registerCacheTools(server, api);
+  }
   registerSystemInfoTool(server, api);
   registerExecuteTool(server, api);
   registerRunAgentTool(server, api);

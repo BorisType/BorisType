@@ -71,7 +71,7 @@ claude mcp list
 включая Claude Desktop, описаны в
 [конфигурации package README](https://github.com/BorisType/BorisType/blob/main/packages/mcp-server/README.md#конфигурация).
 
-Откройте `tools/list` в клиенте. В режиме SOAP в списке нет девяти [файловых инструментов](../reference/mcp-files.md) и `wshcm_runtime_status`. Для работы с ними выберите Kestrel и перезапустите MCP-сервер. На обоих транспортах версию HCM можно получить из `summary.hcmVersion` в ответе `wshcm_get_system_info` с `{}`.
+Откройте `tools/list` в клиенте. В режиме SOAP в списке нет девяти [файловых инструментов](../reference/mcp-files.md), `wshcm_runtime_status`, `wshcm_inspect_resource`, `wshcm_page_cache` и `wshcm_document_cache`. Для работы с ними выберите Kestrel и перезапустите MCP-сервер. На обоих транспортах версию HCM можно получить из `summary.hcmVersion` в ответе `wshcm_get_system_info` с `{}`.
 
 В сыром ответе MCP смотрите сначала на `isError`, затем на `content[0].text`. Обычно внутри находится JSON. Например, успешные `wshcm_write_file` и `wshcm_delete_file` возвращают обычную строку, как и некоторые ошибки файловых операций. В справочнике показаны аргументы для `tools/call` и содержимое результата после чтения этой оболочки.
 

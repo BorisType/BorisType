@@ -2,6 +2,8 @@
 
 Проверить, совпадает ли содержимое ресурса, которое получает HCM, с файлом на диске.
 
+Требуется [Kestrel](../../guides/kestrel.md). Если в проекте выбран SOAP, добавьте `--transport kestrel`.
+
 ```sh
 btc resources inspect x-local://wt_data/example.txt
 btc resources inspect x-local://wt_data/example.txt --content --json

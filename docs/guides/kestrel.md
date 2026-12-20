@@ -4,7 +4,7 @@ Kestrel позволяет `btc`, MCP и `@boristype/ws-client` вызывать
 
 **CLI, MCP и SDK по умолчанию используют Kestrel с автоматической установкой.** Даже первый запрос на чтение может установить комплект с правами полного администратора. Для общей ноды заранее выберите [ручную установку](#manual). Для проверки без установки используйте [`wshcm_runtime_status`](../reference/mcp/wshcm_runtime_status.md) или [`btc transport status`](../reference/cli/transport-status.md).
 
-Если прежняя конфигурация не задавала транспорт, после обновления она переключится на Kestrel. Для команд с поддержкой SOAP задайте `transport=soap` в `btconfig.properties`, `WSHCM_TRANSPORT=soap` для MCP или `transport: "soap"` в SDK. `btc files`, `WshcmApi.files` и [файловые инструменты MCP](../reference/mcp-files.md) работают только через Kestrel. При ошибке Kestrel клиент не повторяет вызов через SOAP.
+Если прежняя конфигурация не задавала транспорт, после обновления она переключится на Kestrel. Для команд с поддержкой SOAP задайте `transport=soap` в `btconfig.properties`, `WSHCM_TRANSPORT=soap` для MCP или `transport: "soap"` в SDK. Только через Kestrel работают `btc files`, `btc resources inspect`, `btc cache` и соответствующие операции MCP и SDK. Для [сравнения ресурса](../reference/cli/resources-inspect.md) и проверки [кеша страницы](../reference/cli/cache-page.md) или [документа](../reference/cli/cache-document.md) выберите нужную ноду. При ошибке Kestrel клиент не повторяет вызов через SOAP.
 
 ## Перед подключением
 

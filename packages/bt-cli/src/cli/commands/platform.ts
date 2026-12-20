@@ -2,7 +2,16 @@ import { readFile } from "node:fs/promises";
 import { buffer } from "node:stream/consumers";
 import { WshcmApi } from "@boristype/ws-client";
 import type { PushCommandOptions } from "../../core/pushing/types";
-import { withEvaluator } from "./remote";
+import { createRemoteClient, withEvaluator } from "./remote";
+
+/** Resolve CLI and project settings without starting a SOAP evaluator for Kestrel-only commands. */
+export function kestrelApi(options: PushCommandOptions, command: "files" | "cache" | "resources"): WshcmApi {
+  const evaluator = createRemoteClient(options).createEvaluator();
+  const supported = command === "files" ? evaluator.directFileCall : evaluator.directPlatformCall;
+  if (!supported)
+    throw new Error(`btc ${command} requires Kestrel. Use --transport kestrel or set transport=kestrel in btconfig.properties.`);
+  return new WshcmApi(evaluator);
+}
 
 export function withPlatformApi<T>(
   options: PushCommandOptions,

@@ -15,7 +15,8 @@
   установку недостающего поколения. Для диагностики без автоматической установки
   используй `btc system info --transport-install manual --json`.
   Для команды с поддержкой SOAP можно указать `--transport soap`.
-  `btc files` требует Kestrel. При `transport=soap` в проекте укажи
+  `btc files`, `btc cache` и `btc resources inspect` требуют Kestrel.
+  При `transport=soap` в проекте укажи
   `--transport kestrel --transport-install manual` для уже установленного поколения.
   `btc upload` и `btc download` работают и по SOAP.
   Установка транспорта и перезапуск ноды меняют окружение стенда.

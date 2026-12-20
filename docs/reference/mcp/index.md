@@ -1,6 +1,6 @@
 # Инструменты MCP
 
-[Подключите сервер](../../guides/mcp-server.md) и откройте `tools/list` в клиенте. Этот список доступен даже при выключенном HCM. Только в режиме Kestrel в нём есть [девять файловых инструментов](../mcp-files.md) и `wshcm_runtime_status`. Для первого запроса к стенду вызовите [`wshcm_get_system_info`](./wshcm_get_system_info.md) с `{}`.
+[Подключите сервер](../../guides/mcp-server.md) и откройте `tools/list` в клиенте. Этот список доступен даже при выключенном HCM. Только в режиме Kestrel в нём есть [девять файловых инструментов](../mcp-files.md), `wshcm_runtime_status`, `wshcm_inspect_resource`, `wshcm_page_cache` и `wshcm_document_cache`. Для первого запроса к стенду вызовите [`wshcm_get_system_info`](./wshcm_get_system_info.md) с `{}`.
 
 На странице каждого инструмента приведён объект `arguments` для `tools/call`. В ответе проверьте `isError` и прочитайте `content[0].text`. Обычно это JSON. У записи и удаления файла ответ текстовый. ID документов передавайте десятичными строками.
 

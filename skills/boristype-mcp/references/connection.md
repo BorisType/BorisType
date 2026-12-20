@@ -23,10 +23,11 @@
 
 ## SOAP
 
-После удаления файлового моста в режиме SOAP нет девяти файловых
-инструментов и `wshcm_runtime_status`. Для проверки версии HCM используй
-`wshcm_get_system_info`, для файлов выбери Kestrel и обнови список инструментов
-после перезапуска MCP. Если установка нежелательна, задай `--transport-install manual`.
+В текущем MCP при выборе SOAP нет девяти файловых инструментов,
+`wshcm_runtime_status`, `wshcm_inspect_resource`, `wshcm_page_cache` и
+`wshcm_document_cache`. Для проверки версии HCM используй `wshcm_get_system_info`.
+Для недоступных инструментов выбери Kestrel и обнови список после перезапуска MCP.
+Если установка нежелательна, задай `--transport-install manual`.
 
 ## После пересоздания контейнера
 

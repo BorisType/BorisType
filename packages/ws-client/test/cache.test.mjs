@@ -9,8 +9,10 @@ const fixture = { node: "wt1", id, status: "inspected", code: "my_mode", useFcac
 test("page cache identifies a specific entry and never derives a URL from arbitrary input", async () => {
   let calls = 0;
   const api = new WshcmApi({
-    eval: async (script) => {
-      assert.ok(script.includes("BtCache"));
+    eval: () => assert.fail("Unexpected SOAP call"),
+    directPlatformCall: async (route, input) => {
+      assert.equal(route, "cache");
+      assert.deepEqual(input, { kind: "page", id, evict: "" });
       return JSON.stringify(++calls === 1 ? fixture : { ...fixture, code: "../other" });
     },
   });
@@ -43,7 +45,25 @@ test("cache actions address one ID, report uncertain outcomes and never retry", 
   ]);
 });
 test("cache acknowledgements require matching identity and a verified readback", async () => {
-  const api = new WshcmApi({ eval: async () => JSON.stringify({ ...fixture, status: "evicted" }) });
+  const api = new WshcmApi({ directPlatformCall: async () => JSON.stringify({ ...fixture, status: "evicted" }) });
   assert.equal((await api.cache.page({ id, evict: cacheId })).status, "unknown");
   await assert.rejects(api.cache.page({ id: cacheId }));
+});
+
+test("SOAP rejects inspections and reports cache changes as not attempted without dispatch", async () => {
+  let calls = 0;
+  const api = new WshcmApi({
+    eval: async () => {
+      calls++;
+    },
+  });
+  await assert.rejects(api.cache.page({ id }), /requires Kestrel/);
+  await assert.rejects(api.cache.document({ id }), /requires Kestrel/);
+  for (const result of [await api.cache.page({ id, evict: cacheId }), await api.cache.document({ id, refresh: true })]) {
+    assert.equal(result.status, "not_attempted");
+    assert.equal(result.node, null);
+    assert.equal(result.id, id);
+    assert.match(result.error, /requires Kestrel/);
+  }
+  assert.equal(calls, 0);
 });

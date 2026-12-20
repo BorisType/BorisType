@@ -1,8 +1,7 @@
 import { type Command } from "commander";
-import { fileTextSchemas, wshcmSchemas, WshcmApi } from "@boristype/ws-client";
+import { fileTextSchemas, wshcmSchemas, type WshcmApi } from "@boristype/ws-client";
 import type { PushCommandOptions } from "../../core/pushing/types";
-import { jsonOutput, readJsonOption, readUtf8 } from "./platform";
-import { createRemoteClient } from "./remote";
+import { kestrelApi, jsonOutput, readJsonOption, readUtf8 } from "./platform";
 
 const schemas = wshcmSchemas.files;
 type Options = PushCommandOptions & { json?: boolean };
@@ -12,12 +11,7 @@ type SearchInput = Parameters<WshcmApi["files"]["search"]>[0];
 export function registerFileManagement(files: Command, remoteOptions: (command: Command) => Command) {
   const command = (name: string, description: string) =>
     remoteOptions(files.command(name).description(description)).option("--json", "Print structured JSON");
-  const fileApi = (options: Options) => {
-    const evaluator = createRemoteClient({ ...files.opts(), ...options }).createEvaluator();
-    if (!evaluator.directFileCall)
-      throw new Error("btc files requires Kestrel. Use --transport kestrel or set transport=kestrel in btconfig.properties.");
-    return new WshcmApi(evaluator).files;
-  };
+  const fileApi = (options: Options) => kestrelApi({ ...files.opts(), ...options }, "files").files;
   const ifMatch = (cmd: Command) =>
     cmd.option("--if-match <sha256>", "Require the original byte hash reported by files read --json", (value) =>
       fileTextSchemas.edit.shape.expectedSha256.unwrap().parse(value),

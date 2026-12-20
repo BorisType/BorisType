@@ -10,7 +10,9 @@
 стабильный evaluator facade, подключает StdioServerTransport и обслуживает shutdown.
 [server.ts](../../packages/mcp-server/src/server.ts) регистрирует девять файловых
 инструментов при наличии `directFileCall` и статус Kestrel при наличии клиента
-с этим транспортом. В режиме SOAP эти десять инструментов отсутствуют.
+с этим транспортом. Для `wshcm_inspect_resource`, `wshcm_page_cache` и
+`wshcm_document_cache` требуется `directPlatformCall`. В режиме SOAP эти
+инструменты отсутствуют в `tools/list`.
 Общий API и grants принадлежат
 ws-client/WshcmApi; MCP handlers — в
 [tools](../../packages/mcp-server/src/tools/), templates — в

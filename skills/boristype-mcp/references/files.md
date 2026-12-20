@@ -20,7 +20,7 @@ C-runtime HCM 2025.2.1333 с PostgreSQL и SQL hook для `x-local://wt_data/`:
 Успешный disk read не доказывает, что приложение прочитало те же байты.
 Это результат одной конфигурации, не правило для каждого `x-local` URL.
 
-Если доступен `wshcm_inspect_resource`, передай точный `url` и сравни
+В Kestrel передай `wshcm_inspect_resource` точный `url` и сравни
 `status`, `size` и `sha256` у `logical` и `physical` на ответившей ноде.
 Логическая часть использует `LoadUrlData`, учитывай возможность импорта в БД.
 Для правки физического файла получи токен через `wshcm_read_file`.

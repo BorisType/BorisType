@@ -107,8 +107,15 @@ SDK сохраняет бинарные данные и пустые катал�
 ## Общий API
 
 `new WshcmApi(evaluator)` не инициализирует и не закрывает evaluator. Экземпляр
-владеет read grants и сохраняет их только в своей памяти. Все методы `files` требуют Kestrel.
+владеет read grants и сохраняет их только в своей памяти. Методы `files`, `cache` и `inspectResource` требуют Kestrel.
 
+- `inspectResource({ url, includeContent? })` сравнивает логический ресурс HCM
+  и физический файл на ответившей ноде. Чтение может заполнить SQL-хранилище.
+- `cache.page({ id, evict? })` и `cache.document({ id, refresh? })` сверяют кеш
+  на одной ноде. Для удаления копии страницы передайте точный `cacheId` в `evict`,
+  для обновления копии документа укажите `refresh: true`. Если выбран SOAP,
+  проверки завершаются ошибкой до отправки запроса, а попытка изменения кеша
+  возвращает `status: "not_attempted"`. При `unknown` проверьте результат на той же ноде.
 - `files.read/write/edit/list/delete/mkdir/move/info/search(input)` — физические
   серверные файлы. `read` возвращает content/hash/координаты и readToken;
   `edit` требует прочитанные диапазоны, overwrite — полное чтение. Token другого

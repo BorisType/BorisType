@@ -72,6 +72,14 @@ btc packages status "$operation_id" --json
 
 Команда загружает исходный ZIP и вызывает штатный импорт WebSoft. Посмотреть состав и конфликты до импорта можно отдельной командой `btc packages inspect transfer.zip --limit 20`. По умолчанию импортируются все объекты. Выборку ограничивают `--ids` и `--package-ids`. Для состава с удалениями, ролями, файлами, списками или шаблонами есть отдельные флаги. Перед отправкой импорта CLI печатает UUID в stderr, его можно задать через `--operation-id`. Если ответ потерян, проверьте `packages status` под той же учётной записью на том же стенде до повторной попытки. [Состав](./cli/packages-inspect.md), [параметры импорта](./cli/packages-import.md) и [квитанции](./cli/packages-status.md)
 
+## Ресурсы и кеш ноды
+
+[`btc resources inspect`](./cli/resources-inspect.md), [`btc cache page`](./cli/cache-page.md)
+и [`btc cache document`](./cli/cache-document.md) требуют Kestrel.
+Если в проекте задан `transport=soap`, передайте `--transport kestrel` нужной команде.
+Сначала проверьте поле `node` без `--evict` или `--refresh`. Изменение кеша на одной ноде
+может оставить старую копию на другой.
+
 ## Файлы
 
 Команды `btc files` требуют Kestrel. Если в проекте настроен SOAP, передайте `--transport kestrel` нужной команде. Для проверки без установки используйте `btc transport status --json`. Передача файлов через `btc upload` и `btc download` доступна и по SOAP.
@@ -97,6 +105,8 @@ btc files search x-local://data_local/ --glob '*.txt' --query after --json
 | `transport status`                        | `GET status`                                           | Возвращает `transportId`, идентификатор сборки `buildId` и [состояние загрузчика](../guides/kestrel.md#status).                            |
 | `system info`                             | `GET system/info`                                      | Читает системный отчёт.                                                                                                                    |
 | `files`, `upload`, `download`             | `POST files`                                           | Обслуживает файлы и передачу данных по частям в каталоге установки HCM.                                                                    |
+| `resources inspect`                       | `POST resources/inspect`                               | Сравнивает байты из `LoadUrlData` и файл на диске. Чтение может заполнить SQL-хранилище.                                                   |
+| `cache page`, `cache document`            | `POST cache`                                           | Сверяет кеш с хранилищем и по явному запросу обновляет одну отличающуюся копию на выбранной ноде.                                          |
 | `objects types/data-types/form/get`       | `POST objects/read`                                    | Читает документ, локальную форму или страницу реестра.                                                                                     |
 | `objects create/copy/patch/replace/trash` | `POST objects/mutate`                                  | Принимает выбранное действие, ID или форму и XML для записи. Сервер сверяет переданную ревизию. При сохранении WebSoft проставляет автора. |
 | `page-types copy`                         | `POST objects/mutate`                                  | Вызывает копирование LPE с новым кодом страницы.                                                                                           |
