@@ -394,8 +394,8 @@ pnpm test:semantic
 Датированные результаты и их область действия приведены в
 [compiler verification](https://github.com/BorisType/BorisType/blob/main/refs/compiler/verification.md).
 
-Проверять counts/failures, не только exit status: botest допускает false-green
-с 0 tests при неизвестном filter ([#30](https://github.com/BorisType/BorisType/issues/30)).
+Сверяйте количество выполненных тестов с ожидаемым. Botest отклоняет
+неизвестные фильтры и пустую выборку ([#30](https://github.com/BorisType/BorisType/issues/30)).
 Advisory Node check не заменяет strict gate. Execution CI gates требуют approved
 runtime provisioning ([#29](https://github.com/BorisType/BorisType/issues/29)).
 

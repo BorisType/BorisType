@@ -26,8 +26,6 @@
   [Классификация старых reviews](refs/compiler/findings.md).
 - [#28: несколько declarations в classic for initializer](https://github.com/BorisType/BorisType/issues/28).
 - [#29: provisioning JS runtime и required execution gates CI](https://github.com/BorisType/BorisType/issues/29).
-- [#30: fail-closed botest при пустой выборке/неизвестных фильтрах](https://github.com/BorisType/BorisType/issues/30).
-  До исправления проверять ненулевой счётчик выполненных тестов.
 
 ## CLI: build, linking и deployment
 

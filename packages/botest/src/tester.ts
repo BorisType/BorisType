@@ -11,76 +11,68 @@ function toPosixPath(p: string): string {
   return p.replace(/\\/g, "/");
 }
 
-/** Returns the POSIX-style relative path from `workdir` to `absPath`. */
-function relPosix(workdir: string, absPath: string): string {
-  return toPosixPath(relative(workdir, absPath));
-}
-
-/**
- * Checks whether a filter string matches the given suite or test path.
- * A filter matches if it equals the path or is a prefix followed by `/`.
- */
-function filterMatches(filter: string, ...candidates: string[]): boolean {
-  const f = toPosixPath(filter);
-  return candidates.some((c) => f === c || f.startsWith(c + "/"));
-}
-
-function shouldRunSuite(workdir: string, suiteDirPath: string, filters: string[]): boolean {
-  if (filters.length === 0) return true;
-  const rel = relPosix(workdir, suiteDirPath);
-  // Include suite if any filter targets it or a test within it
-  return filters.some((f) => filterMatches(f, rel));
-}
-
-/**
- * Determines whether an individual test should run given the active filters.
- *
- * - Filter equals the suite name → run all tests in the suite.
- * - Filter equals the test's relative path → run that specific test.
- */
-function shouldRunTest(workdir: string, testFilePath: string, suiteRel: string, filters: string[]): boolean {
-  if (filters.length === 0) return true;
-  const testRel = relPosix(workdir, testFilePath);
-  return filters.some((f) => {
-    const n = toPosixPath(f);
-    return n === suiteRel || n === testRel;
-  });
-}
-
-/**
- * Scans `workdir` for directories containing `_suite.json` and returns
- * an array of discovered (non-disabled) test suites, sorted by directory name.
- */
-function discoverSuites(workdir: string): TestSuite[] {
+/** Resolve every filter before either runner starts. Both use the same registered files. */
+export function selectSuites(workdir: string, filters: string[]): TestSuite[] {
+  const requested = new Set(filters.map(toPosixPath));
+  const requestedDirs = new Set([...requested].map((filter) => filter.split("/", 1)[0]));
+  const unmatched = new Set(requested);
   const suites: TestSuite[] = [];
 
-  for (const fileName of readdirSync(workdir)) {
-    const dirPath = join(workdir, fileName);
-    const stat = statSync(dirPath);
-    if (!stat || !stat.isDirectory()) continue;
+  for (const dir of readdirSync(workdir)) {
+    if (requestedDirs.size > 0 && !requestedDirs.has(dir)) continue;
+    const dirPath = join(workdir, dir);
+    if (!statSync(dirPath).isDirectory()) continue;
 
     const suiteFile = join(dirPath, "_suite.json");
     if (!existsSync(suiteFile)) continue;
 
+    let config: Partial<TestSuite> & { disabled?: boolean };
     try {
-      const suiteConfig = JSON.parse(readFileSync(suiteFile, "utf-8"));
-      if (suiteConfig.disabled === true) continue;
+      config = JSON.parse(readFileSync(suiteFile, "utf-8"));
+    } catch {
+      console.log(`${chalk.bgRedBright(` ${dir} `)} - failed to parse _suite.json`);
+      continue;
+    }
 
+    // A known empty or disabled suite contributes no tests to a combined run.
+    unmatched.delete(dir);
+    if (config.disabled === true) continue;
+
+    const wholeSuite = requested.size === 0 || requested.has(dir);
+    const tests: TestSuite["tests"] = {};
+    for (const file of readdirSync(dirPath)) {
+      if (!file.endsWith(".test.js")) continue;
+      const path = `${dir}/${file}`;
+      if (!wholeSuite && !requested.has(path)) continue;
+      const name = config.tests?.[file];
+      if (!name) {
+        console.log(chalk.bgYellowBright(` ${path} `) + " - skipping test not included in _suite.json");
+        continue;
+      }
+      unmatched.delete(path);
+      tests[file] = name;
+    }
+
+    if (Object.keys(tests).length > 0) {
       suites.push({
         dirPath,
-        name: suiteConfig.name || "Unnamed Suite",
-        tests: suiteConfig.tests || {},
-        nodeCheck: suiteConfig.nodeCheck,
-        skipNodeCheck: suiteConfig.skipNodeCheck,
-        codeChecks: suiteConfig.codeChecks,
+        name: config.name || "Unnamed Suite",
+        tests,
+        nodeCheck: config.nodeCheck,
+        skipNodeCheck: config.skipNodeCheck,
+        codeChecks: config.codeChecks,
       });
-    } catch (_err) {
-      console.log(`${chalk.bgRedBright(` ${relative(workdir, dirPath)} `)} - failed to parse _suite.json`);
     }
   }
 
-  suites.sort((a, b) => a.name.localeCompare(b.name));
-  return suites;
+  if (unmatched.size > 0) {
+    const names = [...unmatched].map((filter) => JSON.stringify(filter)).join(", ");
+    throw new Error(`Unknown test filters: ${names}. Use a suite directory or a registered suite/file.test.js.`);
+  }
+  if (suites.length === 0) {
+    throw new Error(`No tests selected in ${workdir}. Check the build, filters and _suite.json registrations.`);
+  }
+  return suites.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**
@@ -102,6 +94,7 @@ export async function runTestsAsync(
   const workdir = resolve(cwdPath, filePath);
   const { verbose } = options;
 
+  const suites = selectSuites(workdir, filters);
   const startTime = new Date();
   try {
     await loadTestEnv();
@@ -110,13 +103,8 @@ export async function runTestsAsync(
     process.exit(1);
   }
 
-  const allSuites = discoverSuites(workdir);
-
-  const suites = filters.length === 0 ? allSuites : allSuites.filter((s) => shouldRunSuite(workdir, s.dirPath, filters));
-
   for (let i = 0; i < suites.length; i++) {
     const suite = suites[i];
-    const suiteRel = relPosix(workdir, suite.dirPath);
     const suiteResults: TestResult[] = [];
 
     if (i > 0) console.log();
@@ -125,17 +113,8 @@ export async function runTestsAsync(
       console.log(chalk.bgCyanBright(` ${suite.name} `));
     }
 
-    const testFiles = readdirSync(suite.dirPath).filter((f) => f.endsWith(".test.js"));
-    for (const testFileName of testFiles) {
+    for (const [testFileName, testName] of Object.entries(suite.tests)) {
       const testFilePath = join(suite.dirPath, testFileName);
-      if (!shouldRunTest(workdir, testFilePath, suiteRel, filters)) continue;
-
-      const testName = suite.tests[testFileName];
-      if (!testName) {
-        console.log(chalk.bgYellowBright(` ${relative(workdir, testFilePath)} `) + " - skipping test not included in _suite.json");
-        continue;
-      }
-
       let testFileContent = readFileSync(testFilePath, "utf-8");
       if (testFileContent.charCodeAt(0) === 0xfeff) {
         testFileContent = testFileContent.slice(1);
@@ -185,7 +164,7 @@ export async function runTestsAsync(
   );
 
   if (options.nodeCheck) {
-    runNodeChecks(workdir, suites, filters, verbose);
+    runNodeChecks(workdir, suites, verbose);
   }
 
   if (testResults.some((result) => result.status === "FAILED" || result.status === "SKIPPED")) {
@@ -497,7 +476,7 @@ function printTestReport(suiteNames: string[], startTime: Date, testResults: Tes
  * Results are printed as a separate section and do NOT affect the exit code
  * (node failures are warnings, not hard failures).
  */
-function runNodeChecks(workdir: string, suites: TestSuite[], filters: string[], verbose: boolean): void {
+function runNodeChecks(workdir: string, suites: TestSuite[], verbose: boolean): void {
   if (!checkTsxAvailable()) {
     console.log();
     console.log(chalk.yellow("  tsx not installed, skipping Node.js validation"));
@@ -529,19 +508,12 @@ function runNodeChecks(workdir: string, suites: TestSuite[], filters: string[], 
       continue;
     }
 
-    const suiteRel = relPosix(workdir, suite.dirPath);
     let suitePassed = 0;
     let suiteFailed = 0;
     let suiteSkipped = 0;
 
-    const testFiles = readdirSync(suite.dirPath).filter((f) => f.endsWith(".test.js"));
-    for (const testFileName of testFiles) {
+    for (const [testFileName, testName] of Object.entries(suite.tests)) {
       const testFilePath = join(suite.dirPath, testFileName);
-      if (!shouldRunTest(workdir, testFilePath, suiteRel, filters)) continue;
-
-      const testName = suite.tests[testFileName];
-      if (!testName) continue;
-
       // Per-test skip
       if (suite.skipNodeCheck?.includes(testFileName)) {
         suiteSkipped++;

@@ -17,8 +17,6 @@ async function processTest(files: string[], options: CliOptions) {
     verbose: options.verbose ?? false,
     nodeCheck: options.nodeCheck ?? false,
   });
-
-  process.exit(0);
 }
 
 program
@@ -27,9 +25,10 @@ program
   .version("0.0.1")
   .option("-v, --verbose", "Show all test results including passed")
   .option("--node-check", "Also run tests in Node.js to validate test logic")
-  .arguments("[files...]")
-  .action(async (files: string[], options: CliOptions) => {
-    await processTest(files, options);
-  });
+  .argument("[files...]", "Build directory followed by exact suite or suite/file.test.js filters")
+  .action(processTest);
 
-program.parse(process.argv);
+program.parseAsync(process.argv).catch((error) => {
+  console.error(error instanceof Error ? error.message : error);
+  process.exitCode = 1;
+});
