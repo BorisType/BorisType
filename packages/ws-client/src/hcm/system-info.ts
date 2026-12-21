@@ -52,10 +52,7 @@ function summary(report: string): SystemInfoSummary {
 /** Collect the platform's About/System Information report once, without the file runtime. */
 export async function getSystemInfo(evaluator: WshcmEvaluator, input: z.input<typeof wshcmSchemas.systemInfo>): Promise<SystemInfoResult> {
   const { includeReport } = wshcmSchemas.systemInfo.parse(input);
-  // A JSON string protects CR/LF from SOAP XML normalization.
-  const wire = evaluator.directSystemReport
-    ? await evaluator.directSystemReport()
-    : await evaluator.eval("return EncodeJson(tools_report.gather_system_info());");
+  const wire = await evaluator.directSystemReport();
   if (typeof wire !== "string" || wire.length > reportBytes * 6 + 2) {
     throw new Error("Invalid system information response or report exceeds 256 KiB UTF-8");
   }

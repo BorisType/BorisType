@@ -17,7 +17,7 @@ internal static class ObjectEndpoint
     private const int XmlLimit = 256 * 1024;
     private static readonly UTF8Encoding Utf8 = new(false, true);
     // Apply and mutate both prepare a whole document and save it after checking its snapshot.
-    internal static readonly SemaphoreSlim Writes = TransportRelease.Gate("objects", 1);
+    internal const string Writes = "objects";
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     private sealed record ApplyCall(
@@ -49,10 +49,11 @@ internal static class ObjectEndpoint
         { response.StatusCode = 400; return; }
 
         string? receipt = null;
-        await Writes.WaitAsync(http.RequestAborted);
         try
         {
-            int status = AdminAccess.Check(request, (scope, actor) =>
+            using var held = await TransportRelease.Reserve(Writes, [call.Id], http);
+            if (held == null) return;
+            int status = await AdminAccess.CheckAsync(request, (scope, actor) =>
             {
                 AdminAccess.BindAuthor(scope, actor);
                 response.Headers.Remove("X-BorisType-Dispatch");
@@ -65,8 +66,8 @@ internal static class ObjectEndpoint
                 return;
             }
         }
+        catch (OperationCanceledException) when (http.RequestAborted.IsCancellationRequested) { return; }
         catch (Exception) { response.StatusCode = 503; return; }
-        finally { Writes.Release(); }
         if (receipt is null) return;
         response.ContentType = "application/json; charset=utf-8";
         await response.WriteAsync(receipt, http.RequestAborted);

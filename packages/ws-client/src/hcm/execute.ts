@@ -1,8 +1,7 @@
-import { readFileSync } from "node:fs";
 import type { z } from "zod";
 import { UnauthorizedError, WshcmDispatchError } from "../exceptions.js";
-import type { WshcmValue } from "../types.js";
-import { carrierRecord, decodeCarrierString, projectionDecoder, projectionSource } from "../value-projection.js";
+import type { WshcmValue, WshcmRequestOptions } from "../types.js";
+import { carrierRecord, decodeCarrierString, projectionDecoder } from "../value-projection.js";
 import { wshcmSchemas } from "./schemas.js";
 import type { WshcmEvaluator } from "./types.js";
 
@@ -31,23 +30,27 @@ export class WshcmExecutionError extends Error {
   }
 }
 
-const template = readFileSync(new URL("../../resources/execute.bs", import.meta.url), "utf8");
-
 /** Execute once in the server account context, without a file DLL or automatic retry. */
 export async function executeBorisScript(evaluator: WshcmEvaluator, input: z.input<typeof wshcmSchemas.execute>): Promise<ExecutionResult> {
   const { code } = wshcmSchemas.execute.parse(input);
-  let response: unknown;
+  return executeSource(evaluator, code);
+}
+
+export async function executeSource(
+  evaluator: Pick<WshcmEvaluator, "directPlatformCall">,
+  code: string,
+  options?: WshcmRequestOptions,
+): Promise<ExecutionResult> {
+  let wire;
   try {
-    const codeLiteral = JSON.stringify(code)
-      .replace(/\u2028/g, "\\u2028")
-      .replace(/\u2029/g, "\\u2029");
-    const parts = { projectionSource, codeLiteral };
-    const source = template.replace(/\$\{(projectionSource|codeLiteral)\}/g, (_, name: keyof typeof parts) => parts[name]);
-    response = await evaluator.eval(source);
+    if (!evaluator.directPlatformCall) throw new WshcmDispatchError("Execution requires Kestrel", false);
+    wire = await evaluator.directPlatformCall("execute", { code }, options);
   } catch (cause) {
     throw new WshcmExecutionError("transport", cause);
   }
   try {
+    if (typeof wire !== "string" || Buffer.byteLength(wire) > 512 * 1024) throw new Error("Invalid execution response size");
+    const response: unknown = JSON.parse(wire);
     if (carrierRecord(response, ["ok", "error"]) && response.ok === false) {
       const { error } = response;
       if (!carrierRecord(error, ["phase", "message"]) || (error.phase !== "execution" && error.phase !== "result"))

@@ -19,7 +19,7 @@ function BtPrepareHttpMutation(metadata, root, xml, expectedXml, expectedSchema)
                 req.hasAudit = true;
             }
         }
-        var prepared = BtPrepareOrSaveObject(req, true);
+        var prepared = BtPrepareObject(req);
         if (prepared.HasProperty('candidate')) return {needsSave:true,candidate:prepared.candidate,id:prepared.id};
         return {needsSave:false,receipt:EncodeJson(prepared)};
     } catch (err) {
@@ -40,5 +40,7 @@ function BtCopyHttpObject(id) {
 }
 
 function BtCopyHttpPageType(id, code, name) {
-    return EncodeJson(BtCopyPageType(id, code, name, true));
+    return EncodeJson(BtCopyPageType(id, code, name));
 }
+
+function BtInitialize() { return 'objects.bs'; }

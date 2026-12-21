@@ -1,0 +1,4 @@
+interface:
+  display_name: "BorisScript"
+  short_description: "Циклы, строки и числа в серверном BorisScript"
+  default_prompt: "Используй $borisscript, чтобы разобрать ошибку повторного объявления переменной в цикле."

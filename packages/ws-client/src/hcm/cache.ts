@@ -1,11 +1,8 @@
-import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { objectIdSchema as id } from "./object-id.js";
-import { buildScript } from "./load.js";
 import type { WshcmEvaluator } from "./types.js";
 import { UnauthorizedError, WshcmDispatchError } from "../exceptions.js";
 
-const script = readFileSync(new URL("../../resources/cache.bs", import.meta.url), "utf8");
 export const cacheSchemas = {
   page: z.strictObject({ id, evict: id.optional().describe("Only evict the mismatching memory entry for this exact cacheId") }),
   document: z.strictObject({
@@ -26,11 +23,10 @@ const page = z.strictObject({
 const document = z.strictObject({ ...base, status: z.enum(["inspected", "unchanged", "refreshed"]), type: z.string().min(1), memory });
 
 export class WshcmCache {
-  constructor(private readonly e: WshcmEvaluator) {}
+  constructor(private readonly e: Pick<WshcmEvaluator, "directPlatformCall">) {}
   private async invoke(input: object) {
-    const wire = this.e.directPlatformCall
-      ? await this.e.directPlatformCall("cache", input)
-      : await this.e.eval(buildScript(script + "\nreturn BtCache('${request}');", { request: JSON.stringify(input) }));
+    if (!this.e.directPlatformCall) throw new WshcmDispatchError("WshcmApi.cache requires Kestrel. Select transport: 'kestrel'.", false);
+    const wire = await this.e.directPlatformCall("cache", input);
     if (typeof wire !== "string" || wire.length > 65536) throw new Error("Invalid cache response");
     return JSON.parse(wire) as unknown;
   }

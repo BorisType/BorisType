@@ -74,7 +74,7 @@ mapping inputs, managed alias-read probe, source hashes, image и cleanup.
 22 carrier cleanups (не 22 successful assertions), SQL controls, template/active
 ini восстановление с hash, отсутствие шести exact fixture URLs и stopped state.
 Raw/vendor evidence остаётся вне git; hashes не заменяют отдельно предоставленный
-runtime/config. Текущая миграция не запускала ни одну пробу.
+runtime/config. При переносе этих двух исследований в архив пробы не повторяли.
 
 Самодостаточный переносимый reference с sources и собственными probes:
 [paths/config](../../skills/websoft-hcm/references/paths-and-configuration.md),
@@ -87,10 +87,18 @@ runtime/config. Текущая миграция не запускала ни о�
 
 ## Сравнение по одному URL {#resource-inspection}
 
-`WshcmApi.inspectResource`, `btc resources inspect` и `wshcm_inspect_resource` читают обе стороны в одном вызове `resource-inspect.bs`. Для Kestrel v10 используется фиксированный маршрут `resources/inspect` и Datex `CallCodeUrlFunction`. Установщик и loader прежние. Проверка входов сборки учитывает также ранее пропущенные `page-tree.bs`, `page-edit.bs`, `object-open.bs` и `package-target.bs` из общей библиотеки.
+`WshcmApi.inspectResource`, `btc resources inspect` и `wshcm_inspect_resource` используют только маршрут `resources/inspect` в Kestrel. [ResourceEndpoint](../../packages/dotnet/probes/HttpMapping/Cli/ResourceEndpoint.cs) вызывает `BtInspectResource` из серверного `objects.bs` один раз для обеих сторон. [Исходник](../../packages/ws-client/resources/resource-inspect.bs) входит в сборку библиотеки, отдельно в npm-пакет он не попадает. Проверка входов сборки учитывает также ранее пропущенные `page-tree.bs`, `page-edit.bs`, `object-open.bs` и `package-target.bs` из общей библиотеки.
 
 Источники — [LoadUrlData](https://wshcm-docs.boristype.dev/datex/common/5620276892448878664.html#loadurldata), [UrlToFilePath](https://wshcm-docs.boristype.dev/datex/common/5620276892448878846.html#%D0%BF%D1%80%D0%B8%D0%BC%D0%B5%D1%80), [UrlExists](https://wshcm-docs.boristype.dev/datex/common/7172076235998782831.html#urlexists), [UrlFileSize](https://wshcm-docs.boristype.dev/datex/common/5620276892448878836.html#urlfilesize) и [LoadFileDataRange](https://wshcm-docs.boristype.dev/datex/common/7172076235998782836.html#%D1%81%D0%B8%D0%BD%D1%82%D0%B0%D0%BA%D1%81%D0%B8%D1%81). Сигнатуры сверены с [lib/core/index.d.ts, 1d76d40](https://github.com/wshcmx/types/blob/1d76d40c87ad6a9c249bd16f1bfea035dd815940/lib/core/index.d.ts#L2029) (строки 1958, 2029, 2160, 2276, 2329, 2415). Описание `UrlExists` отдельно предупреждает о возможной полной загрузке файла. В диагностике он вызывается только после ошибки логического чтения.
 
 На Linux HCM 2025.2.1333 с PostgreSQL и `DB-STORE-HOOK` для `wt_data` независимые чтения в контейнере и через SELECT из `dbo."(spxml_blobs)"` показали `disk` (4 байта) и `logical` (7 байт). `UrlFileSize` вернул 4, без физического файла дал ошибку при доступном blob. Поэтому проверяем длину результата `LoadUrlData`, размер до вызова неизвестен. Для диска ограничиваем диапазон заранее. На том же URL после удаления blob чтение через Kestrel создало строку с `disk`, проверено отдельным SELECT до и после. Затем удалены обе копии. В связи с этим у MCP `readOnlyHint: false`. Запись ресурса и автоматическое определение провайдера не реализованы.
 
-`packages/ws-client/test/e2e/logical-resources.mjs` повторяет на одноразовой ноде через SOAP и Kestrel сценарии разных байтов одинаковой длины, blob без файла, импорта в SQL и отсутствия обеих копий. Также проверены CLI на обоих транспортах и stdio MCP на Kestrel. Локальные тесты проверяют формат, валидацию и отсутствие содержимого в обычном ответе.
+До перехода на Kestrel проверялись также CLI на обоих транспортах и stdio MCP на Kestrel.
+Локальные тесты проверяют формат, валидацию и отсутствие содержимого в обычном ответе.
+
+2026-12-20 на одной ноде [того же временного стенда](cache-scope.md#повторная-проверка-после-отключения-soap-для-кеша)
+через Kestrel в режиме `manual` запустили [logical-resources.mjs](../../packages/ws-client/test/e2e/logical-resources.mjs).
+Для уникального URL в `wt_data` проверили разные байты одинаковой длины, blob без файла,
+импорт с диска и отсутствие обеих копий. Импорт подтвердили чтением по URL после
+удаления файла с диска. В этой проверке отдельный SELECT не выполняли.
+Для файла из трёх байтов CLI и MCP по stdio вернули одинаковые сведения без содержимого.

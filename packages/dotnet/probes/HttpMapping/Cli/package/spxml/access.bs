@@ -17,3 +17,5 @@ function check_access(login, password) {
 function application_root() {
     return AppDirectoryPath();
 }
+
+function BtInitialize() { return 'access.bs'; }

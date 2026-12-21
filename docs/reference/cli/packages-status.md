@@ -24,6 +24,8 @@ btc packages status "$operation_id" --json
 
 Возможны `running`, `completed`, `partial`, `failed` и `unknown`. Последние три дают код выхода 1. У `running` команда может завершиться с кодом 0 до окончания операции. Проверьте поле `status` и сверьте `verification`, `reportIds`, `downloadIds`. При недоступной квитанции проверьте целевые записи вручную.
 
+На Linux во время импорта можно получить последнюю опубликованную квитанцию с той же ноды, в том числе через другой комплект Kestrel для загрузчика v4. На этапе `reports` импорт ещё имеет статус `running`. Дождитесь итоговой квитанции с отчётами. До первой публикации возможен `ReceiptUnavailable`. Это не повод повторять импорт.
+
 ## Связанные страницы
 
 [`btc packages import`](./packages-import.md) · [`btc objects get`](./objects-get.md) · [`wshcm_get_package_operation`](../mcp/wshcm_get_package_operation.md) · [Все команды](./)

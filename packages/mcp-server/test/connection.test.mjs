@@ -4,11 +4,6 @@ import { getBundledKestrelIdentity } from "@boristype/ws-client";
 import { liveTransport } from "../../ws-client/test/helpers/kestrel.mjs";
 import { closeConnection } from "../build/connection.js";
 
-test("connection close requires positive evaluator cleanup confirmation", async () => {
-  await closeConnection({ evaluator: { close: async () => true } });
-  await assert.rejects(closeConnection({ evaluator: { close: async () => false } }), /cleanup was not confirmed/);
-});
-
 test("connection close propagates cleanup errors", async () => {
   const error = new Error("Unavailable");
   await assert.rejects(
@@ -43,11 +38,11 @@ test("close is shared and prevents dispatch after pending initial authentication
       }),
   );
   const manager = new ConnectionManager({ host: "127.0.0.1", port: http.address().port, https: false, username: "u", password: "p" });
-  const running = manager.eval("return 7;");
+  const running = manager.directPlatformCall("execute", { code: "return 7;" });
   const response = await started.promise;
   const closing = manager.close();
   assert.equal(manager.close(), closing);
-  await assert.rejects(manager.eval("return 8;"), { dispatched: false });
+  await assert.rejects(manager.directPlatformCall("execute", { code: "return 8;" }), { dispatched: false });
   const identity = await getBundledKestrelIdentity();
   response.writeHead(200, { "x-boristype-transport": "1" }).end(JSON.stringify(liveTransport(identity)));
   await assert.rejects(running, { dispatched: false });

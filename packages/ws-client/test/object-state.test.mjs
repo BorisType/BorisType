@@ -30,8 +30,8 @@ test("object grants are bounded, tied to identity and consumed once", () => {
 test("concurrent object operations serialize and one failed action does not block later work", async () => {
   const reads = new ObjectReadState();
   const token = reads.record(read());
-  const attempts = [1, 2].map(() => reads.run(async () => reads.consume("1", token)));
+  const attempts = [1, 2].map(() => reads.run(["1"], async () => reads.consume("1", token)));
   const outcomes = await Promise.allSettled(attempts);
   assert.equal(outcomes.filter((result) => result.status === "fulfilled").length, 1);
-  assert.equal(await reads.run(async () => "alive"), "alive");
+  assert.equal(await reads.run(["1"], async () => "alive"), "alive");
 });

@@ -7,3 +7,5 @@ function BtReadForm(formUrl) {
     if (StrLen(xml) > 262144) return '';
     return EncodeJson({Url:form.Url, Root:root.Name, Xml:xml, IsCatalog:form.IsCatalog});
 }
+
+function BtInitialize() { return 'read-form.bs'; }

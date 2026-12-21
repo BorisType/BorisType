@@ -9,7 +9,7 @@ function docker(args) {
   return execFileSync("docker", args, { encoding: "utf8", timeout: 5_000, maxBuffer: 1024 * 1024 });
 }
 
-/** List evaluator files independently of SOAP to verify cleanup. */
+/** List evaluator files independently of Kestrel to verify cleanup. */
 function evaluators(container) {
   return docker([
     "exec",
@@ -98,7 +98,7 @@ async function main() {
     JSON.stringify({
       image: inspect.image,
       imageId: inspect.imageId,
-      carrier: "C-runtime/eval/temporary-library/DotNetCoreHost",
+      carrier: "C-runtime/Kestrel/execute/DotNetCoreHost",
       sha256,
       evaluatedSha256: sha256,
       adaptation: "none",
@@ -106,13 +106,21 @@ async function main() {
     }),
   );
   const before = evaluators(container);
-  const client = new WshcmClient({ overHttps: false, host: addresses[0], port: 80, username, password, requestTimeout: 15_000 });
+  const client = new WshcmClient({
+    transportInstall: "manual",
+    overHttps: false,
+    host: addresses[0],
+    port: 80,
+    username,
+    password,
+    requestTimeout: 15_000,
+  });
   await client.initialize();
   const evaluator = client.createEvaluator();
   let failure;
   try {
     await evaluator.initialize();
-    assert.equal(await evaluator.evalExpr("2 + 2"), 4, "SOAP evaluator smoke");
+    assert.equal(await evaluator.evalExpr("2 + 2"), 4n, "Kestrel evaluator smoke");
     const report = JSON.parse(await evaluator.eval(source));
     console.log(JSON.stringify({ result: "OK", ...verify(report) }));
   } catch (error) {

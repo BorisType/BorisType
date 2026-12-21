@@ -49,14 +49,18 @@ internal sealed record TransportManifest(
         return value;
     }
 
-    internal void Verify(string directory)
+    internal void Verify(string directory, bool disabled = false, bool allowPendingDisable = false)
     {
         var library = Path.Combine(directory, "spxml");
         if (new DirectoryInfo(library).LinkTarget != null) throw new InvalidDataException("Invalid CLI library directory");
         var expected = Files.Select(file => file.Path).ToHashSet(StringComparer.Ordinal);
+        string[] rootFiles = ["manifest.json", AssemblyName + ".dll", "spxml"];
+        // A handler registered before the marker was created may still load lazily.
+        // Inspect the same directory snapshot for the optional control file and all artifacts.
+        var actual = Directory.EnumerateFileSystemEntries(directory).Select(Path.GetFileName).ToHashSet();
+        if (disabled || allowPendingDisable && actual.Contains("disabled")) rootFiles = [.. rootFiles, "disabled"];
         if (!expected.Contains(AssemblyName + ".dll") || expected.Count != Files.Length ||
-            !Directory.EnumerateFileSystemEntries(directory).Select(Path.GetFileName)
-                .ToHashSet().SetEquals(["manifest.json", AssemblyName + ".dll", "spxml"]) ||
+            !actual.SetEquals(rootFiles) ||
             !Directory.EnumerateFileSystemEntries(library).Select(path => "spxml/" + Path.GetFileName(path))
                 .Append(AssemblyName + ".dll").ToHashSet().SetEquals(expected))
             throw new InvalidDataException("Unexpected files in immutable CLI transport");

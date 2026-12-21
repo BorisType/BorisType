@@ -58,7 +58,7 @@ test("SOAP Fault still becomes an exception", () => {
 
 test("unknown typed values and missing Result remain errors", () => {
   assert.throws(() => parseResponse(response('<Result VALUE-TYPE="unknown"/>')), WshcmException);
-  assert.throws(() => parseResponse(response('<Other VALUE-TYPE="string"/>')), /Result element not found/);
+  assert.throws(() => parseResponse(response('<Other VALUE-TYPE="string"/>')), /expected one Result element/);
 });
 
 test("request strings survive XML serialization without trimming or coercion", () => {
@@ -347,4 +347,28 @@ test("SOAP treats entity-looking CDATA, comments and processing instructions as 
   );
   assert.equal(parseResponse(response('<Result VALUE-TYPE="integer">1<!-- &#0; -->2</Result>')), 12n);
   assert.equal(parseResponse('<?literal text="&#0;"?>' + response('<Result VALUE-TYPE="string">safe</Result>')), "safe");
+});
+
+test("only a unique CallMethodResponse under the SOAP body can acknowledge an upload", () => {
+  const ok = '<Result VALUE-TYPE="undefined"/>';
+  assert.equal(parseResponse(response(ok)), undefined);
+  for (const invalid of [
+    "<html><ResultData>" + ok + "</ResultData></html>",
+    response(ok).replaceAll("soap:Body", "soap:Header"),
+    response(ok).replaceAll("CallMethodResponse", "Other"),
+    response(ok + ok),
+    response(ok + '<a:Result xmlns:a="urn:foreign" VALUE-TYPE="bool">1</a:Result>'),
+    response(ok).replaceAll("http://schemas.xmlsoap.org/soap/envelope/", "urn:foreign"),
+  ])
+    assert.throws(() => parseResponse(invalid), WshcmException);
+});
+
+test("SOAP rejects conflicting installation acknowledgements even under different namespace prefixes", () => {
+  const ns = "http://schemas.xmlsoap.org/soap/envelope/";
+  const ack = response('<Result VALUE-TYPE="undefined"/>');
+  const fault = "<b:Fault><faultcode>Server</faultcode><faultstring>Denied</faultstring></b:Fault>";
+  for (const prefix of ["soap", "b"]) {
+    const extra = `<${prefix}:Body xmlns:b="${ns}">${fault}</${prefix}:Body>`;
+    assert.throws(() => parseResponse(ack.replace("</soap:Envelope>", extra + "</soap:Envelope>")), WshcmException);
+  }
 });

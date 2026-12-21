@@ -1,7 +1,5 @@
-import { readFileSync } from "node:fs";
 import type { WshcmValue } from "./types.js";
 
-export const projectionSource = readFileSync(new URL("../resources/value-projection.bs", import.meta.url), "utf8");
 const maxBytes = 262144;
 const maxDepth = 32;
 const maxValues = 10000;
@@ -45,7 +43,7 @@ export function decodeCarrierString(value: unknown): string {
 }
 
 /** One bounded decoder per response; preserves the shared native typed carrier. */
-export function projectionDecoder(jsonScalars = false): (value: unknown, depth: number) => WshcmValue {
+export function projectionDecoder(): (value: unknown, depth: number) => WshcmValue {
   let values = 0;
   const active = new WeakSet<object>();
   let textBytes = 0;
@@ -58,11 +56,7 @@ export function projectionDecoder(jsonScalars = false): (value: unknown, depth: 
   function decode(value: unknown, depth: number): WshcmValue {
     if (depth > maxDepth || ++values > maxValues) invalid("projection depth or values limit exceeded");
     if (typeof value === "string") return text(value);
-    if (value === null || value === undefined || typeof value === "boolean" || typeof value === "number") return value;
-    if (typeof value === "bigint") {
-      if (value < -(1n << 63n) || value > (1n << 63n) - 1n) invalid("integer outside signed int64");
-      return value;
-    }
+    if (value === null || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value))) return value;
     if (typeof value !== "object") invalid("unsupported carrier value");
     if (active.has(value)) invalid("cyclic carrier");
     active.add(value);
@@ -71,14 +65,14 @@ export function projectionDecoder(jsonScalars = false): (value: unknown, depth: 
         if (!carrierArray(value)) invalid("malformed array carrier");
         return value.map((entry) => decode(entry, depth + 1));
       }
-      if (jsonScalars && carrierRecord(value, ["integer"])) {
+      if (carrierRecord(value, ["integer"])) {
         const raw = value.integer;
         if (typeof raw !== "string" || !/^(?:0|-?[1-9][0-9]{0,18})$/.test(raw)) invalid("invalid signed int64");
         const integer = BigInt(raw);
         if (integer < -(1n << 63n) || integer >= 1n << 63n) invalid("integer outside signed int64");
         return integer;
       }
-      if (jsonScalars && carrierRecord(value, ["special"])) {
+      if (carrierRecord(value, ["special"])) {
         switch (value.special) {
           case "undefined":
             return undefined;

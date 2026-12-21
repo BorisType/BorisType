@@ -1,9 +1,9 @@
 import type { Command } from "commander";
 import { wshcmSchemas } from "@boristype/ws-client";
-import { withPlatformApi } from "./platform";
+import { kestrelApi } from "./platform";
 
 export function registerResources(program: Command, remoteOptions: (command: Command) => Command) {
-  const group = program.command("resources").description("Inspect logical HCM resources");
+  const group = program.command("resources").description("Inspect logical HCM resources through Kestrel");
   remoteOptions(
     group.command("inspect <url>").description("Compare LoadUrlData with the physical file. The HCM provider may populate SQL on read"),
   )
@@ -11,7 +11,7 @@ export function registerResources(program: Command, remoteOptions: (command: Com
     .option("--json", "Print structured JSON")
     .action(async (url, options) => {
       const input = wshcmSchemas.inspectResource.parse({ url, includeContent: options.content });
-      const info = await withPlatformApi(options, (api) => api.inspectResource(input));
+      const info = await kestrelApi(options).inspectResource(input);
       if (options.json) return console.log(JSON.stringify(info));
       console.log("Node", JSON.stringify(info.node));
       for (const name of ["logical", "physical"] as const) {

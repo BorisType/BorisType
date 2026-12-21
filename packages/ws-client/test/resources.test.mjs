@@ -45,7 +45,7 @@ test("empty, missing and unreadable resource data are distinct, malformed bytes 
 test("only exact local resource URLs reach HCM", async () => {
   let calls = 0;
   const api = new WshcmApi({
-    eval: () => {
+    directPlatformCall: async () => {
       calls++;
       return JSON.stringify({ node: "wt", logical: bytes("x"), physical: bytes("x") });
     },
@@ -66,4 +66,15 @@ test("only exact local resource URLs reach HCM", async () => {
     await assert.rejects(api.inspectResource({ url }));
   assert.equal(calls, 0);
   assert.equal((await api.inspectResource({ url })).sameBytes, true);
+});
+
+test("SOAP rejects resource inspection before contacting the storage provider", async () => {
+  let calls = 0;
+  const api = new WshcmApi({
+    eval: async () => {
+      calls++;
+    },
+  });
+  await assert.rejects(api.inspectResource({ url }), /requires Kestrel/);
+  assert.equal(calls, 0);
 });

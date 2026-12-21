@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
-import { getBundledKestrelIdentity, WshcmApi, WshcmClient, WshcmSoapFault } from "../../../../ws-client/build/index.js";
+import { getBundledKestrelIdentity, WshcmApi, WshcmClient } from "../../../../ws-client/build/index.js";
 
 const transportPath = "/api/boristype/builds/" + (await getBundledKestrelIdentity()).transportId;
 
@@ -19,7 +19,7 @@ const { WSHCM_HOST: host, WSHCM_USERNAME: username, WSHCM_PASSWORD: password } =
 assert.ok(host && username && password, "Set WSHCM_HOST, WSHCM_USERNAME and WSHCM_PASSWORD");
 const port = process.env.WSHCM_PORT || 80;
 const https = process.env.WSHCM_HTTPS === "true";
-const base = { host, port, username, password, overHttps: https, transport: "soap" };
+const base = { host, port, username, password, overHttps: https, transportInstall: "manual" };
 const cli = fileURLToPath(new URL("../../../../bt-cli/build/index.js", import.meta.url));
 const local = await mkdtemp(join(tmpdir(), "btc-http-test-"));
 const root = "x-local://data_local/btc-" + randomUUID();
@@ -29,19 +29,18 @@ const direct = join(local, "direct");
 const noProxy = [process.env.NO_PROXY, process.env.no_proxy, "127.0.0.1"].filter(Boolean).join(",");
 const directEnv = { ...process.env, NO_PROXY: noProxy, no_proxy: noProxy };
 const runDirect = (...args) => promisify(execFile)(process.execPath, [cli, ...args], { cwd: direct, env: directEnv, timeout: 90000 });
-// Only exec and module activation use the authenticated Kestrel RPC adapter.
 let requests = 0;
 const unexpectedPaths = [];
 const proxy = createServer((req, res) => {
   const allowed =
     req.method === "GET"
-      ? [transportPath + "/status", transportPath + "/system/info"].includes(req.url)
+      ? [transportPath + "/status", transportPath + "/system/info", transportPath + "/diagnostics"].includes(req.url)
       : req.method === "POST" &&
         (req.url === transportPath + "/files" ||
           req.url === transportPath + "/objects/read" ||
           req.url === transportPath + "/objects/mutate" ||
           req.url === transportPath + "/objects/apply" ||
-          (req.url === "/api/spxml/CallMethod" && req.headers["content-type"] === "application/vnd.boristype.call.v1+json"));
+          req.url === transportPath + "/execute");
   if (!allowed) {
     unexpectedPaths.push(req.url);
     res.writeHead(404).end();
@@ -67,91 +66,47 @@ const proxy = createServer((req, res) => {
 async function verifyDispatchRights() {
   const control = new WshcmClient(base);
   await control.initialize();
-  const missingMethod = "bt_missing_" + randomUUID().replaceAll("-", "");
-  for (const client of [control, new WshcmClient({ ...base, transport: "kestrel" })]) {
-    await assert.rejects(client.callMethod("tools", missingMethod), (error) => {
-      assert.ok(error instanceof WshcmSoapFault);
-      assert.equal(error.message, "ERR: (Server) Internal Server Error");
-      return true;
-    });
-  }
   const ev = control.createEvaluator();
   const tag = "btc" + randomUUID().replaceAll("-", "");
-  const module = "x-local://data_local/" + tag + ".bs";
   const marker = "x-local://data_local/" + tag + ".txt";
   const account = { username: tag, password: randomBytes(20).toString("hex") };
   let accountId, actorEvaluator;
   try {
-    await control.callMethod("tools", "put_url_text_server", [
-      module,
-      [
-        '"META:ALLOW-CALL-FROM-CLIENT:1"',
-        "function visible() { return 47; }",
-        "function internal_only() { return 53; }",
-        '"META:ALLOW-CALL-FROM-CLIENT:1"',
-        `function mark(value) { PutUrlText("${marker}", value); return true; }`,
-      ].join("\n"),
-    ]);
     accountId = await ev.eval(`var d=OpenNewDoc("x-local://wtv/wtv_collaborator.xmd");d.BindToDb(DefaultDb);
       d.TopElem.code="${tag}";d.TopElem.login="${tag}";d.TopElem.password="${account.password}";
       d.TopElem.lastname="CLI acceptance";d.TopElem.access.is_arm_admin=false;d.Save();return StrInt(d.DocID);`);
     assert.match(accountId, /^[0-9]+$/);
-    async function status(client, method) {
-      try {
-        return (await client.callMethod(module, method)) === 47n ? "allowed" : "unexpected";
-      } catch (error) {
-        return error.statusCode ?? error.name;
-      }
-    }
-    const results = [];
-    for (const transport of ["soap", "kestrel"]) {
-      const client = new WshcmClient({ ...base, transport });
-      assert.equal(await status(client, "visible"), "allowed");
-      const privateCall = await status(client, "internal_only");
-      const restricted = await status(new WshcmClient({ ...base, ...account, transport }), "visible");
-      const invalid = await status(new WshcmClient({ ...base, password: randomUUID(), transport }), "visible");
-      assert.ok([401, 403, 500, "WshcmSoapFault"].includes(privateCall));
-      assert.ok([401, 403, 500, "WshcmSoapFault"].includes(restricted));
-      assert.ok([401, 403].includes(invalid));
-      results.push([privateCall, restricted, invalid]);
-    }
-    assert.deepEqual(results[0], results[1]);
-    console.log("Stock and Kestrel POST denial status (non-exported method / restricted user / bad password):", results[1].join("/"));
     const kestrel = new WshcmClient({ ...base, ...account, transport: "kestrel" });
     actorEvaluator = kestrel.createEvaluator();
     const directApi = new WshcmApi(actorEvaluator);
     const files = directApi.files;
-    const scriptDenied = (e) => e.details?.executionStatus === "not_started" && e.cause?.statusCode === 403;
+    const scriptDenied = (e) => e.details?.executionStatus === "not_started" && (e.cause?.statusCode ?? e.cause?.cause?.statusCode) === 403;
     const transfer = kestrel.createEvaluator().directFileCall;
     const otherAdmin = new WshcmClient({ ...base, transport: "kestrel" }).createEvaluator().directFileCall;
-    const stock = new WshcmClient({ ...base, ...account });
     const denied = (expected) => (err) => err.statusCode === expected;
     async function setAccess(arm, content, role) {
       await ev.eval(`var d=OpenDoc(UrlFromDocID(Int("${accountId}")));
         d.TopElem.access.is_arm_admin=${arm};d.TopElem.access.is_content_admin=${content};
         d.TopElem.access.access_role="${role}";d.Save();return true;`);
     }
-    await assert.rejects(stock.initialize(), denied(401));
     await assert.rejects(kestrel.initialize(), denied(401));
     await assert.rejects(files.info({ path: marker }), denied(401));
     await assert.rejects(directApi.systemInfo(), denied(401));
     await assert.rejects(directApi.objects.listTypes({ kind: "object", limit: 1 }), denied(401));
     await setAccess(true, false, "read_only");
-    await stock.initialize();
-    const fresh = new WshcmClient({ ...base, ...account, transport: "kestrel" });
-    await assert.rejects(fresh.callMethod(module, "visible"), denied(403));
     await assert.rejects(kestrel.initialize(), denied(403));
     await assert.rejects(directApi.systemInfo({ includeReport: true }), denied(403));
     await assert.rejects(directApi.objects.listDataTypes({ limit: 1 }), denied(403));
     await assert.rejects(files.write({ path: marker, content: "denied" }), denied(403));
     const invoke = kestrel.createEvaluator().directPlatformCall;
-    for (const route of ["objects/mutate", "custom-fields", "packages", "agents/run", "xquery"]) {
+    for (const route of ["objects/mutate", "custom-fields", "packages", "agents/run", "xquery", "execute"]) {
       await assert.rejects(invoke(route, {}), (error) => error.dispatched === false && /HTTP 403/.test(error.message));
     }
 
     await setAccess(true, false, "admin");
     await kestrel.initialize();
-    assert.equal(await kestrel.callMethod(module, "mark", ["before revocation"]), true);
+    const mark = (value) => directApi.execute({ code: `PutUrlText("${marker}", "${value}");return true;` });
+    assert.deepEqual(await mark("before revocation"), { ok: true, value: true });
     assert.deepEqual(await directApi.execute({ code: authorCode }), { ok: true, value: { login: tag, number: -7n } });
     await verifyObjectCommands(account, accountId, ev);
     const snapshot = await files.read({ path: marker });
@@ -160,7 +115,7 @@ async function verifyDispatchRights() {
     await assert.rejects(transfer("UploadFinish", marker, { id }), denied(409));
     await assert.rejects(transfer("UploadChunk", marker, { id, offset: 1, data: "QQ==" }), denied(409));
     await setAccess(true, false, "read_only");
-    await assert.rejects(kestrel.callMethod(module, "mark", ["after revocation"]), denied(403));
+    await assert.rejects(mark("after revocation"), scriptDenied);
     await assert.rejects(directApi.execute({ code: authorCode }), scriptDenied);
     await assert.rejects(
       files.edit({ path: marker, readToken: snapshot.readToken, edits: [{ oldText: "before", newText: "after" }] }),
@@ -170,9 +125,7 @@ async function verifyDispatchRights() {
     assert.equal(await ev.eval(`return LoadUrlText("${marker}");`), "before revocation");
 
     await setAccess(false, true, "admin");
-    await stock.initialize();
     await assert.rejects(kestrel.initialize(), denied(403));
-    await assert.rejects(kestrel.callMethod(module, "visible"), denied(403));
     await setAccess(true, false, "admin");
     assert.equal(await transfer("UploadCancel", marker, { id }), true);
     await assert.rejects(transfer("UploadCancel", marker, { id }), denied(404));
@@ -182,7 +135,7 @@ async function verifyDispatchRights() {
     try {
       if (actorEvaluator) await actorEvaluator.close();
       if (accountId) await ev.eval(`DeleteDoc(UrlFromDocID(Int("${accountId}")));return true;`);
-      await ev.eval(`if (FilePathExists(UrlToFilePath("${marker}"))) DeleteFile("${marker}");DeleteFile("${module}");return true;`);
+      await ev.eval(`if (FilePathExists(UrlToFilePath("${marker}"))) DeleteFile("${marker}");return true;`);
     } finally {
       await ev.close();
     }
@@ -243,7 +196,7 @@ async function verifyDev(api, localRoot) {
 }
 
 async function verifyObjectCommands(editor, editorId, control) {
-  const cwd = join(local, "rpc");
+  const cwd = join(local, "control");
   await mkdir(cwd);
   await writeFile(
     join(cwd, "btconfig.properties"),
@@ -285,10 +238,10 @@ async function verifyObjectCommands(editor, editorId, control) {
   const form = "x-local://wtv/wtv_cost_center.xmd";
   const types = await directObjects("types", "--object-type", "cost_center", "--kind", "object");
   assert.equal(types.items[0].formUrl, form);
-  assert.deepEqual(types, await run("types", "--object-type", "cost_center", "--kind", "object", "--transport", "soap"));
-  assert.deepEqual(await directObjects("types", "--limit", "3"), await run("types", "--limit", "3", "--transport", "soap"));
+  assert.deepEqual(types, await run("types", "--object-type", "cost_center", "--kind", "object"));
+  assert.deepEqual(await directObjects("types", "--limit", "3"), await run("types", "--limit", "3"));
   const shape = await directObjects("form", form);
-  assert.deepEqual(shape, await run("form", form, "--transport", "soap"));
+  assert.deepEqual(shape, await run("form", form));
   const customForm = "x-local://custom/btc-" + randomUUID() + ".xmd";
   await control.eval(
     `PutUrlText(${JSON.stringify(customForm)}, '<SPXML-FORM><cli_sample><name TYPE="string"/></cli_sample></SPXML-FORM>'); return true;`,
@@ -296,7 +249,7 @@ async function verifyObjectCommands(editor, editorId, control) {
   try {
     const custom = await directObjects("form", customForm);
     assert.equal(custom.root, "cli_sample");
-    assert.deepEqual(custom, await run("form", customForm, "--transport", "soap"));
+    assert.deepEqual(custom, await run("form", customForm));
   } finally {
     await control.eval(`DeleteFile(${JSON.stringify(customForm)});return true;`);
   }
@@ -308,7 +261,7 @@ async function verifyObjectCommands(editor, editorId, control) {
     directObjects("form", "x-local://wtv/unregistered_fixture.xmd"),
     (e) => e.code === 1 && /FormUnavailable/.test(e.stderr),
   );
-  assert.deepEqual(await directObjects("data-types", "--limit", "1"), await run("data-types", "--limit", "1", "--transport", "soap"));
+  assert.deepEqual(await directObjects("data-types", "--limit", "1"), await run("data-types", "--limit", "1"));
   const marker = "btc-commands-" + randomUUID();
   const source = join(cwd, "source.xml");
   await writeFile(source, `<cost_center><name>before</name><code>${marker}</code></cost_center>`);
@@ -330,7 +283,7 @@ async function verifyObjectCommands(editor, editorId, control) {
     assert.ok(initial.xml.includes(marker));
     assert.deepEqual((await audit(id)).slice(0, 2), [creatorId, username]);
     assert.match(initial.revision, /^[a-f0-9]{64}$/);
-    assert.deepEqual(initial, await run("get", id, "--transport", "soap"));
+    assert.deepEqual(initial, await run("get", id));
     await writeFile(source, "<cost_center><name>patched</name></cost_center>");
     const http = new WshcmClient({ ...base, host: "127.0.0.1", port: proxy.address().port, overHttps: false, transport: "kestrel" });
     const mutate = http.createEvaluator().directPlatformCall;
@@ -364,7 +317,7 @@ async function verifyObjectCommands(editor, editorId, control) {
     const patched = await directObjects("get", id, "--out", "snapshot.xml");
     const fullXml = await readFile(patched.path, "utf8");
     assert.ok(fullXml.includes(marker));
-    assert.equal(fullXml, (await run("get", id, "--transport", "soap")).xml);
+    assert.equal(fullXml, (await run("get", id)).xml);
     await assert.rejects(asEditor(...args), (error) => error.code === 1 && /revision/i.test(error.stderr));
     await writeFile(source, fullXml.replace("<name>patched</name>", "<name>full-copy</name>"));
     assert.equal((await asEditor("replace", id, "--from", source, "--if-match", patched.revision)).id, id);
@@ -378,17 +331,16 @@ async function verifyObjectCommands(editor, editorId, control) {
   } finally {
     assert.equal((await directObjects("trash", id)).deleteStatus, "deleted");
   }
-  console.log("Object CLI: registry, form and full snapshot match SOAP; preview, patch, revision guard, replace and trash: OK");
+  console.log("Object CLI: registry, form and full snapshot match the SDK; preview, patch, revision guard, replace and trash: OK");
 }
 
-async function verifyFileCommands(transport, control) {
-  const target = transport === "soap" ? ["--host", host, "--port", String(port), ...(https ? ["--https"] : [])] : [];
+async function verifyFileCommands(control) {
   const file = async (...args) => {
     const before = requests;
     try {
-      return JSON.parse((await runDirect("files", ...args, "--json", "--transport", transport, ...target)).stdout);
+      return JSON.parse((await runDirect("files", ...args, "--json")).stdout);
     } finally {
-      if (transport === "kestrel") assert.equal(requests - before, 2, "Expected one status check and one file operation for " + args[0]);
+      assert.equal(requests - before, 2, "Expected one status check and one file operation for " + args[0]);
     }
   };
   const path = root + "/notes.txt";
@@ -438,7 +390,7 @@ async function verifyFileCommands(transport, control) {
   assert.equal((await file("list", root)).entries[0].name, "moved.txt");
   assert.equal((await file("delete", moved)).deleted, true);
   console.log(
-    `${transport} files: all nine subcommands, unconditional and conditional edits and overwrites, dry run and original bytes verified.`,
+    `Kestrel files: all nine subcommands, unconditional and conditional edits and overwrites, dry run and original bytes verified.`,
   );
 }
 
@@ -453,9 +405,9 @@ try {
     { mode: 0o600 },
   );
   await verifyDispatchRights();
-  const soapInfo = new WshcmClient(base);
-  await soapInfo.initialize();
-  const reference = soapInfo.createEvaluator();
+  const controlClient = new WshcmClient(base);
+  await controlClient.initialize();
+  const reference = controlClient.createEvaluator();
   try {
     const expected = await new WshcmApi(reference).systemInfo({ includeReport: true });
     const before = requests;
@@ -463,7 +415,7 @@ try {
     assert.equal(requests - before, 2);
     assert.deepEqual(actual.summary, expected.summary);
     assert.ok(expected.report?.length && actual.report === expected.report, "Full reports must match including line endings");
-    console.log("CLI system info: authenticated status and report; summary and native report match SOAP: OK");
+    console.log("CLI system info: authenticated status and report; summary and native report match the SDK: OK");
   } finally {
     assert.ok(await reference.close(), "System info control evaluator cleanup failed");
   }
@@ -506,15 +458,15 @@ try {
     },
   });
   assert.deepEqual(await api.execute({ code: authorCode + "// " + randomUUID() }), { ok: true, value: { login: username, number: -7n } });
-  for (const transport of ["soap", "kestrel"]) {
-    const client = new WshcmClient({ ...base, password: randomUUID(), transport });
+  {
+    const client = new WshcmClient({ ...base, password: randomUUID() });
     await assert.rejects(client.initialize(), (e) => e.statusCode === 401);
   }
   console.log("Basic identity, script return, script error, invalid Basic: OK");
 
   const fileControl = new WshcmClient(base).createEvaluator();
   try {
-    for (const transport of ["soap", "kestrel"]) await verifyFileCommands(transport, fileControl);
+    await verifyFileCommands(fileControl);
   } finally {
     await fileControl.close();
   }
@@ -586,10 +538,30 @@ try {
       init,
       `<SPXML-INLINE-FORM><OnInit PROPERTY="1" EXPR="PutUrlText('${activationFile}', 'init ran')"/></SPXML-INLINE-FORM>`,
     );
+    const preview = await runDirect("push", "--dry-run");
+    assert.match(preview.stdout, /Changed 5\/5 files/);
+    assert.ok(preview.stdout.includes("data_local/" + artifact));
+    for (const path of [activationFile, registry, initUrl, "x-local://data_local/" + artifact])
+      assert.match((await activationControl.directFileCall("InfoJson", path, {})).error.code, /^(File|Directory)NotFound$/);
     await runDirect("push");
     assert.equal((await file("read", activationFile)).content, "init ran");
+    await file("delete", activationFile);
+    const info = () => activationControl.directFileCall("DownloadInfo", "x-local://data_local/" + artifact, { parts: [] });
+    const before = await info();
+    assert.ok(before.modified);
+    assert.match((await runDirect("push")).stdout, /Changed 0\/5 files \(0 bytes\)/);
+    assert.equal((await file("read", activationFile)).content, "init ran");
+    assert.deepEqual(await info(), before);
+    const diag = JSON.parse((await runDirect("transport", "diagnostics", "--json")).stdout);
+    assert.equal(diag.warmup, "ready");
+    assert.equal(diag.metrics.uploads.active, 0);
+    assert.ok(diag.metrics.generations.some((g) => g.generation === diag.transportId && g.lastUsed));
     await writeFile(init, `<SPXML-INLINE-FORM><OnInit PROPERTY="1" EXPR="throw 'expected activation failure'"/></SPXML-INLINE-FORM>`);
+    assert.match((await runDirect("push", "--dry-run")).stdout, /Changed 1\/5 files/);
     await assert.rejects(runDirect("push"), /expected activation failure/);
+    assert.deepEqual(await info(), before);
+    await assert.rejects(runDirect("push"), /expected activation failure/);
+    console.log("Push preview, unchanged mtime, one changed file, zero-byte activation retry and diagnostics: OK");
     for (const path of [activationFile, registry, initUrl, "x-local://components/" + artifact]) await file("delete", path);
   } finally {
     await activationControl.close();

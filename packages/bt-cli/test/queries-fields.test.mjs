@@ -1,3 +1,4 @@
+import { kestrelServer } from "./kestrel-server.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -7,26 +8,15 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { XMLParser } from "fast-xml-parser";
 
 const cli = fileURLToPath(new URL("../build/index.js", import.meta.url));
 const exec = promisify(execFile);
 
 async function fixture(t, reply) {
   const calls = [];
-  const parser = new XMLParser({ htmlEntities: true, trimValues: false, parseTagValue: false });
-  const server = createServer(async (req, res) => {
-    if (req.method === "GET") return res.end();
-    let body = "";
-    for await (const chunk of req) body += chunk;
-    const { MethodName, ArgData } = parser.parse(body)["soap:Envelope"]["soap:Body"].CallMethod;
-    let result = '<Result VALUE-TYPE="bool">1</Result>';
-    if (MethodName === "execute") {
-      calls.push(ArgData["arg-0"]);
-      result = reply(calls.length);
-      if (result === undefined) return res.destroy();
-    }
-    res.end("<ResultData>" + result + "</ResultData>");
+  const server = kestrelServer((input) => {
+    calls.push(input);
+    return reply(calls.length);
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
@@ -35,7 +25,7 @@ async function fixture(t, reply) {
       cli,
       ...args,
       "--transport",
-      "soap",
+      "kestrel",
       "--host",
       "127.0.0.1",
       "--port",
@@ -47,21 +37,11 @@ async function fixture(t, reply) {
   return { run, calls };
 }
 
-const stringResult = (body) => '<Result VALUE-TYPE="string"><![CDATA[' + body + "]]></Result>";
-
-function requestFrom(script) {
-  const literal = script.match(/ParseJson\('((?:\\.|[^'\\])*)'\)\)+;\s*$/)[1];
-  return JSON.parse(JSON.parse('"' + literal.replace(/\\'/g, "'") + '"'));
-}
-
 test("exec writes a value or a script error to stdout and sets the exit code", async (t) => {
   const { run } = await fixture(t, (call) => {
-    const result =
-      call === 1
-        ? '<ok VALUE-TYPE="bool">1</ok><value VALUE-TYPE="integer">-9007199254740993</value>'
-        : '<ok VALUE-TYPE="bool">0</ok><error VALUE-TYPE="Object"><phase VALUE-TYPE="string">execution</phase>' +
-          '<message VALUE-TYPE="string">"Native failure"</message></error>';
-    return '<Result VALUE-TYPE="Object">' + result + "</Result>";
+    return call === 1
+      ? { ok: true, value: { integer: "-9007199254740993" } }
+      : { ok: false, error: { phase: "execution", message: JSON.stringify("Native failure") } };
   });
   const dir = await mkdtemp(join(tmpdir(), "btc-exec-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -108,13 +88,12 @@ test("exec rejects empty and oversized scripts before Kestrel initialization", a
 });
 
 test("xquery reads UTF-8 files or stdin and preserves exact rows and truncation metadata", async (t) => {
-  const { run, calls } = await fixture(
-    t,
-    () =>
-      '<Result VALUE-TYPE="Object"><rows VALUE-TYPE="Array"><e VALUE-TYPE="integer">9007199254740993</e></rows>' +
-      '<returnedRows VALUE-TYPE="integer">1</returnedRows><truncated VALUE-TYPE="bool">1</truncated>' +
-      '<limitReason VALUE-TYPE="string">rows</limitReason></Result>',
-  );
+  const { run, calls } = await fixture(t, () => ({
+    rows: [{ integer: "9007199254740993" }],
+    returnedRows: 1,
+    truncated: true,
+    limitReason: "rows",
+  }));
   const query = "sql:SELECT 'строка'\r\n";
   const dir = await mkdtemp(join(tmpdir(), "btc-query-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -127,14 +106,13 @@ test("xquery reads UTF-8 files or stdin and preserves exact rows and truncation 
   assert.match(human.stdout, /9007199254740993/);
   assert.match(human.stdout, /truncated/i);
   assert.equal(calls.length, 2);
-  assert.ok(calls.every((script) => script.includes(JSON.stringify(query))));
+  assert.ok(calls.every((script) => script.query === query));
 });
 
 test("agents run preserves exact contexts, maps wait to sync and reports uncertain dispatch without replay", async (t) => {
   const id = "9007199254740993";
   const { run, calls } = await fixture(t, (n) => {
-    if (n < 3)
-      return stringResult(JSON.stringify({ agentId: id, status: n === 1 ? "accepted" : "wait_timeout", threadId: "2021440872888725827" }));
+    if (n < 3) return { agentId: id, status: n === 1 ? "accepted" : "wait_timeout", threadId: "2021440872888725827" };
   });
   const args = ["agents", "run", id, "--json"];
   assert.deepEqual(JSON.parse((await run(args)).stdout), { agentId: id, status: "accepted", threadId: "2021440872888725827" });
@@ -147,7 +125,7 @@ test("agents run preserves exact contexts, maps wait to sync and reports uncerta
     },
   );
   await assert.rejects(run(args), (err) => err.code === 1 && err.stdout === "" && /unknown/i.test(err.stderr));
-  assert.deepEqual(requestFrom(calls[1]), {
+  assert.deepEqual(calls[1], {
     agentId: id,
     mode: "sync",
     waitTimeoutMs: 18,
@@ -179,7 +157,7 @@ test("custom-fields lists templates and checks a same-scope revision before send
     { op: "removePage", id: "details" },
   ];
   const responses = [{ ok: true, listing }, get, get, get, { ...get, changed: false, writeStatus: "not_attempted" }];
-  const { run, calls } = await fixture(t, (n) => stringResult(JSON.stringify(JSON.stringify(responses[n - 1]))));
+  const { run, calls } = await fixture(t, (n) => responses[n - 1]);
   const list = await run(["custom-fields", "list", "request", "--offset", "1", "--limit", "1"]);
   assert.match(list.stdout, /9007199254740993/);
   assert.match(list.stdout, /Тип заявки/);
@@ -198,7 +176,7 @@ test("custom-fields lists templates and checks a same-scope revision before send
   );
   assert.match(preview.stdout, /Preview.*not_attempted/);
   assert.match(preview.stdout, /accessRole = "admin"/);
-  const requests = calls.map(requestFrom);
+  const requests = calls;
   assert.deepEqual(
     requests.map((request) => request.operation),
     ["list", "get", "get", "get", "patch"],
@@ -220,17 +198,11 @@ test("queries, agent parameters and ordered field operations reject invalid inpu
 });
 
 test("custom-fields get returns a reusable scope for common definitions", async (t) => {
-  const { run } = await fixture(t, () =>
-    stringResult(
-      JSON.stringify(
-        JSON.stringify({
-          ok: true,
-          snapshot: { url: "x-local://wt_data/lists/wtv_custom_templates.xml", xml: "<custom_templates/>" },
-          definition: { exists: false, fields: [], pages: [], fieldTypes: [] },
-        }),
-      ),
-    ),
-  );
+  const { run } = await fixture(t, () => ({
+    ok: true,
+    snapshot: { url: "x-local://wt_data/lists/wtv_custom_templates.xml", xml: "<custom_templates/>" },
+    definition: { exists: false, fields: [], pages: [], fieldTypes: [] },
+  }));
   const result = JSON.parse((await run(["custom-fields", "get", "subdivision", "--json"])).stdout);
   assert.deepEqual(result.scope, { objectType: "subdivision" });
 });

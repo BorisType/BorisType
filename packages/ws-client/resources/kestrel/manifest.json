@@ -1,13 +1,13 @@
 {
-  "transportId": "d291255cf0c385097e9223b904e8adbfe9f8d5d383894c00ada173769fba5d4d",
-  "buildId": "085978ab-3942-4a79-98c6-d5180fe775f9",
-  "loaderRevision": 2,
-  "loaderBuildId": "2e714e7b-085f-4c33-9f54-a3e6b2f34fea",
+  "transportId": "c87473f7fc957fd471e7a26d13fbbe1de10164433d216e91b62785390529db3b",
+  "buildId": "795136f0-23d5-4e9f-942c-89cba42bb4b7",
+  "loaderRevision": 4,
+  "loaderBuildId": "9f923cb0-cd38-42b3-be2a-aed6c27b3543",
   "files": [
     {
-      "path": "BorisType.CliLoader.V2.dll",
-      "bytes": 39936,
-      "sha256": "e238099322523376fe2e98380be75fb4e51498bebeba0c9c65b3bec27c8fc25a"
+      "path": "BorisType.CliLoader.V4.dll",
+      "bytes": 66560,
+      "sha256": "4d12eb9b7e6005fa0923fca0d04f7ff3915f08b29764659cd5eb3f8b5d8308bb"
     },
     {
       "path": "package.json",
@@ -15,54 +15,54 @@
       "sha256": "35527e5a2a9ba2f63f0ae69c92c36b50479bdde183a016e919d29adf46af2a0a"
     },
     {
-      "path": "release/BorisType.CliTransport.d291255cf0c385097e9223b904e8adbfe9f8d5d383894c00ada173769fba5d4d.dll",
-      "bytes": 222720,
-      "sha256": "d91c1e9819022d9fc08e0e5db888bb6500dc856109da11ecd66bd07de8ce329b"
+      "path": "release/BorisType.CliTransport.c87473f7fc957fd471e7a26d13fbbe1de10164433d216e91b62785390529db3b.dll",
+      "bytes": 228352,
+      "sha256": "623620ad01c95b553ffe7c61aaa5718cdbe104b9461928794287019a70369eb7"
     },
     {
       "path": "release/spxml/access.bs",
-      "bytes": 789,
-      "sha256": "61de346dda3856ab3ac346e7adcd30426602cca0969daab9597b75ea766c95bb"
+      "bytes": 838,
+      "sha256": "72f10d098adc822dae1c65618ed1c088818119b429792f6fb1a570d9200c718e"
     },
     {
       "path": "release/spxml/custom-field-definitions.bs",
-      "bytes": 17403,
-      "sha256": "410cd437034eda88ff0698eca8a494b653ec05efc57bcaa58dc14d0b48fc4a1d"
+      "bytes": 17279,
+      "sha256": "46dba097b2c3c77054977761770a350cfca2beb9ba10e320964ebc87f2c60728"
     },
     {
       "path": "release/spxml/object-data-types.bs",
-      "bytes": 1896,
-      "sha256": "78fa2959fb3a162f8c8afd7331fa4f88f3c9563989f0d3205960511a7ec94398"
+      "bytes": 1956,
+      "sha256": "1fd7973e10cc1c16f6d5e2d57ab9d01d003ffcd989203f1f601db40015ee9cb7"
     },
     {
       "path": "release/spxml/object-types.bs",
-      "bytes": 7819,
-      "sha256": "980a6c84b43b8afcccff17b7e4b240c4c4427135406eab69f6dc6038f3df0a7e"
+      "bytes": 7874,
+      "sha256": "fcf65af11d08084213688fdfa3ac4ec2c0f32e56028b113b14827a5d2f758417"
     },
     {
       "path": "release/spxml/objects.bs",
-      "bytes": 73090,
-      "sha256": "b97e6ea5aad87cf71d4af0230ead8150ec8b2cc26d9811eb915ba1fead2c813f"
+      "bytes": 70829,
+      "sha256": "dc98439985567148535d4c9db5e1ded18bc669a7f0ba3c830ac61e468d4e69f0"
     },
     {
       "path": "release/spxml/package-operation.bs",
-      "bytes": 24831,
-      "sha256": "799a214406f71d276ff9ac79ba7b3fb6ab414fb6d7ec6884999f72f5f0ef027e"
+      "bytes": 25245,
+      "sha256": "41e21782fd7dad7f9a48fb18ba24c9311b51c4163e881bf90f06954d5be53b0c"
     },
     {
       "path": "release/spxml/read-form.bs",
-      "bytes": 393,
-      "sha256": "67c060d100cbaf34bf9203f8a59acf27b0251b69756fe65270800ddbad78d3a4"
+      "bytes": 445,
+      "sha256": "2a5e7196e4bc3d119e3b7a1623fc30e8e073ee1ff8b06e5e2b2f33eaf834b814"
     },
     {
       "path": "release/spxml/run-agent.bs",
-      "bytes": 3483,
-      "sha256": "f842ccad054cf206cad2923c20edfe5daa68fb2015da8e9ff5e1ce92e9efb5f0"
+      "bytes": 3535,
+      "sha256": "622233f6374ba57b5a93a2c6b5087ed70a6086c159a619fce5f0c6aca550b4ba"
     },
     {
       "path": "release/spxml/xquery.bs",
-      "bytes": 5864,
-      "sha256": "d3615ced733503f21054a77a93c446ebf7a49637a8b2c7fe0ffbe7588dc3ba14"
+      "bytes": 10312,
+      "sha256": "7c2de3c576c52a0c98aae06e3f6eacde78d7116227854eaa03f8b9af6453024a"
     },
     {
       "path": "spxml/component.js",

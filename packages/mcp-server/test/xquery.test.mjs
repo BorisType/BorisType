@@ -184,18 +184,18 @@ for (const payload of [
   null,
   {},
   { rows: [] },
-  { rows: [], returnedRows: 1n, truncated: false, limitReason: null },
-  { rows: [], returnedRows: 0n, truncated: false, limitReason: "rows" },
-  { rows: [{ entries: [] }, { entries: [] }], returnedRows: 2n, truncated: true, limitReason: "rows" },
-  { rows: [], returnedRows: 0n, truncated: true, limitReason: "rows" },
-  { rows: [{ entries: [['"value"', JSON.stringify("x".repeat(262144))]] }], returnedRows: 1n, truncated: false, limitReason: null },
+  { rows: [], returnedRows: 1, truncated: false, limitReason: null },
+  { rows: [], returnedRows: 0, truncated: false, limitReason: "rows" },
+  { rows: [{ entries: [] }, { entries: [] }], returnedRows: 2, truncated: true, limitReason: "rows" },
+  { rows: [], returnedRows: 0, truncated: true, limitReason: "rows" },
+  { rows: [{ entries: [['"value"', JSON.stringify("x".repeat(262144))]] }], returnedRows: 1, truncated: false, limitReason: null },
 ]) {
   test(`malformed or out-of-budget query response is rejected: ${String(payload).slice(0, 90)}`, async (t) => {
     let calls = 0;
     const client = await connect(t, undefined, {
-      async eval() {
+      async directPlatformCall() {
         calls++;
-        return payload;
+        return JSON.stringify(payload);
       },
     });
     const result = await client.callTool({ name: "wshcm_xquery", arguments: { query: "q", maxRows: 1 } });
@@ -207,22 +207,22 @@ for (const payload of [
 test("MCP presents the shared SDK typed projection without requiring evaluator.xquery", async (t) => {
   let calls = 0;
   const client = await connect(t, undefined, {
-    async eval() {
+    async directPlatformCall() {
       calls++;
-      return {
+      return JSON.stringify({
         rows: [
           {
             entries: [
-              ['"id"', 9007199254740993n],
+              ['"id"', { integer: "9007199254740993" }],
               ['"score"', 1],
               ['"text"', '"Я中👋\\r\\n"'],
             ],
           },
         ],
-        returnedRows: 1n,
+        returnedRows: 1,
         truncated: false,
         limitReason: null,
-      };
+      });
     },
   });
   assert.deepEqual((await call(client, "sql: SELECT id")).body, complete([{ id: "9007199254740993", score: 1, text: "Я中👋\r\n" }]));

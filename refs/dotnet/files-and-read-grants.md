@@ -1,6 +1,6 @@
 # Файловые изменения, чтения и внешняя гонка
 
-Актуальное ядро — BorisType.FileSystem **alpha.5/API 2** и девять MCP tools.
+Код BorisType.FileSystem **alpha.5/API 2** входит в [поколение Kestrel](bridge.md). Все девять файловых инструментов MCP требуют этот транспорт.
 [Публичный контракт](../../packages/mcp-server/README.md) задаёт параметры;
 здесь собраны основания и ограничения из промежуточных designs alpha.3/API 1
 и реализации учёта чтений. Optional `includeMetadata`, необязательный hash для
@@ -8,7 +8,7 @@ edit и unconditional overwrite относятся к прежнему API, не
 
 ## Разделение ответственности
 
-MCP `ReadState` хранит факт выдачи диапазонов клиенту; DLL проверяет bytes/hash
+SDK `ReadState` хранит факт выдачи диапазонов клиенту. Обработчик Kestrel проверяет bytes/hash
 и покрытие patches. Hash или угаданный oldText сами по себе не доказывают,
 что клиент получил текст. Состояние принадлежит **одному createServer**, точной
 строке URL и версии исходных bytes. Другой экземпляр не принимает token;
@@ -27,7 +27,9 @@ read. Без этого остаётся новый диапазон. Иначе
 расширить старый grant. Смена hash сбрасывает покрытие; URL aliases требуют
 собственного чтения. Состояние ограничено 128 snapshots, 256 объединёнными
 интервалами на snapshot и TTL 30 минут. Edit не продлевает TTL; eviction требует
-нового чтения. Локальная очередь сериализует read/mutations.
+нового чтения. В SDK чтения и изменения одного URL ждут друг друга.
+Перемещение резервирует оба URL, создание каталога ждёт всю локальную очередь.
+Для правки через другой URL того же файла требуется отдельное разрешение.
 
 ## Edit и overwrite
 
@@ -55,7 +57,7 @@ mutation попытки edit/write/delete grant URL инвалидируется
 
 Delete остаётся явной операцией без чтения всего binary file. Правило чтения
 не является sandbox против клиента, намеренно вызывающего delete/create либо
-прямой SOAP. DLL доверяет ranges, полученным от MCP, и не хранит sessions.
+прямой SOAP. Обработчик доверяет ranges, полученным от SDK, и не хранит sessions.
 
 ## IO и commit
 
@@ -74,8 +76,11 @@ Replacement меняет inode/hardlink relationship; owner/ACL preservation н�
 обещается. Подготовка response до commit уменьшает ошибки после mutation,
 но transport loss не откатывает запись.
 
-Process-wide MutationLock сериализует собственные mutations одного загруженного
-экземпляра библиотеки. Между последней проверкой bytes и rename внешний writer
+Публичные методы отдельной библиотеки используют `MutationLock`. Встроенный
+обработчик Kestrel вызывает внутренние методы `*JsonLocked` под
+[блокировкой физических путей](managed-runtime.md#resource-gates).
+`UploadFinish` использует назначение из сохранённого манифеста. После ожидания
+повторно проверяются владелец и наличие передачи. Между последней проверкой bytes и rename внешний writer
 может записать новую версию, которую rename затрёт. **Это не атомарный external
 CAS**. Lock-файл без участия платформы и остальных writers не решает проблему.
 Нужна отдельная проверка участвующих writers/ФС и детерминированная синхронизация
@@ -94,7 +99,7 @@ CrossDevice/UnsupportedPlatform/UnsupportedFilesystem — явные ошибк�
 Managed Linux `/dev/shm` проверка cross-device отказа не становится native HCM
 проверкой этого случая. Windows managed CI также не аттестует Windows HCM.
 
-Read-multiple отложен до измерения стоимости SOAP; directory-tree потребовал бы
+Read-multiple отложен до измерения стоимости отдельных запросов; directory-tree потребовал бы
 bounded recursive listing. Search не показывает пустые каталоги и не заменяет
 дерево полностью. Удалённые stubs не являются обещанными capabilities.
 
@@ -108,7 +113,7 @@ HCM 2025.2.1333/CLR 9.0.11. [Прежний alpha.3 report](../research/dotnet/0
 переаттестовывают текущий head.
 
 Managed tests нужны для actual files/coverage/rename, protocol/VM — для
-schemas/tokens/carriers; отдельный native runner — для URL resolver/reflection
+schemas/tokens/carriers; отдельный native runner — для маршрута Kestrel и разрешения URL
 в HCM. Stable local files не доказывают special files/VFS, TOCTOU sandbox,
 hard syscall cancellation, owner/ACL, cluster или external CAS. Физические
 байты не равны SQL-backed URL: [storage](../platform/paths-and-storage.md).

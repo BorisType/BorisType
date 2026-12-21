@@ -10,7 +10,6 @@ internal static class FileEndpoint
 {
     static FileEndpoint() { }
     private const int MaxRequestBytes = 9 * 1024 * 1024;
-    private static readonly SemaphoreSlim Mutations = TransportRelease.Gate("files", 1);
     internal const string RootUrl = "x-local://";
     private static readonly Lazy<bool> FileApiReady = new(() =>
     {
@@ -41,7 +40,7 @@ internal static class FileEndpoint
         {
             using var body = await JsonDocument.ParseAsync(request.Body, cancellationToken: context.RequestAborted);
             FileCall? call = null;
-            int admission = AdminAccess.Check(request, (scope, actor) => call = ResolveCall(scope, actor, body.RootElement));
+            int admission = await AdminAccess.CheckAsync(request, (scope, actor) => call = ResolveCall(scope, actor, body.RootElement));
             if (admission != 204)
             {
                 if (admission == 401) response.Headers.WWWAuthenticate = "Basic realm=\"WebSoft HCM\", charset=\"UTF-8\"";
@@ -55,9 +54,20 @@ internal static class FileEndpoint
             catch (Exception) { response.StatusCode = 503; return; }
             if (call!.Method is "WriteJson" or "EditJson" or "WriteTextJson" or "EditTextJson" or "DeleteJson" or "CreateDirectoryJson" or "MoveJson" or "UploadFinish")
             {
-                await Mutations.WaitAsync(context.RequestAborted);
-                try { result = Execute(call, context.RequestAborted); }
-                finally { Mutations.Release(); }
+                string[] targets = call.Method switch
+                {
+                    "MoveJson" => [call.Path, call.Destination!],
+                    "UploadFinish" => Uploads.Targets(call.Actor, call.Path, call.Options),
+                    _ => [call.Path]
+                };
+                // Short names and other Windows aliases can refer to the same entry.
+                // A staging name can also belong to a different mutation in this directory.
+                bool exclusive = !OperatingSystem.IsLinux() || targets.Any(path =>
+                    path.Contains("/.boristype-", StringComparison.Ordinal));
+                using var held = await TransportRelease.Reserve("files", exclusive ? null : targets, context);
+                if (held == null) return;
+                context.RequestAborted.ThrowIfCancellationRequested();
+                result = Execute(call, context.RequestAborted);
             }
             else result = Execute(call, context.RequestAborted);
         }
@@ -83,7 +93,7 @@ internal static class FileEndpoint
         var options = body.GetProperty("options");
         var root = ApplicationRoot(scope);
         var reserved = ReservedPaths(scope, root);
-        bool transfer = method is "DownloadInfo" or "DownloadChunk" or "UploadBegin" or "UploadChunk" or "UploadFinish" or "UploadCancel";
+        bool transfer = method is "DownloadInfo" or "DownloadChunk" or "UploadPlan" or "UploadBegin" or "UploadChunk" or "UploadFinish" or "UploadCancel";
         var path = ResolveDataPath(scope, root, body.GetProperty("path"), transfer);
         var destination = method == "MoveJson" ? ResolveDataPath(scope, root, options.GetProperty("destination")) : null;
         CheckAccess(path, reserved, recursive: method == "FindJson");
@@ -99,18 +109,19 @@ internal static class FileEndpoint
         return method switch
         {
             "ReadJson" => Files.ReadJson(path, json),
-            "WriteJson" => Files.WriteJson(path, json),
-            "EditJson" => Files.EditJson(path, json),
-            "WriteTextJson" => Files.WriteTextJson(path, json),
-            "EditTextJson" => Files.EditTextJson(path, json),
+            "WriteJson" => Files.WriteJsonLocked(path, json),
+            "EditJson" => Files.EditJsonLocked(path, json),
+            "WriteTextJson" => Files.WriteTextJsonLocked(path, json),
+            "EditTextJson" => Files.EditTextJsonLocked(path, json),
             "ListJson" => Files.ListJson(path, json),
-            "DeleteJson" => Files.DeleteJson(path, json),
-            "CreateDirectoryJson" => Files.CreateDirectoryJson(path, json),
+            "DeleteJson" => Files.DeleteJsonLocked(path, json),
+            "CreateDirectoryJson" => Files.CreateDirectoryJsonLocked(path, json),
             "InfoJson" => Files.InfoJson(path, json),
-            "MoveJson" => Files.MoveJson(path, JsonSerializer.Serialize(new { destination })),
+            "MoveJson" => Files.MoveJsonLocked(path, JsonSerializer.Serialize(new { destination })),
             "FindJson" => Search.FindJsonWithCancellation(path, json, cancellation),
             "DownloadInfo" => TransferFiles.Info(path, options),
             "DownloadChunk" => TransferFiles.Read(path, options),
+            "UploadPlan" => Uploads.Begin(actor, path, options, resolved => CheckAccess(resolved, reserved), plan: true, cancellation),
             "UploadBegin" => Uploads.Begin(actor, path, options, resolved => CheckAccess(resolved, reserved)),
             "UploadChunk" => Uploads.Append(actor, path, options),
             "UploadFinish" => Uploads.Finish(actor, path, options),

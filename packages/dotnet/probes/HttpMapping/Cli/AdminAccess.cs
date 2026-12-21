@@ -12,7 +12,10 @@ internal static class AdminAccess
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private static readonly string Policy = TransportRelease.LibraryRoot + "access.bs";
 
-    internal static int Check(HttpRequest request, Action<DatexGlobal, long>? onAdmitted = null)
+    internal static readonly ScriptWarmup Warmup = new(TransportRelease.Warmup);
+    static AdminAccess() { }
+
+    internal static async ValueTask<int> CheckAsync(HttpRequest request, Action<DatexGlobal, long>? onAdmitted = null, bool diagnosticsOnly = false)
     {
         if (request.Headers.ContainsKey("Cookie") || request.Headers.Authorization.Count != 1 ||
             !AuthenticationHeaderValue.TryParse(request.Headers.Authorization, out var header) ||
@@ -27,6 +30,14 @@ internal static class AdminAccess
         if (split < 1 || split == credentials.Length - 1 || credentials.Any(c => c < ' ' || c == '\u007f'))
             return StatusCodes.Status401Unauthorized;
 
+        // Serialize the first use of access.bs too. Never await with a live native scope.
+        using var attempt = await Warmup.EnterAsync(request.HttpContext.RequestAborted);
+        return CheckNative(request, credentials, split, diagnosticsOnly ? null : attempt, onAdmitted);
+    }
+
+    private static int CheckNative(HttpRequest request, string credentials, int split, ScriptWarmup.Attempt? attempt,
+        Action<DatexGlobal, long>? onAdmitted)
+    {
         // Keep the native request on this thread. The callback and all native object handles must stay in this scope.
         var parent = StaticPrime.globalEnv.globalEnvObjectPtr;
         if (parent == IntPtr.Zero) return StatusCodes.Status503ServiceUnavailable;
@@ -44,6 +55,18 @@ internal static class AdminAccess
                 if (status?.StartsWith("admin:", StringComparison.Ordinal) == true &&
                     long.TryParse(status.AsSpan(6), System.Globalization.CultureInfo.InvariantCulture, out var actor) && actor != 0)
                 {
+                    if (attempt != null)
+                    {
+                        string? failed = attempt.Initialize(file => scope.Invoke(BmCallType.Method, "CallCodeUrlFunction",
+                            [TransportRelease.LibraryRoot + file, "BtInitialize"], typeof(string)) as string);
+                        if (failed != null)
+                        {
+                            request.HttpContext.Response.Headers["X-BorisType-Warmup"] = failed;
+                            request.HttpContext.Response.Headers["X-BorisType-Dispatch"] = "not-attempted";
+                            return StatusCodes.Status503ServiceUnavailable;
+                        }
+                    }
+                    request.HttpContext.RequestAborted.ThrowIfCancellationRequested();
                     onAdmitted?.Invoke(scope, actor);
                     return StatusCodes.Status204NoContent;
                 }

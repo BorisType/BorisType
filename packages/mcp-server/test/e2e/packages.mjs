@@ -1,3 +1,4 @@
+import { readNativeText } from "../../../ws-client/test/helpers/native-text.mjs";
 // Opt-in acceptance against an existing stand. Never installs/restarts/reconfigures it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -7,7 +8,6 @@ import { tmpdir } from "node:os";
 import { mkdtemp, readFile, writeFile, rm, access } from "node:fs/promises";
 import { dirname, basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { WshcmClient, WshcmPackages } from "@boristype/ws-client";
@@ -39,15 +39,21 @@ test(
       password: process.env.WSHCM_PASSWORD,
       requestTimeout: 60000,
     };
-    const soap = new WshcmClient({ ...options, transport: "soap" });
-    const e = soap.createEvaluator();
+    const sdk = new WshcmClient({ ...options, transportInstall: "manual" });
+    const e = sdk.createEvaluator();
     const ev = async (code) => JSON.parse(await e.eval(code));
     const client = new Client({ name: "package-native-acceptance", version: "1" }, { supportedProtocolVersions: ["2025-11-25"] });
     const exportDirectory = await mkdtemp(join(tmpdir(), "bt-stdio-export-"));
     t.after(() => rm(exportDirectory, { recursive: true, force: true }));
     const transport = new StdioClientTransport({
       command: process.execPath,
-      args: [fileURLToPath(new URL("../../build/cli.js", import.meta.url)), "--transport", "soap", "--shared-directory", exportDirectory],
+      args: [
+        fileURLToPath(new URL("../../build/cli.js", import.meta.url)),
+        "--transport-install",
+        "manual",
+        "--shared-directory",
+        exportDirectory,
+      ],
       env: {
         ...process.env,
         NODE_USE_ENV_PROXY: "0",
@@ -65,13 +71,12 @@ test(
     const customScope = { objectType: "cost_center" };
     const fieldName = marker.replaceAll("-", "_");
     const pageId = fieldName + "_page";
-    const receipt = { marker, carrier: "CLI/stdio/SOAP; no BorisType DLL", operations: [], artifacts: [], fixtureIds: [] };
+    const receipt = { marker, carrier: "CLI/stdio/Kestrel", operations: [], artifacts: [], fixtureIds: [] };
     const packageIds = [];
     let schemaId;
-    let cliEvaluator;
     let baseline;
     let customBaseline;
-    const readCustomRegistry = () => e.eval("return OpenDoc(custom_templates.Doc.Url).TopElem.Xml;");
+    const readCustomRegistry = () => readNativeText(e, "OpenDoc(custom_templates.Doc.Url).TopElem.Xml");
     async function call(name, args = {}) {
       const result = await client.callTool({ name: "wshcm_" + name, arguments: args }, { timeout: 60000 });
       assert.notEqual(result.isError, true, JSON.stringify(result).slice(0, 3000));
@@ -87,7 +92,6 @@ test(
       return id;
     };
     try {
-      await soap.initialize();
       await e.initialize();
       receipt.identity = await ev(
         "return EncodeJson({version:String(tools.get_version('wtv')),accountId:StrInt(tools.get_cur_user_id())});",
@@ -113,15 +117,8 @@ test(
       const { tools } = await client.listTools();
       receipt.toolCount = tools.length;
       assert.ok(tools.some(({ name }) => name === "wshcm_list_package_schemas"));
-      let schemas;
-      try {
-        schemas = await call("list_package_schemas", { limit: 1 });
-      } finally {
-        const added = evaluators().filter((name) => !beforeCLI.includes(name));
-        if (added.length === 1) cliEvaluator = added[0];
-      }
-      assert.ok(cliEvaluator, "Use an exclusive stand; expected exactly one CLI evaluator");
-      receipt.cliEvaluator = cliEvaluator;
+      const schemas = await call("list_package_schemas", { limit: 1 });
+      assert.deepEqual(evaluators(), beforeCLI);
       receipt.baselineSchemas = schemas.items.map(({ schemaId, name, objectCount }) => ({ schemaId, name, objectCount }));
       const createId = operationId();
       const created = await call("save_package_schema", { name: marker, operationId: createId.toUpperCase() });
@@ -317,10 +314,7 @@ return EncodeJson(OpenDoc(doc.Url).TopElem.Xml == custom_templates.Xml);
         assert.equal(receipt.schemaUnchangedAfterCleanup, true);
       } finally {
         await client.close();
-        const deadline = Date.now() + 5000;
-        while (cliEvaluator && evaluators().includes(cliEvaluator) && Date.now() < deadline) await delay(100);
-        receipt.cliEvaluatorRemoved = !cliEvaluator || !evaluators().includes(cliEvaluator);
-        receipt.helperEvaluatorClosed = await e.close();
+        await e.close();
         for (const artifact of receipt.artifacts) {
           assert.equal(basename(artifact.localPath), artifact.artifactId + ".zip");
           await rm(artifact.localPath, { force: true });
@@ -338,8 +332,6 @@ return EncodeJson(OpenDoc(doc.Url).TopElem.Xml == custom_templates.Xml);
           JSON.stringify(receipt, null, 2),
         );
       }
-      assert.equal(receipt.cliEvaluatorRemoved, true);
-      assert.equal(receipt.helperEvaluatorClosed, true);
       assert.deepEqual(receipt.evaluatorsAfter, baselineEvaluators);
       t.diagnostic(
         JSON.stringify({

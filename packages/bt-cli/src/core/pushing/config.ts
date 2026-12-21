@@ -29,14 +29,14 @@ const DEFAULTS: PushConnectionOptions = {
  * @param cwd - директория проекта
  * @returns частичные опции подключения
  */
-export function parseBtConfigProperties(cwd: string): PartialPushConnectionOptions {
+export function parseBtConfigProperties(cwd: string, transport?: PushConnectionOptions["transport"]): PartialPushConnectionOptions {
   const result = parsePropertiesFile(path.join(cwd, "btconfig.properties"));
   const mode = result["transport.install"];
   if (mode !== undefined && mode !== "auto" && mode !== "manual") throw new Error("Expected transport.install=auto or manual");
 
   return {
     transportInstall: mode,
-    transport: parseTransport(result["transport"]),
+    transport: parseTransport(transport ?? result["transport"]),
     https: result["https"] === "true" ? true : undefined,
     host: result["host"] || undefined,
     port: result["port"] ? parseInt(result["port"], 10) : undefined,
@@ -53,11 +53,11 @@ export function parseBtConfigProperties(cwd: string): PartialPushConnectionOptio
  * @returns полные опции подключения с заполненными дефолтами
  */
 export function resolvePushConnectionOptions(cwd: string, cliOptions: PartialPushConnectionOptions = {}): PushConnectionOptions {
-  const configOptions = parseBtConfigProperties(cwd);
+  const configOptions = parseBtConfigProperties(cwd, cliOptions.transport);
 
   return {
     transportInstall: cliOptions.transportInstall ?? configOptions.transportInstall ?? "auto",
-    transport: cliOptions.transport ?? configOptions.transport ?? WshcmClient.defaultTransport,
+    transport: configOptions.transport ?? WshcmClient.defaultTransport,
     https: cliOptions.https ?? configOptions.https ?? DEFAULTS.https,
     host: cliOptions.host ?? configOptions.host ?? DEFAULTS.host,
     port: cliOptions.port ?? configOptions.port ?? DEFAULTS.port,
@@ -67,8 +67,8 @@ export function resolvePushConnectionOptions(cwd: string, cliOptions: PartialPus
 }
 
 export function parseTransport(value: string | undefined): PushConnectionOptions["transport"] {
-  if (value === undefined || value === "soap" || value === "kestrel") return value;
-  throw new Error("Expected transport=soap or transport=kestrel");
+  if (value === undefined || value === "kestrel") return value;
+  throw new Error("HCM requires Kestrel. Use --transport kestrel or set transport=kestrel in btconfig.properties.");
 }
 
 export function warnTemporaryRegistration(reason: "recommended" | "required") {

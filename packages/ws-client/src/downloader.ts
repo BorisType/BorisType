@@ -1,11 +1,9 @@
-import { constants, readFileSync } from "node:fs";
+import { constants } from "node:fs";
 import { copyFile, link, lstat, mkdir, mkdtemp, open, readdir, rename, rm, rmdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
-import { buildScript } from "./hcm/load.js";
 import type { WshcmEvaluator } from "./hcm/types.js";
 
-const script = readFileSync(new URL("../resources/download.bs", import.meta.url), "utf8");
 const info = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("link") }),
   z.object({ kind: z.literal("directory"), names: z.array(z.string()) }),
@@ -22,7 +20,7 @@ export interface WshcmDownloaderOptions {
   path: string;
   /** Exact new local file or directory; its parent must exist. */
   destination: string;
-  /** Raw bytes per SOAP range request. Defaults to 256 KiB; maximum 4 MiB. */
+  /** Raw bytes per range request. Defaults to 256 KiB; maximum 4 MiB. */
   chunkSize?: number;
 }
 
@@ -80,7 +78,7 @@ async function publishDirectory(staged: string, destination: string) {
   }
 }
 
-/** Access one physical source through the existing SOAP or Kestrel transfer API. */
+/** Access one physical source through the Kestrel transfer API. */
 export class DownloadSource {
   constructor(private readonly options: Pick<WshcmDownloaderOptions, "evaluator" | "path">) {}
 
@@ -89,23 +87,10 @@ export class DownloadSource {
   }
 
   private async call(parts: string[], operation: "info" | "read", range?: { start: number; end: number }): Promise<unknown> {
-    if (this.options.evaluator.directFileCall)
-      return this.options.evaluator.directFileCall(operation === "info" ? "DownloadInfo" : "DownloadChunk", this.options.path, {
-        parts,
-        ...range,
-      });
-    const request = JSON.stringify({
-      source: this.options.path,
-      moduleUrl: this.options.evaluator.moduleUrl ?? "",
+    return this.options.evaluator.directFileCall(operation === "info" ? "DownloadInfo" : "DownloadChunk", this.options.path, {
       parts,
-      operation,
       ...range,
     });
-    const wire = await this.options.evaluator.eval(buildScript(script, { request }));
-    if (typeof wire !== "string") throw new Error("Invalid download response");
-    const result: unknown = JSON.parse(wire);
-    if (result && typeof result === "object" && "error" in result) throw new Error("HCM download: " + String(result.error));
-    return result;
   }
 
   async readChunk(parts: string[], start: number, end: number): Promise<Buffer> {

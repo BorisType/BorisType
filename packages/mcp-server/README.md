@@ -7,15 +7,7 @@ MCP-сервер для WebSoft HCM позволяет агенту работа
 Использует [@boristype/ws-client](https://github.com/BorisType/BorisType/tree/main/packages/ws-client) для соединения с WSHCM сервером.
 
 Для диагностики агентов используйте `wshcm_list_logs` и `wshcm_read_log`. Второй инструмент читает до 64 КиБ за вызов. Для продолжения передайте `next` в `cursor`. Записи могут содержать персональные данные и секреты.
-Требуется Node.js >=24.24.0. Для файловых tools нужен net9 HCM с доступным dotnetcore/shared. Общий API
-`ws-client` в режиме SOAP автоматически подготавливает FileSystem
-**0.1.0-alpha.4 / API 2** для девяти файловых tools; execute, XQuery, system info, object, package и agent tools её не используют.
-MCP остаётся адаптером этого SDK, пригодного также для CLI.
-Файловые операции используют BS URL resolver и managed filesystem API, без Datex
-callbacks. Девять файловых tools и защита чтений прошли native e2e на Linux
-C-runtime `websoft/hcm:2025.2.1333` / CLR 9.0.11. Это evidence одной сборки;
-другие ОС/версии и полный permissions/VFS contract требуют отдельных проверок.
-[Отчёт](https://github.com/BorisType/BorisType/blob/main/refs/research/dotnet/13-read-aware-files-results.md).
+Требуется Node.js >=24.24.0. Все инструменты HCM используют один комплект Kestrel из `@boristype/ws-client` на .NET 9. Административный SOAP нужен только для установки.
 
 Файловые tools работают с физическими файлами. Логические URL-ресурсы в `spxml_blobs`
 ими не читаются и не обновляются; успешная правка диска может не изменить
@@ -33,7 +25,11 @@ TypeScript CLI: версия 7 использует новый native compiler �
 
 ## Транспорт HCM
 
-По умолчанию используется Kestrel. Требуются HCM с .NET 9 и полный администратор. Для прежнего режима задайте `--transport soap` или `WSHCM_TRANSPORT=soap`. Сам MCP продолжает работать через stdio. Для одноразовой ноды `auto` разрешает установку через административный SOAP при первом обычном вызове. Для общей ноды выберите `--transport-install manual` до первого обращения и `btc transport install` с соответствующим SDK.
+Для работы с HCM нужны Kestrel и полный администратор. Удалите `--transport soap` или `WSHCM_TRANSPORT=soap` из конфигурации MCP. Для второй ноды также проверьте `WSHCM_COMPARE_TRANSPORT`. От клиента MCP до сервера используется stdio. При `auto` первый вызов может установить недостающее поколение. Для общей ноды выберите `--transport-install manual` и выполните `btc transport install` с соответствующим SDK.
+
+При обновлении работающего загрузчика v1, v2 или v3 до v4 обновите MCP и другие клиенты этой ноды. После перезапуска HCM старые комплекты возвращают HTTP 409 (`incompatible-transport`). [Порядок обновления](https://boristype.github.io/BorisType/guides/kestrel#restart).
+
+`wshcm_runtime_diagnostics({})` показывает состояние прогрева, очереди и последнее использование поколений в этом процессе. Инструмент доступен без установки. При отказе из-за перегрузки проверьте загруженность и предыдущие шаги до повтора. [Поля диагностики](https://boristype.github.io/BorisType/reference/cli/transport-diagnostics).
 
 В режиме Kestrel `wshcm_runtime_status({})` только проверяет поколение. Возможны `active`, `missing` и `conflict`. При `active` проверьте `runtime.registration` и `runtime.restart`. Предупреждения идут в stderr. [Подробная настройка](https://boristype.github.io/BorisType/guides/mcp-server#kestrel).
 
@@ -90,12 +86,10 @@ HCM для preview или проверки полученного ранее ins
 
 Если подготовка или запрос к HCM завершаются ошибкой, инструмент возвращает
 `isError: true` с JSON. `HcmUnavailable` содержит состояние соединения
-(network, timeout, http или evaluator), target и признак `retryable`.
+(`network`, `timeout`, `http` или `transport`), адрес и признак `retryable`.
 HTTP 401/403 дают `HcmAuthenticationFailed`; обновите учётные данные в
 конфигурации клиента и перезапустите MCP. Соединение для параллельных вызовов
-готовится один раз. Если временная библиотека этого процесса перестала
-отвечать, сервер может восстановить её по тому же URL и проверить до
-отправки пользовательского кода.
+готовится один раз. После обрыва следующая операция заново проверяет готовность Kestrel.
 
 `--connection-timeout-ms <ms>` задаёт положительное целое число, по умолчанию
 5000 мс на каждый HTTP-запрос подготовки или проверки. Обычный запрос к HCM
@@ -111,9 +105,7 @@ HTTP 401/403 дают `HcmAuthenticationFailed`; обновите учётные
 подтверждённые шаги в силе. Общий исход может остаться `unknown` с
 `lastKnownOperation`. Таймаут не отменяет серверную работу.
 
-При EOF, SIGINT или SIGTERM сервер пытается удалить свою временную библиотеку,
-если её создание уже было начато. Неподтверждённая очистка выводится в stderr.
-[Native-проверка восстановления](https://github.com/BorisType/BorisType/blob/main/refs/research/mcp/connection-recovery/README.md).
+При EOF, SIGINT или SIGTERM завершается локальная сессия. Временного модуля для инструментов на ноде нет. [Проверка восстановления](https://github.com/BorisType/BorisType/blob/main/refs/mcp/resilient-connection.md).
 
 ## Руководство для агента
 
@@ -141,43 +133,47 @@ instructions и skill не добавляют гарантий чтения, и�
 [Справочник на GitHub Pages](https://boristype.github.io/BorisType/guides/mcp-server#справочник-инструментов)
 содержит примеры аргументов, описание результатов и порядок вызовов для каждого инструмента.
 
-| Tool                                   | Назначение                                                |
-| -------------------------------------- | --------------------------------------------------------- |
-| `wshcm_read_file`                      | UTF-8 текст или диапазон строк, hash и readToken          |
-| `wshcm_write_file`                     | Create-only либо перезапись после полного чтения          |
-| `wshcm_edit_file`                      | Точные замены внутри прочитанных диапазонов               |
-| `wshcm_list_directory`                 | Immediate entries, без recursion                          |
-| `wshcm_search_files`                   | Поиск по именам и UTF-8 содержимому                       |
-| `wshcm_delete_file`                    | Удаление отдельного файла                                 |
-| `wshcm_create_directory`               | Создание каталога и missing parents                       |
-| `wshcm_move_file`                      | Rename без overwrite и copy/delete fallback               |
-| `wshcm_get_file_info`                  | Metadata файла/каталога без чтения содержимого            |
-| `wshcm_runtime_status`                 | Автоподготовка DLL и expected/installed/loaded identity   |
-| `wshcm_xquery`                         | Серверный XQuery, включая прямой SQL через `sql:`         |
-| `wshcm_get_system_info`                | Сводка стенда и опциональный штатный системный отчёт      |
-| `wshcm_execute`                        | Выполнить BorisScript и получить значение или ошибку      |
-| `wshcm_run_agent`                      | Запуск серверного агента с опциональным ожиданием         |
-| `wshcm_list_object_types`              | Типы объектов и отдельно зарегистрированные каталоги      |
-| `wshcm_list_object_data_types`         | Типы данных объектов и стороны их связей                  |
-| `wshcm_get_custom_field_definitions`   | Поля и страницы одного общего или индивидуального шаблона |
-| `wshcm_patch_custom_field_definitions` | Точечная правка полей и страниц с проверкой ревизии       |
-| `wshcm_get_form`                       | XML раскрытого root загруженной XMD                       |
-| `wshcm_get_object`                     | Полный экспортируемый XML объекта и readToken             |
-| `wshcm_copy_object`                    | Копирование документа по ID с возвратом нового ID         |
-| `wshcm_copy_page_type`                 | Копирование типа страницы LPE с элементами шаблонов       |
-| `wshcm_save_object`                    | Create либо полная замена объекта из XML                  |
-| `wshcm_patch_object`                   | Частичная правка существующего объекта из XML             |
-| `wshcm_delete_object`                  | Перемещение одного объекта в корзину после полного чтения |
-| `wshcm_list_package_schemas`           | Страница сохранённых схем и общая revision                |
-| `wshcm_get_package_schema`             | Схема по id, настройки и страница объектов                |
-| `wshcm_save_package_schema`            | Создание схемы или изменение имени/settings/editable      |
-| `wshcm_delete_package_schema`          | Удаление одной схемы, без удаления объектов               |
-| `wshcm_add_package_objects`            | Добавление IDs и явно выбранных зависимостей в схему      |
-| `wshcm_remove_package_objects`         | Исключение IDs из схемы, без удаления объектов            |
-| `wshcm_export_package`                 | ZIP из одной схемы либо точных IDs                        |
-| `wshcm_inspect_package`                | Неизменяемая копия ZIP, native preview и страницы состава |
-| `wshcm_import_package`                 | Применение просмотренного пакета с явными опциями         |
-| `wshcm_get_package_operation`          | Сохранённое серверное состояние операции                  |
+| Tool                                   | Назначение                                                   |
+| -------------------------------------- | ------------------------------------------------------------ |
+| `wshcm_read_file`                      | UTF-8 текст или диапазон строк, hash и readToken             |
+| `wshcm_write_file`                     | Create-only либо перезапись после полного чтения             |
+| `wshcm_edit_file`                      | Точные замены внутри прочитанных диапазонов                  |
+| `wshcm_list_directory`                 | Immediate entries, без recursion                             |
+| `wshcm_search_files`                   | Поиск по именам и UTF-8 содержимому                          |
+| `wshcm_delete_file`                    | Удаление отдельного файла                                    |
+| `wshcm_create_directory`               | Создание каталога и missing parents                          |
+| `wshcm_move_file`                      | Rename без overwrite и copy/delete fallback                  |
+| `wshcm_get_file_info`                  | Metadata файла/каталога без чтения содержимого               |
+| `wshcm_runtime_status`                 | Проверка поколения Kestrel без установки                     |
+| `wshcm_runtime_diagnostics`            | Прогрев, очереди, поколения, ошибки и время запросов Kestrel |
+| `wshcm_inspect_resource`               | Сравнить ресурс HCM с файлом на ноде                         |
+| `wshcm_page_cache`                     | Сверить кеш main и сбросить одну копию на ноде               |
+| `wshcm_document_cache`                 | Сверить и обновить кеш документа на ноде                     |
+| `wshcm_xquery`                         | Серверный XQuery, включая прямой SQL через `sql:`            |
+| `wshcm_get_system_info`                | Сводка стенда и опциональный штатный системный отчёт         |
+| `wshcm_execute`                        | Выполнить BorisScript и получить значение или ошибку         |
+| `wshcm_run_agent`                      | Запуск серверного агента с опциональным ожиданием            |
+| `wshcm_list_object_types`              | Типы объектов и отдельно зарегистрированные каталоги         |
+| `wshcm_list_object_data_types`         | Типы данных объектов и стороны их связей                     |
+| `wshcm_get_custom_field_definitions`   | Поля и страницы одного общего или индивидуального шаблона    |
+| `wshcm_patch_custom_field_definitions` | Точечная правка полей и страниц с проверкой ревизии          |
+| `wshcm_get_form`                       | XML раскрытого root загруженной XMD                          |
+| `wshcm_get_object`                     | Полный экспортируемый XML объекта и readToken                |
+| `wshcm_copy_object`                    | Копирование документа по ID с возвратом нового ID            |
+| `wshcm_copy_page_type`                 | Копирование типа страницы LPE с элементами шаблонов          |
+| `wshcm_save_object`                    | Create либо полная замена объекта из XML                     |
+| `wshcm_patch_object`                   | Частичная правка существующего объекта из XML                |
+| `wshcm_delete_object`                  | Перемещение одного объекта в корзину после полного чтения    |
+| `wshcm_list_package_schemas`           | Страница сохранённых схем и общая revision                   |
+| `wshcm_get_package_schema`             | Схема по id, настройки и страница объектов                   |
+| `wshcm_save_package_schema`            | Создание схемы или изменение имени/settings/editable         |
+| `wshcm_delete_package_schema`          | Удаление одной схемы, без удаления объектов                  |
+| `wshcm_add_package_objects`            | Добавление IDs и явно выбранных зависимостей в схему         |
+| `wshcm_remove_package_objects`         | Исключение IDs из схемы, без удаления объектов               |
+| `wshcm_export_package`                 | ZIP из одной схемы либо точных IDs                           |
+| `wshcm_inspect_package`                | Неизменяемая копия ZIP, native preview и страницы состава    |
+| `wshcm_import_package`                 | Применение просмотренного пакета с явными опциями            |
+| `wshcm_get_package_operation`          | Сохранённое серверное состояние операции                     |
 
 Read/list/search/info помечены readOnlyHint. Write/edit/delete/move имеют
 `destructiveHint: true`, `idempotentHint: false`; create_directory —
@@ -186,15 +182,10 @@ Read/list/search/info помечены readOnlyHint. Write/edit/delete/move им
 XQuery имеет `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`:
 запрос передаётся платформе без проверки на чтение.
 
-Отложенные read-multiple/tree не зарегистрированы; их TS stubs и пять старых BS
-stubs удалены. BS resources живут в ws-client: файловые bridges и runtime
-manager принадлежат общему SDK; typed `xquery.bs` используется `Evaluator.xquery`
-и `WshcmApi.xquery`. MCP не содержит собственной копии ресурсов.
-
-Это несовместимое обновление прототипа: read всегда возвращает JSON,
-includeMetadata удалён; edit требует readToken, write по умолчанию create-only.
-Старые ответы API 1 отвергаются. Нужный комплект DLL поставляется с ws-client;
-отдельное скачивание не требуется. [Подготовка и перезапуск](https://github.com/BorisType/BorisType/blob/main/docs/guides/dotnet.md).
+Общий SDK поставляет серверные ресурсы. Файловые запросы идут прямо
+в маршрут `files` своего поколения Kestrel. Для чтения возвращается JSON.
+Правка требует `readToken`, запись по умолчанию создаёт новый файл.
+[Переход с SOAP](https://github.com/BorisType/BorisType/blob/main/docs/guides/dotnet.md).
 
 ### Пакеты объектов
 
@@ -346,10 +337,10 @@ server cancellation, rollback и distributed exactly-once нет. `completed` с
 без дополнительной очистки. По умолчанию `includeReport: false`, ключа `report` нет.
 Подробные конфигурации пока не преобразуются в формализованный JSON.
 
-Общий SDK один раз вызывает `tools_report.gather_system_info()`; DLL не нужна.
+Обработчик `GET system/info` вызывает `tools_report.gather_system_info()`.
 Сводка берётся из заголовка перед первой секцией, CRLF/CR/LF текста защищены
 JSON carrier. Отчёт больше 256 KiB UTF-8 отклоняется целиком даже при запросе
-сводки. Неподдерживаемый SOAP carrier даёт ошибку. Лимит проверяется после сбора
+сводки. Лимит проверяется после сбора
 и не ограничивает стоимость сборщика; автоматических повторов нет.
 Это сведения ответившего процесса, без гарантии снимка всего кластера.
 Tool помечен readOnly/idempotent; настройки стенда не изменяет.
@@ -398,25 +389,7 @@ retry. **Timeout клиента не означает остановку сер�
 
 ### Статус runtime
 
-В режиме SOAP `wshcm_runtime_status({})` проверяет и при необходимости **устанавливает**
-зависимости в `AppDirectoryPath()/dotnetcore/shared/.boristype-runtime/`.
-Tool не read-only: может создавать файлы и загружать code. Тот же gate
-автоматически выполняется перед каждой файловой операцией.
-
-Status schema 1 содержит `status`, `reason`, `expected`, `installed`, `loaded`,
-`changed`, `process` (PID/start/CLR/architecture). Identity содержит
-`id/version/apiVersion/buildId`; buildId — MVID, загруженный из памяти.
-`ready` допускает файловый вызов. `restart_required` означает, что новая сборка
-подготовлена, но процесс использует другую; SDK не перезапускает HCM.
-`blocked` — диагностируемое препятствие: API, права, corrupted bytes,
-BuildConflict и т.п. Локальная/transport ошибка имеет `process:null`.
-
-Ошибки файлового gate возвращают JSON `{error:{code:"RuntimeNotReady",message},
-runtimeStatus:...}`. XQuery/XML не блокируются отсутствующей или старой DLL.
-Подготовка не откатывает новую совместимую версию и не перезаписывает mapped DLL.
-После перезапуска следующий вызов проверяет состояние снова. Status одного
-процесса не подтверждает готовность других узлов; файловый вызов следует за
-проверкой отдельным SOAP request. Timeout не отменяет установку.
+`wshcm_runtime_status({})` проверяет ответившую ноду без установки. Эквивалент для CLI — `btc transport status --json`.
 
 ### XML объектов: форма, чтение, сохранение
 
@@ -817,7 +790,7 @@ standalone HCM. `objectId` передаётся как `OBJECT_ID`, `objectIds` 
 { "query": "sql: SELECT 1 AS n", "maxRows": 10 }
 ```
 
-Текст запроса передаётся без изменений в `XQuery` существующим серверным evaluator.
+Текст запроса передаётся без изменений через `POST xquery`.
 `sql:` разрешён; отдельной SQL tool и фильтрации DML/DDL сейчас нет. Инструмент
 **не гарантирует чтение, идемпотентность или откат**. Запросы с побочными эффектами
 могут изменить данные даже при ошибке либо потере ответа. Автоматических повторов
@@ -830,9 +803,7 @@ standalone HCM. `objectId` передаётся как `OBJECT_ID`, `objectIds` 
 целые строки. Весь текст ответа ограничен 256 KiB UTF-8. Первая слишком большая
 строка даёт пустой `rows`, `truncated: true`, `limitReason: "output"`.
 
-MCP использует общий `Evaluator.xquery` из ws-client. XML проецируется на сервере
-в обычные записи/массивы по фактическим типам полей. Integer-поля проходят через
-SOAP как `bigint`, real как `number`; строковые CR/LF защищены. Даты становятся
+SDK получает XML в виде записей и массивов с типами полей HCM. Целые числа декодируются в `bigint`, вещественные в `number`. Строковые CR/LF сохраняются. Даты становятся
 ISO-строками через native `EncodeJson`; дубликаты имён становятся массивами,
 schema multi сохраняет singleton-массив. Глубина до 32 и 10000 projected values;
 превышение этих пределов даёт ошибку.
@@ -841,7 +812,7 @@ JSON-политика MCP: integer в диапазоне `[-9007199254740991, 90
 выдаётся JSON number, больший по модулю — точной decimal string. Обычный
 `JSON.parse` сохраняет такие ID. Nonfinite real (`NaN`, `Infinity`, `-Infinity`)
 даёт явную ошибку; `-0` становится `0`. Undefined-поля пропускаются, элементы
-массива undefined становятся null по правилам JSON. Native SOAP-форматирование
+массива undefined становятся null по правилам JSON. Сериализация HCM
 real может округлять: `1.2345678901234567` → `1.2345678901` на проверенном runtime.
 Прямой ws-client сохраняет единый bigint-контракт независимо от размера integer.
 На проверенном Linux C/PG runtime отрицательные SQL integer, включая `-7`, уже
@@ -894,8 +865,7 @@ Search, get-info и preview не предоставляют дополнител
 
 **Изоляция чатов агента не гарантируется**, если клиент переиспользует один MCP
 server между разговорами. Выдача текста клиенту не доказывает, что модель его
-получила или осмыслила. Это политика этих tools, не sandbox против прямого SOAP
-или намеренного delete/create.
+получила или осмыслила. Прямые операции HCM и удаление с повторным созданием могут обходить это ограничение.
 
 ### Точечное редактирование
 
@@ -916,7 +886,7 @@ server между разговорами. Выдача текста клиент
 Ошибка любого patch оставляет файл без частичных изменений. Missing/чужой token
 или непрочитанный участок — ReadRequired; устаревшие bytes — Conflict.
 
-MCP сам передаёт DLL сохранённый hash и диапазоны. Optional expectedSha256 —
+MCP передаёт обработчику Kestrel сохранённый hash и диапазоны. Optional expectedSha256 —
 дополнительное ограничение клиента, не замена token. Ответ JSON: apiVersion,
 status applied/dry_run/unchanged, editsCount, previousSha256, sha256 и content
 только для dryRun. Preview не пишет и не расходует token; полное preview-содержимое
@@ -956,11 +926,8 @@ owner/ACL/inode/hardlinks — без гарантии. Ошибка достав
 
 ### Поиск
 
-`wshcm_search_files` использует ту же автоматически подготавливаемую
-`BorisType.FileSystem.dll` версии `0.1.0-alpha.4` / API 2 из ws-client.
-[Подготовка и версия CLR](https://github.com/BorisType/BorisType/blob/main/docs/guides/dotnet.md).
-BS разрешает `x-local://` через `UrlToFilePath`, C# получает абсолютный физический
-каталог и не вызывает Datex обратно.
+`wshcm_search_files` использует файловый обработчик Kestrel. Он разрешает
+`x-local://` на ноде, проверяет физический путь и передаёт его в поиск.
 
 Пример arguments для поиска содержимого:
 
@@ -1030,7 +997,7 @@ x-local://wt/myapp/src/index.bs   — файл проекта
 | `--package-artifact-directory` | —                         | Абсолютный каталог локальных ZIP и метаданных         | `~/.boristype/package-artifacts` |
 | `--shared-directory`           | —                         | Общий каталог ZIP и XML на машине MCP                 | `~/.boristype/shared`            |
 | `--project-directory`          | —                         | Запасной корень проекта при отсутствии корней клиента | —                                |
-| `--transport`                  | `WSHCM_TRANSPORT`         | `soap` или `kestrel`                                  | `kestrel`                        |
+| `--transport`                  | `WSHCM_TRANSPORT`         | Только `kestrel`                                      | `kestrel`                        |
 | `--transport-install`          | `WSHCM_TRANSPORT_INSTALL` | `auto` или `manual`                                   | `auto`                           |
 | `--connection-timeout-ms`      | —                         | Deadline setup/probe на HTTP-запрос                   | `5000`                           |
 
@@ -1128,9 +1095,10 @@ pnpm --filter @boristype/mcp-server test:e2e
 Для другого локального стенда передать его credentials через environment.
 E2E использует отдельные `WSHCM_E2E_*` переменные, определяет текущий IP контейнера,
 подключается к порту 80 и отключает Node environment proxy только в дочернем CLI.
-File e2e вызывают `wshcm_runtime_status`, автоматически подготавливают bundle
-из ws-client и сверяют installed SHA256 и loaded MVID. При `restart_required`
-серия останавливается; HCM автоматически не перезапускается. Пути fixtures
+Перед запуском установите на тестовую ноду комплект из того же SDK через
+`btc transport install` и проверьте `btc transport status --json`.
+Файловые серии используют `--transport kestrel --transport-install manual`,
+сверяют `wshcm_runtime_status` и SHA-256 сборки на диске. Пути fixtures
 ожидаются под `/WebsoftServer/wt`. На Docker Desktop прямой IP
 контейнера может быть недоступен; такой маршрут этим запуском не проверялся.
 
@@ -1138,8 +1106,7 @@ File e2e вызывают `wshcm_runtime_status`, автоматически п�
 через Docker, проверяют чтение/запись/перезапись/list/delete, ошибки и cleanup
 после EOF, SIGTERM и SIGINT. Нужен эксклюзивный доступ к стенду на время запуска.
 Они выполняются последовательно и прекращают native серию после первой ошибки.
-Ошибка очистки проваливает тест; fallback может удалить только однозначно
-определённую библиотеку этого запуска, никогда маску `unsafe_eval_*`.
+Тесты проверяют неизменность списка `unsafe_eval_*.bs`. Ошибка очистки прерывает проверку.
 Без параметров стенда команда завершается ошибкой, а не успешным skip.
 
 Обычный `test` и CI не подключаются к HCM. E2E не скачивает, не разворачивает
@@ -1148,11 +1115,10 @@ File e2e вызывают `wshcm_runtime_status`, автоматически п�
 
 С теми же environment variables отдельно выполнить `test:e2e:edit` и
 `test:e2e:read-aware`: второй проверяет диапазоны/чужой token/stale bytes,
-guarded overwrite и mkdir/info/binary rename. Текущие результаты всех серий —
+guarded overwrite и mkdir/info/binary rename. Прежние результаты через SOAP —
 в [отчёте alpha.4](https://github.com/BorisType/BorisType/blob/main/refs/research/dotnet/13-read-aware-files-results.md).
 
-Поиск имеет отдельную acceptance-команду с той же автоматической подготовкой
-DLL и проверкой identity:
+Поиск проверяется отдельно с тем же установленным комплектом.
 
 ```bash
 WSHCM_E2E_CONTAINER=boristype-c-runtime-net9-wt-1 \
@@ -1162,9 +1128,7 @@ pnpm --filter @boristype/mcp-server test:e2e:search
 
 Она создаёт своё ограниченное дерево, проверяет имена/содержимое/Unicode/newlines,
 exclusions, links, binary, result limit, regex и quoted path/query через настоящий
-CLI/stdio/SOAP/DLL, затем проверяет cleanup. Не запускает стенд; SDK автоматически подготавливает
-DLL. Native test прошёл 2026-11-06 на Linux HCM 2025.2.1333 / CLR 9.0.11;
-Windows, другие версии и полный path/permissions contract требуют своих проверок.
+CLI/stdio/Kestrel, затем проверяет очистку своего каталога.
 
 Targeted edit проверяется отдельно на том же запущенном стенде:
 
@@ -1176,7 +1140,7 @@ pnpm --filter @boristype/mcp-server test:e2e:edit
 
 Проверены BOM/no-BOM, metadata SHA256, preview/apply, stale hash, ambiguous и
 missing second edit без частичной записи, invalid UTF-8/NUL, link policy и cleanup.
-Native команды не запускают стенд; общий SDK автоматически подготавливает DLL.
+Файловые команды тестов требуют уже запущенного стенда с Kestrel.
 
 XQuery имеет отдельную команду с теми же `WSHCM_E2E_*` переменными:
 
@@ -1205,8 +1169,7 @@ pnpm --filter @boristype/mcp-server test:e2e:packages
 
 BorisType DLL не требуется. Команда создаёт собственный `cost_center`, проверяет
 form/create/read/full replace, плохие XML без изменения объекта, consumed token
-и внешнее stale изменение. Удаляет свои объекты через независимый evaluator
-и проверяет catalog/trash/OpenDoc и evaluator cleanup. На Linux HCM 2025.2.1333 /
+и внешнее изменение. После удаления проверяет каталог, корзину, OpenDoc и отсутствие новых временных модулей. На Linux HCM 2025.2.1333 /
 CLR 9.0.11 / PostgreSQL 16 прошли **8/8** tests (семь сценариев и parent), без skips.
 Это ограниченная вертикаль одного типа; остальные типы/hooks/провайдеры требуют
 отдельных native проверок. [Evidence](https://github.com/BorisType/BorisType/blob/main/refs/research/mcp/10-object-model/first-implementation.md).
@@ -1234,8 +1197,7 @@ pnpm --filter @boristype/mcp-server test:e2e:system-info
 ```
 
 Команда не подготавливает DLL и не меняет бизнес-записи. Она проверяет сводку,
-полный отчёт относительно прямого SOAP-вызова, CRLF/CR/Unicode carrier и очистку
-собственного evaluator. В диагностике выводятся только сводка, размер и hash.
+полный отчёт относительно вызова через `execute` и сохранение CRLF/CR/Unicode. В диагностике выводятся только сводка, размер и hash.
 
 Выполнение BorisScript имеет отдельную команду с теми же `WSHCM_E2E_*`:
 
@@ -1251,13 +1213,8 @@ DLL не подготавливается. [Историческая прове�
 
 ### Что остаётся проверить
 
-- Создание evaluator записывает временный `.bs` на сервер даже для чтения.
-- EOF/SIGINT/SIGTERM используют общий cleanup; неподтверждённое удаление evaluator
-  даёт ненулевой exit code. Частичная ошибка создания evaluator и завершение
-  во время активного SOAP вызова требуют отдельного исследования.
+- Даже первое чтение при `auto` может установить серверный комплект. На общей ноде заранее выберите `manual`.
 - Полный permissions/VFS contract, произвольные URL/пути и все control escapes
   на C-runtime требуют дальнейших проверок. Text read/edit поддерживают только
   strict UTF-8 в пределах 1 MiB; legacy encodings и binary text IO вне контракта.
   Для binary/large files доступны metadata и move с отдельными проверками.
-- Read/list требуют string result; неожиданный тип возвращается как tool error.
-  Общий SOAP parser пока допускает отсутствие ResultData как `undefined`.

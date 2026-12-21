@@ -23,7 +23,7 @@ async function fileHashes(files) {
   return Object.fromEntries(entries);
 }
 
-test("partial XML patch through built CLI, stdio and native SOAP", { timeout: 180_000 }, async (t) => {
+test("partial XML patch through built CLI, stdio and native Kestrel", { timeout: 180_000 }, async (t) => {
   const sourcePaths = [
     "packages/ws-client/package.json",
     "packages/ws-client/resources/object-revision.bs",
@@ -52,7 +52,7 @@ test("partial XML patch through built CLI, stdio and native SOAP", { timeout: 18
     const client = new Client({ name: "boristype-object-patch-e2e", version: "1.0.0" }, { supportedProtocolVersions: ["2025-11-25"] });
     const transport = new StdioClientTransport({
       command: process.execPath,
-      args: [fileURLToPath(new URL("packages/mcp-server/build/cli.js", root)), "--transport", "soap"],
+      args: [fileURLToPath(new URL("packages/mcp-server/build/cli.js", root)), "--transport-install", "manual"],
       env: {
         NODE_USE_ENV_PROXY: "0",
         WSHCM_HOST: process.env.WSHCM_HOST ?? "localhost",
@@ -102,7 +102,7 @@ test("partial XML patch through built CLI, stdio and native SOAP", { timeout: 18
       const { tools } = await client.listTools();
       assert.ok(tools.some(({ name }) => name === "wshcm_patch_object"));
       record.protocol = {
-        carrier: "built CLI / JSON-RPC stdio / SP-XML SOAP / Linux C-runtime",
+        carrier: "built CLI / JSON-RPC stdio / Kestrel / Linux C-runtime",
         tools: tools.length,
         ...client.getServerVersion(),
       };
@@ -158,8 +158,10 @@ test("partial XML patch through built CLI, stdio and native SOAP", { timeout: 18
         (node) => node.path.join("/") === "doc_info/modification/date",
       )?.text;
       assert.ok(clock, "fixture has a native modification clock");
-      const copied = await patch(await get(), "<doc_info><modification><date>" + clock + "</date></modification></doc_info>");
-      assert.deepEqual(copied, repeated);
+      const copied = await patch(await get(), "<doc_info><modification><date>" + clock + "</date></modification></doc_info>", true);
+      beforeSave(copied, id);
+      assert.equal(copied.error.code, "InvalidXml");
+      assert.equal((await get()).xml, saved.xml);
 
       const invalidModes = [];
       for (const body of ['<name bt-mode="remove"/>', '<name bt-mode="MERGE"/>']) {
@@ -184,7 +186,7 @@ test("partial XML patch through built CLI, stdio and native SOAP", { timeout: 18
         saved: { changed: saved.changed, writeStatus: saved.writeStatus, xmlSha256: sha256(saved.xml), untouchedFieldsPreserved: true },
         repeat: { changed: repeated.changed, writeStatus: repeated.writeStatus, xmlSha256: sha256(repeated.xml) },
         preview: { changed: preview.changed, dryRun: preview.dryRun, writeStatus: preview.writeStatus, storedXmlUnchanged: true },
-        copyNativeClock: { clock, changed: copied.changed, writeStatus: copied.writeStatus },
+        copyNativeClock: { clock, error: copied.error.code, writeStatus: copied.writeStatus },
         invalidModes,
         conflict: { code: stale.error.code, phase: stale.phase, writeStatus: stale.writeStatus, storedXmlSha256: sha256(other.xml) },
         attemptedTokensConsumed: true,

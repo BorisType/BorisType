@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+const library = readFileSync(new URL("../../resources/kestrel/release/spxml/package-operation.bs", import.meta.url), "utf8");
 export function packagePlatform(extra = {}) {
   const files = new Map();
   let saved = [
@@ -99,6 +101,19 @@ export function packagePlatform(extra = {}) {
     StrLowerCase: (s) => s.toLowerCase(),
     StrLeftRange: (s, n) => s.slice(0, n),
     tools: {
+      dotnet_host: {
+        Object: {
+          GetAssembly: () => ({
+            CallClassStaticMethod(type, method, [source, target, overwrite]) {
+              assert.deepEqual([type, method, overwrite], ["System.IO.File", "Move", true]);
+              assert.equal(source, target + ".tmp");
+              assert.ok(files.has(source));
+              files.set(target, files.get(source));
+              files.delete(source);
+            },
+          }),
+        },
+      },
       get_cur_user_id: () => 1n,
       random_string: () => "target-identity-123456789",
       add_object_to_package: (_a, id, _b, p, opts) => {
@@ -123,6 +138,22 @@ export function packagePlatform(extra = {}) {
       saved[0].name = "concurrent";
     },
     evaluator: {
+      async directPlatformCall(route, input) {
+        assert.equal(route, "packages");
+        ctx.LdsCurUserID = extra.LdsCurUserID ?? extra.tools?.get_cur_user_id?.() ?? 1n;
+        if (["seal_upload", "preview", "import"].includes(input.operation)) {
+          const file = files.get("x-local://trash/boristype_packages/" + (input.sourceId ?? input.operationId) + "/archive.zip");
+          if (!file || createHash("sha256").update(file).digest("hex") !== input.sha256)
+            return JSON.stringify({
+              ok: false,
+              code: "InvalidPackage",
+              message: "Invalid archive digest",
+              phase: "validate",
+              status: "not_attempted",
+            });
+        }
+        return this.eval(library + "\nreturn BtDirectPackage(" + JSON.stringify(JSON.stringify(input)) + ", true);");
+      },
       eval: async (code) => {
         calls++;
         return vm.runInNewContext(`(function(){${code}})()`, Object.assign(ctx, extra, { tools: { ...ctx.tools, ...extra.tools } }));

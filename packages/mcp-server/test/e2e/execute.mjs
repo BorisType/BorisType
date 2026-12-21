@@ -8,7 +8,6 @@ test("BorisScript execution through CLI/stdio/Kestrel on the existing local stan
   const stand = localStand();
   const baseline = new Set(stand.evaluators());
   const { client, transport } = stand.createClient();
-  let ownedEvaluator;
   let failed = false;
   let fixtureCreated = false;
   t.after(async () => {
@@ -16,11 +15,7 @@ test("BorisScript execution through CLI/stdio/Kestrel on the existing local stan
       await client.close();
     } finally {
       if (fixtureCreated) stand.exec("rm", "-rf", "--", stand.directory);
-      const added = stand.evaluators().filter((name) => !baseline.has(name));
-      if (added.length) {
-        if (ownedEvaluator && added.length === 1 && added[0] === ownedEvaluator) stand.removeEvaluator(ownedEvaluator);
-        assert.fail("CLI did not clean up its temporary evaluator");
-      }
+      assert.deepEqual(new Set(stand.evaluators()), baseline);
       assert.equal(stand.exists(stand.directory), false);
     }
   });
@@ -37,32 +32,21 @@ test("BorisScript execution through CLI/stdio/Kestrel on the existing local stan
     });
   }
   async function execute(code, error = false) {
-    let result;
-    try {
-      result = await client.callTool({ name: "wshcm_execute", arguments: { code } }, { timeout: 35000 });
-    } finally {
-      if (!ownedEvaluator) {
-        const added = stand.evaluators().filter((name) => !baseline.has(name));
-        if (added.length === 1) ownedEvaluator = added[0];
-      }
-    }
-    assert.ok(ownedEvaluator, "Expected exactly one new evaluator; use an exclusive stand");
+    const result = await client.callTool({ name: "wshcm_execute", arguments: { code } }, { timeout: 35000 });
     assert.equal(result.isError === true, error, JSON.stringify(result));
     return JSON.parse(result.content[0].text);
   }
   const options = {
     host: stand.host,
+    transportInstall: "manual",
     port: 80,
     overHttps: false,
     username: process.env.WSHCM_E2E_USERNAME,
     password: process.env.WSHCM_E2E_PASSWORD,
     requestTimeout: 15000,
   };
-  const soap = new WshcmClient({ ...options, transport: "soap" });
-  await soap.initialize();
-
   await check("library call returns the installed version", async () => {
-    const version = await soap.callMethod("tools", "get_version", ["wtv", false]);
+    const version = await new WshcmClient(options).createEvaluator().eval('return tools.get_version("wtv", false);');
     assert.deepEqual(await execute('return tools.get_version("wtv", false);'), {
       ok: true,
       value: version,
@@ -124,7 +108,8 @@ test("BorisScript execution through CLI/stdio/Kestrel on the existing local stan
     stand.exec("mkdir", "--", stand.directory);
     fixtureCreated = true;
     const short = new WshcmClient({ ...options, requestTimeout: 150 });
-    const api = new WshcmApi({ eval: (source) => short.callMethod(`x-local://wt/${ownedEvaluator}`, "execute", [source]) });
+    await short.initialize({ timeoutMs: 5000 });
+    const api = new WshcmApi(short.createEvaluator());
     await assert.rejects(
       api.execute({
         code: `PutUrlText(${JSON.stringify(stand.url + "started.txt")},"started");Sleep(1200);PutUrlText(${JSON.stringify(stand.url + "finished.txt")},"completed");return 1;`,
@@ -138,7 +123,7 @@ test("BorisScript execution through CLI/stdio/Kestrel on the existing local stan
     );
     assert.equal(stand.exists(`${stand.directory}/started.txt`), true, "Server code started before timeout");
     // No execution retry. Independently observe the bounded script finishing
-    // before deleting its fixture/evaluator; timeout itself proves no cleanup.
+    // before deleting its fixture; timeout itself proves no cleanup.
     const deadline = Date.now() + 5000;
     while (!stand.exists(`${stand.directory}/finished.txt`) && Date.now() < deadline) await delay(100);
     assert.equal(

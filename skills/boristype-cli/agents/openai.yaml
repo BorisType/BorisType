@@ -1,0 +1,4 @@
+interface:
+  display_name: "BorisType CLI"
+  short_description: "Сборка, доставка и работа с HCM через btc"
+  default_prompt: "Используй $boristype-cli, чтобы собрать проект и проверить, что попадёт на стенд."

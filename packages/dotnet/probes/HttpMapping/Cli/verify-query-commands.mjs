@@ -14,7 +14,7 @@ const { WSHCM_HOST: host, WSHCM_USERNAME: username, WSHCM_PASSWORD: password } =
 assert.ok(host && username && password, "Set WSHCM_HOST, WSHCM_USERNAME and WSHCM_PASSWORD for the disposable node");
 const port = Number(process.env.WSHCM_PORT || 80);
 const overHttps = process.env.WSHCM_HTTPS === "true";
-const control = new WshcmClient({ transport: "soap", host, port, overHttps, username, password });
+const control = new WshcmClient({ transportInstall: "manual", host, port, overHttps, username, password });
 const evaluator = control.createEvaluator();
 const cli = fileURLToPath(new URL("../../../../bt-cli/build/index.js", import.meta.url));
 const run = promisify(execFile);
@@ -23,9 +23,8 @@ const tag = "btc_query_" + randomUUID().replaceAll("-", "");
 const findAgent = `for $a in server_agents where $a/code = '${tag}' return $a/Fields('id')`;
 const proxy = await directTestProxy({ host, port, overHttps }, ["xquery", "agents/run", "custom-fields"]);
 
-async function command(transport, args, stdin) {
-  const target = transport === "soap" ? ["--host", host, "--port", String(port), ...(overHttps ? ["--https"] : [])] : [];
-  const child = run(process.execPath, [cli, ...args, "--json", "--transport", transport, ...target], { cwd, timeout: 45000 });
+async function command(args, stdin) {
+  const child = run(process.execPath, [cli, ...args, "--json"], { cwd, timeout: 45000 });
   child.child.stdin.end(stdin);
   const { stdout } = await child;
   return JSON.parse(stdout);
@@ -62,30 +61,30 @@ try {
   await writeFile(join(cwd, "agent.xq"), findAgent);
   const integers = "sql:SELECT n AS a, n AS b, n AS c, n AS d, n AS e, n AS f FROM generate_series(1,500) n ORDER BY n";
   const expectedRows = Array.from({ length: 500 }, (_, i) => Object.fromEntries([..."abcdef"].map((key) => [key, String(i + 1)])));
-  for (const transport of ["soap", "kestrel"]) {
-    const all = await command(transport, ["xquery", "--max-rows", "500"], integers);
+  {
+    const all = await command(["xquery", "--max-rows", "500"], integers);
     assert.deepEqual(all, { rows: expectedRows, returnedRows: 500, truncated: false, limitReason: null });
-    const catalog = await command(transport, ["xquery", "--file", "agent.xq"]);
+    const catalog = await command(["xquery", "--file", "agent.xq"]);
     assert.deepEqual(
       [catalog.rows.length, catalog.rows[0]?.id, catalog.returnedRows, catalog.truncated, catalog.limitReason],
       [1, id, 1, false, null],
     );
     const sql = await readFile(new URL("./test-queries/exact-integer.xq", import.meta.url), "utf8");
-    const page = await command(transport, ["xquery", "--max-rows", "1"], sql);
+    const page = await command(["xquery", "--max-rows", "1"], sql);
     assert.deepEqual(page, { rows: [{ id: "9007199254740993" }], returnedRows: 1, truncated: true, limitReason: "rows" });
-    if (transport === "kestrel") {
+    {
       const grouped = `sql:SELECT a.code, COUNT(*) AS n FROM dbo.server_agents a WHERE a.code = '${tag}' GROUP BY a.code`;
-      assert.deepEqual((await command(transport, ["xquery"], grouped)).rows, [{ code: tag, n: "1" }]);
+      assert.deepEqual((await command(["xquery"], grouped)).rows, [{ code: tag, n: "1" }]);
       const joined = `sql:SELECT a.id AS id FROM dbo.server_agents a INNER JOIN dbo.server_agents b ON a.id = b.id WHERE b.code = '${tag}' ORDER BY a.id`;
-      const matches = await command(transport, ["xquery"], joined);
+      const matches = await command(["xquery"], joined);
       assert.deepEqual(matches.rows, [{ id }]);
     }
 
     const agentArgs = ["agents", "run", id, "--object-id", id, "--object-ids", id, "--params", '{"note":"проверка"}'];
-    const sync = await command(transport, [...agentArgs, "--wait", "5000"]);
+    const sync = await command([...agentArgs, "--wait", "5000"]);
     assert.match(sync.threadId, /^[1-9][0-9]{0,19}$/);
     assert.deepEqual(sync, { agentId: id, threadId: sync.threadId, status: "ended" });
-    const accepted = await command(transport, agentArgs);
+    const accepted = await command(agentArgs);
     assert.match(accepted.threadId, /^[1-9][0-9]{0,19}$/);
     assert.notEqual(accepted.threadId, sync.threadId);
     assert.deepEqual(accepted, { agentId: id, threadId: accepted.threadId, status: "accepted" });
@@ -97,14 +96,14 @@ try {
     );
 
     const options = ["custom-fields", "get", "subdivision"];
-    const current = await command(transport, options);
+    const current = await command(options);
     assert.match(current.revision, /^[a-f0-9]{64}$/);
     assert.deepEqual(current.scope, { objectType: "subdivision" });
     assert.ok(current.exists && !current.pages.some((page) => page.id === tag));
-    const templates = await command(transport, ["custom-fields", "list", "subdivision", "--limit", "1"]);
+    const templates = await command(["custom-fields", "list", "subdivision", "--limit", "1"]);
     assert.deepEqual(templates.common, { fieldCount: current.fields.length, pageCount: current.pages.length });
     const operations = [{ op: "upsertPage", id: tag, set: { title: "CLI preview" } }];
-    const preview = await command(transport, [
+    const preview = await command([
       "custom-fields",
       "patch",
       "subdivision",
@@ -116,13 +115,12 @@ try {
     ]);
     assert.deepEqual([preview.dryRun, preview.changed, preview.writeStatus], [true, true, "not_attempted"]);
     assert.ok(preview.pages.some((page) => page.id === tag && page.title === "CLI preview"));
-    const after = await command(transport, options);
+    const after = await command(options);
     assert.equal(after.revision, current.revision);
     assert.ok(!after.pages.some((page) => page.id === tag));
-    if (transport === "kestrel") {
+    {
       const formulaPreview = (formula) =>
         command(
-          transport,
           ["custom-fields", "patch", "subdivision", "--dry-run", "--ops", "-"],
           JSON.stringify([{ op: "upsertField", name: tag, set: { type: "string", title: tag, defaultValueFormula: formula } }]),
         );
@@ -130,18 +128,18 @@ try {
       const preview = await formulaPreview(formula);
       assert.equal(preview.fields.find((field) => field.name === tag)?.defaultValueFormula, formula);
       const patch = (operations, revision) =>
-        command(transport, ["custom-fields", "patch", "subdivision", "--ops", "-", "--if-match", revision], JSON.stringify(operations));
+        command(["custom-fields", "patch", "subdivision", "--ops", "-", "--if-match", revision], JSON.stringify(operations));
       const added = await patch(
         [...operations, { op: "upsertField", name: tag, set: { type: "string", title: tag, defaultValueFormula: formula } }],
         current.revision,
       );
       try {
         assert.equal(added.writeStatus, "saved");
-        const stored = await command("soap", options);
+        const stored = await command(options);
         assert.ok(stored.pages.some((page) => page.id === tag));
         assert.equal(stored.fields.find((field) => field.name === tag)?.defaultValueFormula, formula);
       } finally {
-        const fresh = await command(transport, options);
+        const fresh = await command(options);
         if (fresh.pages.some((page) => page.id === tag))
           await patch(
             [
@@ -151,9 +149,9 @@ try {
             fresh.revision,
           );
       }
-      assert.ok(!(await command("soap", options)).pages.some((page) => page.id === tag));
+      assert.ok(!(await command(options)).pages.some((page) => page.id === tag));
     }
-    console.log(`${transport}: catalog and SQL rows, agent accepted/ended, common field list/read/unchanged preview verified.`);
+    console.log(`Kestrel: catalog and SQL rows, agent accepted/ended, common field list/read/unchanged preview verified.`);
   }
   console.log(`${proxy.verify()} direct requests for queries, agents and custom fields`);
 } finally {

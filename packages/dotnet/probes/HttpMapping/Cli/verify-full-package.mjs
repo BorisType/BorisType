@@ -40,7 +40,7 @@ if (args.length === 2 && args[0] === "--write-fixture") {
     if (apply) assert.ok(source.equals(fixture), "Only the byte-identical synthetic empty-lists fixture can be imported");
     const hash = createHash("sha256").update(source).digest("hex");
     const client = new WshcmClient({ host: "127.0.0.1", port: proxy.port, overHttps: false, username, password, transport: "kestrel" });
-    const api = new WshcmApi(client.createEvaluator(), {}, { projectDirectory: cwd, sharedDirectory: join(cwd, "shared") });
+    const api = new WshcmApi(client.createEvaluator(), { projectDirectory: cwd, sharedDirectory: join(cwd, "shared") });
     const preview = await api.packages.inspectPackage({ inputPath: "fixture.zip", limit: 1000 });
     assert.equal(preview.artifact.sha256, hash);
     const parts = preview.items.filter((i) => i.kind === "package");

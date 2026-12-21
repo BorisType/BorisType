@@ -1,84 +1,40 @@
 import { randomBytes } from "node:crypto";
-import type { WshcmRequestOptions } from "./types.js";
-import { WshcmClient } from "./client.js";
+import type { WshcmRequestOptions, WshcmValue } from "./types.js";
+import { executeSource } from "./hcm/execute.js";
+import type { WshcmClient } from "./client.js";
 import type { DirectFileCall, DirectObjectRead, DirectPlatformCall } from "./hcm/types.js";
 import { executeXQuery, type XQueryOptions, type XQueryResult } from "./xquery.js";
 
 export interface EvaluatorInitializeOptions extends WshcmRequestOptions {
-  /** Upload the fixed module again at this evaluator's existing URL. */
+  /** @deprecated Initialization always checks the installed generation. */
   force?: boolean;
 }
 
-/**
- * Evaluator для выполнения произвольного BorisScript-кода на сервере
- *
- * Создает временный модуль на сервере с функциями execute и drop_self,
- * позволяя выполнять динамический код через eval.
- *
- * @example
- * ```typescript
- * const evaluator = client.createEvaluator();
- * await evaluator.initialize();
- * const result = await evaluator.eval('return 2 + 2;');
- * await evaluator.close();
- * ```
- */
+/** Direct Kestrel session. There is no temporary module to upload or remove. */
 export class Evaluator {
-  private client: WshcmClient;
-  private evalKey: string;
-  /** URL of this evaluator’s temporary server module. */
-  readonly moduleUrl: string;
-  private initialized = false;
-  private setupAttempted = false;
-
-  /**
-   * Создает новый evaluator
-   * @param client - экземпляр WshcmClient
-   */
   constructor(
-    client: WshcmClient,
-    readonly directFileCall?: DirectFileCall,
-    readonly directSystemReport?: () => Promise<string>,
-    readonly directObjectRead?: DirectObjectRead,
-    readonly directPlatformCall?: DirectPlatformCall,
-  ) {
-    this.client = client;
-    this.evalKey = "unsafe_eval_" + randomBytes(16).toString("hex");
-    this.moduleUrl = `x-local://wt/${this.evalKey}.bs`;
-  }
+    private readonly client: WshcmClient,
+    readonly directFileCall: DirectFileCall,
+    readonly directSystemReport: () => Promise<string>,
+    readonly directObjectRead: DirectObjectRead,
+    readonly directPlatformCall: DirectPlatformCall,
+  ) {}
 
-  /**
-   * Инициализирует evaluator, создавая временный модуль на сервере
-   */
   async initialize(options: EvaluatorInitializeOptions = {}): Promise<void> {
-    if (this.initialized && !options.force) {
-      return;
-    }
-
-    const content = this.getUnsafeEvalScript();
-    this.setupAttempted = true;
-    await this.client.callMethod("tools", "put_url_text_server", [this.moduleUrl, content], options);
-    this.initialized = true;
+    await this.client.initialize(options);
   }
 
-  /** Check only this module, including after an unacknowledged setup request. */
   async probe(options: WshcmRequestOptions = {}): Promise<boolean> {
-    const value = await this.client.callMethod(this.moduleUrl, "execute", ["return 1;"], options);
-    if (value !== 1n && value !== 1) return false;
-    this.initialized = true;
+    await this.client.initialize(options);
     return true;
   }
 
-  /**
-   * Выполняет произвольный BorisScript-код на сервере
-   * @param code - код для выполнения
-   * @returns результат выполнения
-   */
-  async eval(code: string, options: WshcmRequestOptions = {}): Promise<any> {
-    if (!this.initialized) {
-      await this.initialize(options);
-    }
-    return this.client.callMethod(this.moduleUrl, "execute", [code], options);
+  async eval(code: string, options: WshcmRequestOptions = {}): Promise<WshcmValue> {
+    if (!code.trim() || !code.isWellFormed() || code.includes("\0") || Buffer.byteLength(code) > 4 * 1024 * 1024)
+      throw new TypeError("Expected BorisScript source within 4 MiB");
+    const result = await executeSource(this, code, options);
+    if (!result.ok) throw new Error(result.error.message);
+    return result.value;
   }
 
   /**
@@ -91,52 +47,19 @@ export class Evaluator {
     return executeXQuery(this, query, options);
   }
 
-  async evalCode(code: string): Promise<any> {
+  async evalCode(code: string): Promise<WshcmValue> {
     // Оборачиваем код в функцию, чтобы явно не возвращать никакого результата всего сегмента кода, даже если в коде есть return
     const randomFuncName = "__evaluator_wrapper_" + randomBytes(16).toString("hex");
     const wrappedCode = `function ${randomFuncName}() {\n${code}\n}\n${randomFuncName}();return;`;
     return this.eval(wrappedCode);
   }
 
-  async evalExpr(expr: string): Promise<any> {
+  async evalExpr(expr: string): Promise<WshcmValue> {
     return this.eval(expr);
   }
 
-  /**
-   * Закрывает evaluator и удаляет временный модуль с сервера
-   * @returns true если удаление успешно, false в противном случае
-   */
-  async close(options: WshcmRequestOptions = {}): Promise<boolean> {
-    if (!this.setupAttempted) {
-      return false;
-    }
-    try {
-      const result = await this.client.callMethod(this.moduleUrl, "drop_self", [], options);
-      this.initialized = false;
-      if (result === true) this.setupAttempted = false;
-      return result === true;
-    } catch {
-      return false;
-    }
-  }
-
-  /**
-   * Возвращает содержимое временного модуля unsafe_eval.bs
-   */
-  private getUnsafeEvalScript(): string {
-    return `"META:ALLOW-CALL-FROM-CLIENT:1"
-function execute(code) {
-    return eval(code);
-}
-
-"META:ALLOW-CALL-FROM-CLIENT:1"
-function drop_self() {
-    try {
-        DeleteFile("${this.moduleUrl}");
-        return true;
-    } catch (err) {
-        return false;
-    }
-}`;
+  /** Compatibility for callers that previously owned a server module. */
+  async close(_options?: WshcmRequestOptions): Promise<boolean> {
+    return true;
   }
 }

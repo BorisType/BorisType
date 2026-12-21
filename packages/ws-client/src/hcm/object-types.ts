@@ -1,12 +1,8 @@
-import { readFileSync } from "node:fs";
 import { z } from "zod";
-import { buildScript } from "./load.js";
 import { WshcmObjectError } from "./object-error.js";
 import { objectIdSchema } from "./object-id.js";
 import type { WshcmEvaluator } from "./types.js";
 
-const template = readFileSync(new URL("../../resources/object-types.bs", import.meta.url), "utf8");
-const dataTypesTemplate = readFileSync(new URL("../../resources/object-data-types.bs", import.meta.url), "utf8");
 const pageBytes = 256 * 1024;
 const kind = z.enum(["object", "catalog"]);
 const offset = z.number().int().nonnegative();
@@ -99,16 +95,8 @@ async function readRegistryPage<T>(
   registry: string,
 ): Promise<T> {
   // The evaluator also classifies transport failures. Preserve its error as-is.
-  const script = operation === "list_types" ? template : dataTypesTemplate;
-  const wire = evaluator.directObjectRead
-    ? await evaluator.directObjectRead(operation, request)
-    : await evaluator.eval(
-        buildScript(script + "\nreturn EncodeJson(BtReadRegistryPage('${request}'));", { request: JSON.stringify(request) }),
-      );
+  const json = await evaluator.directObjectRead(operation, request);
   try {
-    if (typeof wire !== "string" || Buffer.byteLength(wire, "utf8") > pageBytes * 6 + 2)
-      throw new Error("Invalid object type response carrier");
-    const json: unknown = evaluator.directObjectRead ? wire : JSON.parse(wire);
     if (typeof json !== "string" || !json.isWellFormed() || Buffer.byteLength(json, "utf8") > pageBytes)
       throw new Error("Invalid object type response size or encoding");
     return schema.parse(JSON.parse(json));

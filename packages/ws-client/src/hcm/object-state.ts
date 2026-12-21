@@ -1,3 +1,4 @@
+import { ResourceQueue } from "./resource-queue.js";
 import { randomUUID } from "node:crypto";
 
 /** Full object/schema snapshot returned to a client, scoped to one API instance. */
@@ -11,16 +12,10 @@ export interface ObjectSnapshot {
 }
 
 /** Bounded full-read grants, with local serialization but no external atomic CAS guarantee. */
-export class ObjectReadState {
+export class ObjectReadState extends ResourceQueue {
   private readonly snapshots = new Map<string, ObjectSnapshot>();
-  private tail: Promise<unknown> = Promise.resolve();
-  constructor(private readonly now: () => number = () => performance.now()) {}
-
-  /** Serialize local object operations so a grant cannot be consumed concurrently. */
-  run<T>(action: () => Promise<T>): Promise<T> {
-    const result = this.tail.then(action);
-    this.tail = result.catch(() => {});
-    return result;
+  constructor(private readonly now: () => number = () => performance.now()) {
+    super();
   }
 
   /** Record only a complete, validated response. A new read invalidates the old token. */

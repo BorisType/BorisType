@@ -46,8 +46,10 @@ Replace ID в XML может отсутствовать либо совпада�
 actual form URL и раскрытый schema root. Oversized/partial result отклоняется
 целиком без grant. Попытка patch, replace или delete, дошедшая до handler после schema validation,
 расходует token, включая rejected XML/conflict/transport loss. Не прошедший schema
-validation запрос handler не вызывает. Локальная object queue сериализует операции;
-это отдельная очередь от file reads, не lock всех HCM writers/чатов.
+validation запрос handler не вызывает. В очереди SDK операции со снимком одного ID ждут друг друга.
+Создание и запросы с явным локальным путём XML занимают очередь целиком.
+На сервере [очередь записи документов](../dotnet/managed-runtime.md#resource-gates)
+охватывает `apply` и `mutate` одной ноды.
 
 ## Реестр типов и каталогов
 
@@ -235,7 +237,7 @@ Object delete/trash/restore, typed JSON, bulk и business adapters остают�
 
 `api.objects.references` и `api.objects.usages` выполняют один и тот же
 [обход](../../packages/ws-client/resources/object-links.bs) разрешённой формы.
-Kestrel v4 вызывает его через `objects/read`, SOAP через evaluator. Используется
+Kestrel вызывает его через `objects/read`. Используется
 `ForeignArrayCodeStr` из [XmlElem](https://wshcm-docs.boristype.dev/datex/common/5607317807203771901.html#xmlelem)
 и [lib/xmlelem/index.d.ts](https://github.com/wshcmx/types/blob/1d76d40c87ad6a9c249bd16f1bfea035dd815940/lib/xmlelem/index.d.ts).
 Вычисление `ForeignArray` и `OptForeignElem` не требуется. Простое имя

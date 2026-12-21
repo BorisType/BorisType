@@ -5,22 +5,17 @@ import { localStand } from "./stand.mjs";
 
 const hash = (text) => createHash("sha256").update(text).digest("hex");
 
-test("XQuery passthrough through CLI/stdio/SOAP on the existing local stand", { timeout: 120000 }, async (t) => {
+test("XQuery passthrough through CLI/stdio/Kestrel on the existing local stand", { timeout: 120000 }, async (t) => {
   const stand = localStand();
   const baseline = new Set(stand.evaluators());
-  const { client, transport } = stand.createClient({ args: ["--transport", "soap"] });
-  let ownedEvaluator;
+  const { client, transport } = stand.createClient();
   let failed = false;
-  t.diagnostic(JSON.stringify({ image: stand.image, imageId: stand.imageId, carrier: "CLI/stdio/SOAP/XQuery; no BorisType DLL" }));
+  t.diagnostic(JSON.stringify({ image: stand.image, imageId: stand.imageId, carrier: "CLI/stdio/Kestrel/XQuery" }));
   t.after(async () => {
     try {
       await client.close();
     } finally {
-      const added = stand.evaluators().filter((name) => !baseline.has(name));
-      if (added.length) {
-        if (ownedEvaluator && added.length === 1 && added[0] === ownedEvaluator) stand.removeEvaluator(ownedEvaluator);
-        assert.fail("CLI did not clean up its temporary evaluator");
-      }
+      assert.deepEqual(new Set(stand.evaluators()), baseline);
     }
   });
   await client.connect(transport, { timeout: 35000 });
@@ -37,16 +32,7 @@ test("XQuery passthrough through CLI/stdio/SOAP on the existing local stand", { 
     });
   }
   async function query(query, maxRows = 10) {
-    let result;
-    try {
-      result = await client.callTool({ name: "wshcm_xquery", arguments: { query, maxRows } }, { timeout: 35000 });
-    } finally {
-      if (!ownedEvaluator) {
-        const added = stand.evaluators().filter((name) => !baseline.has(name));
-        if (added.length === 1) ownedEvaluator = added[0];
-      }
-    }
-    assert.ok(ownedEvaluator, "Expected exactly one new evaluator; use an exclusive stand");
+    const result = await client.callTool({ name: "wshcm_xquery", arguments: { query, maxRows } }, { timeout: 35000 });
     assert.notEqual(result.isError, true, JSON.stringify(result));
     return { text: result.content[0].text, body: JSON.parse(result.content[0].text) };
   }

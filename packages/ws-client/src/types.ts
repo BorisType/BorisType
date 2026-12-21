@@ -1,17 +1,11 @@
-/**
- * Values supported recursively by the HCM SOAP codec. Integers use signed
- * int64 bigint, while every number is SOAP real (including whole numbers).
- * Records require own enumerable data fields with unqualified XML names;
- * native XML, dates, sparse arrays, accessors and cycles are unsupported.
- */
+/** Projected HCM data. Signed int64 values use bigint, reals use number. */
 export type WshcmValue = string | boolean | bigint | number | null | undefined | WshcmValue[] | { [key: string]: WshcmValue };
 
 /**
  * Опции для создания WSHCM-клиента
  */
 export interface WshcmClientOptions {
-  /** Defaults to Kestrel. Set "soap" to use the legacy SP-XML transport. */
-  transport?: "soap" | "kestrel";
+  transport?: "kestrel";
   /** Defaults to "auto". "manual" forbids automatic installation over SOAP. */
   transportInstall?: "auto" | "manual";
   /** Warn about temporary registration or a pending loader update. The requested generation is usable. */

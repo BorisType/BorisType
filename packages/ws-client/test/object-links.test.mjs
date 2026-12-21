@@ -21,7 +21,7 @@ const root = group(
   leaf("parent_id", parent),
   group("rows", group("row", leaf("owner", parent)), group("row", leaf("owner", id))),
 );
-function setup(direct = true, doc = root) {
+function setup(doc = root) {
   let count = 0;
   const context = {
     ArrayCount: (a) => a.length,
@@ -45,46 +45,42 @@ function setup(direct = true, doc = root) {
     return runInNewContext("(()=>{" + source + "\n})()", context, { timeout: 1000 });
   };
   const api = new WshcmApi({
-    eval: direct ? () => assert.fail("unexpected interpreter") : evaluate,
-    directObjectRead: direct
-      ? async (op, input) => {
-          assert.equal(op, "object_links");
-          return evaluate(
-            readFileSync(new URL("../resources/object-links.bs", import.meta.url), "utf8") +
-              "\nreturn BtObjectLinks(" +
-              JSON.stringify(JSON.stringify(input)) +
-              ");",
-          );
-        }
-      : undefined,
+    directObjectRead: async (op, input) => {
+      assert.equal(op, "object_links");
+      return evaluate(
+        readFileSync(new URL("../resources/object-links.bs", import.meta.url), "utf8") +
+          "\nreturn BtObjectLinks(" +
+          JSON.stringify(JSON.stringify(input)) +
+          ");",
+      );
+    },
   });
   return { objects: api.objects, calls: () => count };
 }
-for (const direct of [false, true])
-  test("XMD references and bounded usages preserve evidence " + direct, async () => {
-    const { objects } = setup(direct);
-    const refs = await objects.references({ id });
-    assert.deepEqual(
-      refs.links.map((l) => [l.field, l.targetId]),
-      [
-        ["parent_id", parent],
-        ["rows/row[1]/owner", parent],
-        ["rows/row[2]/owner", id],
-      ],
-    );
-    assert.equal(refs.links[0].basis, "xmd");
-    assert.equal(refs.links[0].catalog, "cost_centers");
-    assert.equal(refs.incomplete, false);
-    assert.equal("readToken" in refs, false);
-    const usages = await objects.usages({ id: parent, sourceIds: [id, parent] });
-    assert.deepEqual(usages.links, refs.links.slice(0, 2));
-    assert.deepEqual(usages.unreadableIds, [parent]);
-    assert.equal(usages.incomplete, true);
-    const page = await objects.usages({ id: parent, catalog: "cost_centers", limit: 1 });
-    assert.equal(page.nextOffset, 1);
-    assert.equal(page.incomplete, true);
-    assert.deepEqual(page.scope.sourceIds, [id]);
-  });
+test("XMD references and bounded usages preserve evidence", async () => {
+  const { objects } = setup();
+  const refs = await objects.references({ id });
+  assert.deepEqual(
+    refs.links.map((l) => [l.field, l.targetId]),
+    [
+      ["parent_id", parent],
+      ["rows/row[1]/owner", parent],
+      ["rows/row[2]/owner", id],
+    ],
+  );
+  assert.equal(refs.links[0].basis, "xmd");
+  assert.equal(refs.links[0].catalog, "cost_centers");
+  assert.equal(refs.incomplete, false);
+  assert.equal("readToken" in refs, false);
+  const usages = await objects.usages({ id: parent, sourceIds: [id, parent] });
+  assert.deepEqual(usages.links, refs.links.slice(0, 2));
+  assert.deepEqual(usages.unreadableIds, [parent]);
+  assert.equal(usages.incomplete, true);
+  const page = await objects.usages({ id: parent, catalog: "cost_centers", limit: 1 });
+  assert.equal(page.nextOffset, 1);
+  assert.equal(page.incomplete, true);
+  assert.deepEqual(page.scope.sourceIds, [id]);
+});
 test("usages requires an explicit, finite scope", async () => {
   const { objects, calls } = setup();
   for (const options of [
@@ -102,10 +98,10 @@ test("usages requires an explicit, finite scope", async () => {
 
 test("limits disclose omitted links, expression arrays and unreadable documents", async () => {
   const many = group("many", ...Array.from({ length: 260 }, (_, i) => leaf("field" + i, parent)));
-  const partial = await setup(true, many).objects.references({ id });
+  const partial = await setup(many).objects.references({ id });
   assert.equal(partial.links.length, 256);
   assert.ok(partial.limited && partial.incomplete);
-  const expression = await setup(true, group("cost_center", leaf("item", parent, "common.types"))).objects.references({ id });
+  const expression = await setup(group("cost_center", leaf("item", parent, "common.types"))).objects.references({ id });
   assert.deepEqual(expression.links, []);
   assert.ok(expression.incomplete);
   assert.equal(expression.skipped, 1);

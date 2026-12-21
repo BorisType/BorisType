@@ -1,5 +1,5 @@
 /**
- * WSHCM Client - клиент для работы с WebSoft HCM через Kestrel или SOAP
+ * WSHCM Client - клиент для работы с WebSoft HCM через Kestrel
  *
  * @module wshcm
  */
@@ -9,11 +9,12 @@ export { Evaluator, type EvaluatorInitializeOptions } from "./evaluator.js";
 export { executeXQuery } from "./xquery.js";
 export type { XQueryOptions, XQueryResult } from "./xquery.js";
 export { WshcmException, UnauthorizedError, WshcmRequestError, WshcmSoapFault, WshcmDispatchError } from "./exceptions.js";
+// Pure XML codecs retained for compatibility. Only the installer sends SOAP over HTTP.
 export { renderRequest, parseResponse } from "./soap-utils.js";
 export { WshcmUploader } from "./uploader.js";
 export { WshcmDownloader, type WshcmDownloaderOptions, type DownloadProgressCallback, type DownloadResult } from "./downloader.js";
 export type { WshcmClientOptions, WshcmRequestOptions, WshcmValue } from "./types.js";
-export type { WshcmUploaderOptions, UploadProgressCallback } from "./uploader.js";
+export type { WshcmUploaderOptions, UploadProgressCallback, UploadPlan } from "./uploader.js";
 
 export { cleanExpiredSharedFiles } from "./hcm/shared-file-cleanup.js";
 export type { TransferFile, TransferFileOptions } from "./hcm/transfer-files.js";
@@ -43,11 +44,6 @@ export { WshcmObjectDeleteError, WshcmObjectError } from "./hcm/object-error.js"
 export type { WshcmObjectDeleteErrorDetails, WshcmObjectErrorDetails } from "./hcm/object-error.js";
 export type { WshcmEvaluator } from "./hcm/types.js";
 
-export { WshcmRuntime } from "./hcm/runtime/runtime.js";
-export type { WshcmRuntimeOptions } from "./hcm/runtime/runtime.js";
-export { WshcmRuntimeError } from "./hcm/runtime/contracts.js";
-export type { RuntimeStatus, RuntimeBuildIdentity, RuntimeComponentDescriptor } from "./hcm/runtime/contracts.js";
-
 export { WshcmPackages } from "./hcm/packages/service.js";
 export { WshcmPackageError } from "./hcm/packages/contracts.js";
 export * from "./hcm/packages/schemas.js";
@@ -57,3 +53,4 @@ export type * from "./hcm/packages/service.js";
 export { getBundledKestrelIdentity } from "./hcm/runtime/kestrel.js";
 
 export type { TransportStatus } from "./hcm/runtime/kestrel.js";
+export type { GenerationAction, GenerationResult, TransportDiagnostics } from "./hcm/runtime/diagnostics.js";

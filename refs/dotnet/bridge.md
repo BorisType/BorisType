@@ -1,22 +1,16 @@
-# BS → .NET: физический путь и строковый ABI
+# Файловые запросы через Kestrel
 
-Файловое ядро получает абсолютный **серверный physical path** и JSON options.
-URL разрешает BorisScript через `UrlToFilePath`; Node не подменяет префикс и
-не применяет `path`/`URL` своей ОС. Затем `GetAssembly` загружает standalone DLL,
-а unique static method возвращает JSON text. [Решение](../decisions/2026-11-06-dotnet-search-boundary.md).
+`WshcmApi.files` передаёт метод, URL и параметры через
+[directFileCall](../../packages/ws-client/src/hcm/managed-files.ts).
+[FileEndpoint](../../packages/dotnet/probes/HttpMapping/Cli/FileEndpoint.cs)
+проверяет доступ и допустимость пути. Для `x-local://` он получает корень
+приложения, остальные URL разрешает через `UrlToFilePath` на ноде. Для
+перемещения проверяются оба пути. Для поиска вызывается
+`Search.FindJsonWithCancellation`. Код файлового ядра входит в сборку транспорта.
 
-```text
-MCP adapter → WshcmApi → runtime gate → SOAP evaluator → UrlToFilePath(URL)
-                            → GetAssembly("BorisType.FileSystem.dll")
-                            → CallClassStaticMethod(class, uniqueName, [path, json])
-                            → EncodeJson(JSON text) → Node validates both carriers
-```
-
-[managed-files.ts](../../packages/ws-client/src/hcm/managed-files.ts) допускает
-фиксированный union методов, а [BS bridge](../../packages/ws-client/resources/file-operation.bs)
-разрешает оба URL move. У search [отдельный template](../../packages/ws-client/resources/search-files.bs)
-с `Search.FindJson`. JSON защищает строки от SOAP/XML преобразований;
-non-string, malformed/version-mismatched и oversized ответы отвергаются.
+Раньше SOAP evaluator разрешал URL в BorisScript и вызывал отдельную
+`BorisType.FileSystem.dll` через `GetAssembly`. [Решение о границе](../decisions/2026-11-06-dotnet-search-boundary.md)
+и датированные пробы описывают тот путь.
 
 ## Почему так
 
@@ -52,10 +46,8 @@ exit 139, `OOMKilled=false`. Второй диагностический payload
 `unsafe-platform-encode.bs` сохранён, но standalone не запускался и исключён
 из стандартной smoke серии. Ненулевой context не доказывает исправность callbacks.
 
-Первая загрузка собственной DLL без restart проверялась. Текущий
-[managed runtime installer](managed-runtime.md) проверяет memory MVID и
-подготавливает обновление рядом; при несовпадении сообщает restart_required.
-Hot replacement и unload работающей FileSystem не заявляются.
+Первая загрузка отдельной DLL без перезапуска проверялась в старом варианте.
+Для актуального транспорта действуют [правила установки Kestrel](managed-runtime.md).
 Успешная DLL не решает BS reference-counting cycles и не размораживает compiler
 script/module.
 

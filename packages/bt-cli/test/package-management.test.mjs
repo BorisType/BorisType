@@ -1,14 +1,13 @@
+import { kestrelServer } from "./kestrel-server.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { XMLParser } from "fast-xml-parser";
 import { objectPackage } from "../../ws-client/test/helpers/package-fixtures.mjs";
 
 const cli = fileURLToPath(new URL("../build/index.js", import.meta.url));
@@ -21,83 +20,67 @@ async function stand(t) {
   t.after(() => rm(cwd, { recursive: true, force: true }));
   const requests = [];
   const receipts = new Map();
-  const parser = new XMLParser({ parseTagValue: false, htmlEntities: true });
-  const server = createServer(async (req, res) => {
-    if (req.method === "GET") return res.end();
-    let xml = "";
-    for await (const part of req) xml += part;
-    let result = '<Result VALUE-TYPE="bool">1</Result>';
-    if (xml.includes("<MethodName>execute</MethodName>")) {
-      // Read the final JSON argument from the stock package request, without executing the script.
-      const script = parser.parse(xml)["soap:Envelope"]["soap:Body"].CallMethod.ArgData["arg-0"];
-      const match = script.match(/BtPackageOperation\(ParseJson\('(.+?)'\)\)\)/);
-      const request = JSON.parse(JSON.parse('"' + match[1] + '"'));
-      requests.push(request);
-      const op = request.operation;
-      const receipt = {
-        operationId: request.operationId,
-        accountId: "1",
-        targetId: "target-test-fixture",
-        operation: op,
-        phase: "finished",
-        status: "completed",
-        verification: "platform_report_only",
-        error: "",
-        reportIds: [],
-        downloadIds: [],
-      };
-      let body;
-      switch (op) {
-        case "get":
-          body = {
-            snapshot: "<schemas/>",
-            result: { schemaId: "release", name: "Release", objectCount: 0, settings: {}, objects: [], offset: 0, limit: 1 },
-          };
-          break;
-        case "export":
-          body = { sizeBytes: archive.length, requestedIds: [], requestedCustomTemplates: [], errors: [], operation: receipt };
-          break;
-        case "finish_export":
-          body = { ...receipt, operation: "export", verification: "archive_membership" };
-          break;
-        case "read_chunk":
-          body = { data: archive.subarray(request.start, request.end).toString("base64") };
-          break;
-        case "write_chunk":
-          body = { sizeBytes: request.end };
-          break;
-        case "upload":
-        case "seal_upload":
-          body = { ...receipt, operation: "upload" };
-          break;
-        case "preview":
-          body = {
-            operation: receipt,
-            serverVersion: "2025",
-            parts: [
-              { id: "pkg-one", type: "objects", versionMismatch: true, alreadyImported: false, objects: [{ id: exactId, conflict: true }] },
-            ],
-          };
-          break;
-        case "import":
-          receipts.set(request.operationId, receipt);
-          if (request.operationId === operationId) return res.destroy(); // Simulate a lost acknowledgement.
-          body = receipt;
-          break;
-        case "status":
-          body = receipts.get(request.operationId);
-          break;
-        default:
-          throw Error("Unexpected fixture operation " + op);
-      }
-      result =
-        '<Result VALUE-TYPE="string">' +
-        JSON.stringify(JSON.stringify({ ok: true, body }))
-          .replaceAll("&", "&amp;")
-          .replaceAll("<", "&lt;") +
-        "</Result>";
+  const server = kestrelServer((request, route) => {
+    assert.equal(route, "packages");
+    requests.push(request);
+    const op = request.operation;
+    const receipt = {
+      operationId: request.operationId,
+      accountId: "1",
+      targetId: "target-test-fixture",
+      operation: op,
+      phase: "finished",
+      status: "completed",
+      verification: "platform_report_only",
+      error: "",
+      reportIds: [],
+      downloadIds: [],
+    };
+    let body;
+    switch (op) {
+      case "get":
+        body = {
+          snapshot: "<schemas/>",
+          result: { schemaId: "release", name: "Release", objectCount: 0, settings: {}, objects: [], offset: 0, limit: 1 },
+        };
+        break;
+      case "export":
+        body = { sizeBytes: archive.length, requestedIds: [], requestedCustomTemplates: [], errors: [], operation: receipt };
+        break;
+      case "finish_export":
+        body = { ...receipt, operation: "export", verification: "archive_membership" };
+        break;
+      case "read_chunk":
+        body = { data: archive.subarray(request.start, request.end).toString("base64") };
+        break;
+      case "write_chunk":
+        body = { sizeBytes: request.end };
+        break;
+      case "upload":
+      case "seal_upload":
+        body = { ...receipt, operation: "upload" };
+        break;
+      case "preview":
+        body = {
+          operation: receipt,
+          serverVersion: "2025",
+          parts: [
+            { id: "pkg-one", type: "objects", versionMismatch: true, alreadyImported: false, objects: [{ id: exactId, conflict: true }] },
+          ],
+        };
+        break;
+      case "import":
+        receipts.set(request.operationId, receipt);
+        if (request.operationId === operationId) return; // Simulate a lost acknowledgement.
+        body = receipt;
+        break;
+      case "status":
+        body = receipts.get(request.operationId);
+        break;
+      default:
+        throw Error("Unexpected fixture operation " + op);
     }
-    res.end("<ResultData>" + result + "</ResultData>");
+    return { ok: true, body };
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -106,7 +89,7 @@ async function stand(t) {
   const run = (...args) =>
     promisify(execFile)(
       process.execPath,
-      [cli, "packages", ...args, "--host", "127.0.0.1", "--port", String(server.address().port), "--transport", "soap"],
+      [cli, "packages", ...args, "--host", "127.0.0.1", "--port", String(server.address().port), "--transport", "kestrel"],
       { cwd, env },
     );
   return { cwd, run, requests, env };

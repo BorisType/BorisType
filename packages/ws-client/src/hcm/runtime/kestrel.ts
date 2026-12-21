@@ -1,20 +1,31 @@
 import { createHash, randomBytes } from "node:crypto";
 import { kestrelTransportId, kestrelManifestSha256 } from "./kestrel-pin.js";
 import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import type { WshcmClient } from "../../client.js";
+import type { InstallerSoap } from "../../installer-soap.js";
 import type { WshcmRequestOptions } from "../../types.js";
 import { buildScript } from "../load.js";
-import { loadBundle, matchesArtifact } from "./bundle.js";
+import { matchesArtifact } from "./bundle.js";
 import { parseCarrier, verifyBootstrap } from "./runtime.js";
+
+export const kestrelLibraries: readonly string[] = [
+  "access.bs",
+  "read-form.bs",
+  "object-types.bs",
+  "object-data-types.bs",
+  "custom-field-definitions.bs",
+  "run-agent.bs",
+  "package-operation.bs",
+  "objects.bs",
+  "xquery.bs",
+];
 
 const resources = new URL("../../../resources/", import.meta.url);
 const releaseDirectory = new URL("kestrel/", resources);
 const mvid = z.string().regex(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
 const revision = z.number().int().positive().max(2147483647);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
-const transportKey = z.union([digest, z.string().regex(/^v[1-9][0-9]*$/)]);
+export const transportKey = z.union([digest, z.string().regex(/^v[1-9][0-9]*$/)]);
 export const transportStatus = z
   .strictObject({
     filesRoot: z.literal("x-local://"),
@@ -69,17 +80,7 @@ async function loadManifest() {
     "spxml/component.js",
     "BorisType.CliLoader.V" + manifest.loaderRevision + ".dll",
     "release/BorisType.CliTransport." + manifest.transportId + ".dll",
-    ...[
-      "access.bs",
-      "read-form.bs",
-      "object-types.bs",
-      "object-data-types.bs",
-      "custom-field-definitions.bs",
-      "run-agent.bs",
-      "package-operation.bs",
-      "objects.bs",
-      "xquery.bs",
-    ].map((name) => "release/spxml/" + name),
+    ...kestrelLibraries.map((name) => "release/spxml/" + name),
   ];
   if (
     manifest.files.length !== names.length ||
@@ -98,7 +99,7 @@ export async function getBundledKestrelIdentity() {
 
 // Each uploaded entry point contains one fixed package action and accepts no code from callers.
 // File existence is checked even if Datex has cached a compiled module after deletion.
-async function runOnce(soap: WshcmClient, action: string, options: WshcmRequestOptions) {
+async function runOnce(soap: InstallerSoap, action: string, options: WshcmRequestOptions) {
   const url = `x-local://wt/bt_install_${randomBytes(16).toString("hex")}.bs`;
   const source = `"META:ALLOW-CALL-FROM-CLIENT:1"
 function run() {
@@ -117,7 +118,9 @@ function drop_self() {
   return true;
 }`;
   try {
-    await soap.callMethod("tools", "put_url_text_server", [url, source], options);
+    const uploaded = await soap.callMethod("tools", "put_url_text_server", [url, source], options);
+    // HCM 2025.2 returns a typed undefined. Never run a module after a negative or malformed acknowledgement.
+    if (uploaded !== undefined && uploaded !== true) throw new Error("HCM rejected the Kestrel installer upload");
     return await soap.callMethod(url, "run", [], options);
   } catch (cause) {
     // Only cleanup may be repeated. Preserve the original error for live activation confirmation.
@@ -127,7 +130,7 @@ function drop_self() {
 }
 
 /** Publish only this npm package's fixed transport; the caller confirms activation over HTTP. */
-export async function stageKestrelComponent(soap: WshcmClient, options: WshcmRequestOptions = {}) {
+export async function stageKestrelComponent(soap: InstallerSoap, options: WshcmRequestOptions = {}) {
   await soap.initialize(options);
   const admin = { eval: (script: string) => runOnce(soap, script, options) };
   if ((await admin.eval("return true;")) !== true) throw new Error("CLI installation requires an authenticated full administrator");
@@ -138,10 +141,9 @@ export async function stageKestrelComponent(soap: WshcmClient, options: WshcmReq
     if (!matchesArtifact(bytes, file)) throw new Error("Kestrel release hash mismatch: " + file.path);
     payload[file.path] = bytes.toString("base64");
   }
-  const runtime = await loadBundle(fileURLToPath(new URL("dotnet/", resources)));
-  await verifyBootstrap(admin, ".boristype-runtime", runtime.manifest.bootstrap, runtime.bootstrapPayload, null);
+  const helper = await verifyBootstrap(admin);
   const script = buildScript(await readFile(new URL("kestrel-stage.bs", resources), "utf8"), {
-    helper: runtime.manifest.bootstrap.id,
+    helper,
     manifest: JSON.stringify(manifest),
     payload: JSON.stringify(payload),
   });

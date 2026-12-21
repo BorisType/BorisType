@@ -1,6 +1,6 @@
 import type { Command } from "commander";
 import { wshcmSchemas, type WshcmCache } from "@boristype/ws-client";
-import { withPlatformApi } from "./platform";
+import { kestrelApi } from "./platform";
 
 function display(r: Awaited<ReturnType<WshcmCache["page" | "document"]>>, json: boolean) {
   if (json) console.log(JSON.stringify(r));
@@ -18,19 +18,19 @@ function display(r: Awaited<ReturnType<WshcmCache["page" | "document"]>>, json: 
 }
 
 export function registerCache(program: Command, remoteOptions: (command: Command) => Command) {
-  const group = program.command("cache").description("Inspect one HCM node and reconcile a specific cache entry");
+  const group = program.command("cache").description("Inspect one HCM node and reconcile a specific cache entry through Kestrel");
   const command = (name: string, help: string) =>
     remoteOptions(group.command(name).description(help)).option("--json", "Print structured JSON");
   command("page <id>", "Compare WTLP main cache entries with their saved copies by site and language")
     .option("--evict <cacheId>", "Evict only the differing entry on this node. The saved page remains intact")
     .action(async (id, options) => {
       const input = wshcmSchemas.cache.page.parse({ id, evict: options.evict });
-      display(await withPlatformApi(options, (api) => api.cache.page(input)), options.json);
+      display(await kestrelApi(options).cache.page(input), options.json);
     });
   command("document <id>", "Compare a document in the node cache with storage")
     .option("--refresh", "Replace an existing, differing cached copy from storage")
     .action(async (id, options) => {
       const input = wshcmSchemas.cache.document.parse({ id, refresh: options.refresh });
-      display(await withPlatformApi(options, (api) => api.cache.document(input)), options.json);
+      display(await kestrelApi(options).cache.document(input), options.json);
     });
 }

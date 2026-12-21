@@ -1,5 +1,4 @@
 ${projectionSource}
-var _execSource = ${codeLiteral};
 function _execRun() {
     return eval(_execSource);
 }
@@ -10,11 +9,11 @@ try {
     var _execProjected = _btValueProject(_execValue, 0);
     // Bounds the response after execution; it never stops or rolls back the script.
     if (StrCharCount(EncodeJson(_execProjected)) > 48000) throw 'Execution result exceeds output limit (48000 carrier characters)';
-    return {ok:true,value:_execProjected};
+    return EncodeJson({ok:true,value:BtJsonValue(_execProjected)});
 } catch (_execError) {
     var _execMessage;
     try { _execMessage = String(_execError); }
     catch (_execFormatError) { _execMessage = 'Unable to format native exception'; }
     if (StrCharCount(_execMessage) > 2000) _execMessage = StrLeftCharRange(_execMessage, 2000);
-    return {ok:false,error:{phase:_execPhase,message:EncodeJson(_execMessage)}};
+    return EncodeJson({ok:false,error:{phase:_execPhase,message:EncodeJson(_execMessage)}});
 }

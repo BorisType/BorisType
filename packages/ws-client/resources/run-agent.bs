@@ -67,3 +67,5 @@ function BtRunAgent(request) {
 function BtRunAgentJson(json) {
     return EncodeJson(BtRunAgent(ParseJson(json)));
 }
+
+function BtInitialize() { return 'run-agent.bs'; }

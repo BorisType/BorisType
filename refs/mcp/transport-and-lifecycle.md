@@ -1,67 +1,28 @@
-# MCP transport, packaging и lifetime
+# Транспорт, упаковка и жизненный цикл MCP
 
-`@boristype/mcp-server` — Node stdio server. Он использует ws-client/SOAP и
-временную BS evaluator library; `wshcm-docs` — отдельный документационный MCP,
-не этот пакет. TS собирается обычным tsc, BS resources написаны отдельно;
-зависимости от compiler script/module и descriptor ABI нет.
+`@boristype/mcp-server` работает по stdio. От MCP, CLI и SDK до HCM все инструменты используют Kestrel. SOAP нужен только для установки серверного комплекта. Это правило распространяется на скрипты и инициализацию проекта.
 
-`createServer(connection)` создаёт server с внешним connection без сетевого
-подключения. Caller владеет connection/transport. CLI `startServer` создаёт
-стабильный evaluator facade, подключает StdioServerTransport и обслуживает shutdown.
-[server.ts](../../packages/mcp-server/src/server.ts) регистрирует девять файловых
-tools, XQuery, шесть tools для форм и объектов, запуск агентов, execute, system info, runtime status и десять
-tools пакетов объектов. Общий API и grants принадлежат
-ws-client/WshcmApi; MCP handlers — в
-[tools](../../packages/mcp-server/src/tools/), templates — в
-[resources](../../packages/ws-client/resources/). Аннотации readOnly/destructive/
-idempotent — hints клиенту, не механизм авторизации или обязательного UI approval.
+## Граница установки
 
-## Что исправили исследования транспорта
+1. [Клиент SDK](../../packages/ws-client/src/client.ts) проверяет `GET /api/boristype/builds/<transportId>/status` и сравнивает идентификатор сборки с комплектом. Явный статус не устанавливает транспорт.
+2. Только явная установка или отсутствие поколения (HTTP 404 без маркера при `auto`) открывает отдельную [сессию SOAP](../../packages/ws-client/src/installer-soap.ts). У неё собственные cookies. При `manual` обычная операция до установки завершается ошибкой. Отказ в доступе, отключение поколения или конфликт сборки не запускают установщик.
+3. [Установщик](../../packages/ws-client/src/hcm/runtime/kestrel.ts) проверяет права, подготавливает bootstrap и публикует комплект. Каждый одноразовый `bt_install_*.bs` содержит одну фиксированную задачу, проверяет возраст и удаляется до её выполнения. После сбоя возможна попытка удалить только свой файл. Неопределённый результат установки проверяется статусом. Автоматического повтора команды нет.
 
-Исходный аудит 2026-11-05 относился к прототипу `ec588a9595a5576d45ecd748b2302c2430e6f438`,
-base main `ed8935d`. Его четыре handlers и семь registered stubs не описывают
-текущий inventory. Существенные findings сохранены здесь по механизму:
+Ответ `put_url_text_server` на Linux HCM 2025.2.1333 содержал `<Result VALUE-TYPE="undefined"/>`. Допускается также `true`. Ложный, отсутствующий или неоднозначный результат запрещает запуск. [Парсер](../../packages/ws-client/src/soap-utils.ts) различает типизированный `undefined` и отсутствие элемента и ищет подтверждение только в `Envelope/Body/CallMethodResponse/ResultData/Result`. Выполнение проверяет отдельную квитанцию и хеши. Чистые функции кодирования XML не выполняют HTTP-запросов.
 
-| Риск и прежнее наблюдение                                                                                                     | Итог и сохранившаяся граница                                                                                        |
-| ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| SOAP parser trim/numeric coercion превращал `"  first\nlast  \n"` в `"first\nlast"`, `"000123"` в `"123"`, whitespace в empty | String VALUE-TYPE сохраняется отдельно от typed bool/integer/real, nested/Fault rules проверяются regression suite  |
-| HTML login response без ResultData мог стать `undefined`, затем успешным `""`                                                 | Обязательные carriers требуют string; общий void/malformed SOAP envelope contract не стал полной strict validation  |
-| package files не содержал runtime templates                                                                                   | Фактический tarball проверяет resources/import/CLI; список manifest сам по себе не доказывает startup               |
-| replacement-string `replaceAll` раскрывал `$&`; literal newline ломал generated code                                          | Однопроходная замена с serializer escaping; payload `${other}` остаётся данными                                     |
-| raw SOAP XML нормализовал CRLF/CR                                                                                             | JSON string carrier защищает точную текстовую строку; общий XML parser не восстановит уже потерянный CR             |
-| request trailing whitespace исчезал до filesystem API                                                                         | Whitespace XML request маскируется numeric references; round trip проверялся native echo                            |
-| UTF-8 HTTP chunks декодировались по отдельности                                                                               | `res.setEncoding("utf8")` сохраняет неполный символ; regression server дробит многобайтовый payload по одному байту |
+## Рабочие запросы
 
-[Native file e2e](../research/mcp/04-local-e2e.md) фиксирует pre-DLL наблюдения:
-LoadUrlText UTF-8 без BOM давал CP1251 mojibake, DetectContentCharset не помог,
-DecodeCharset(LoadUrlData,'utf-8') — помог. PutUrlText создавал BOM даже для
-empty string. Нынешние files проходят strict UTF-8 DLL; старые templates/hashes
-из этого отчёта не являются текущим кодом. Независимые Docker bytes были oracle;
-вторая копия того же handler не была бы независимой проверкой.
+[Таблица маршрутов](../../docs/reference/hcm-cli.md#маршруты-kestrel) общая для клиентов. Прежний JSON-адаптер `/api/spxml/CallMethod` конвертировал запросы в SOAP в памяти HCM. В текущем поколении адаптер и сериализатор удалены. [Загрузчик v4](../../packages/dotnet/probes/HttpMapping/Loader/Loader.cs) отклоняет старые вызовы с типом содержимого BorisType JSON. Прежние поколения без общего [механизма блокировок](../dotnet/managed-runtime.md#resource-gates) не получают запросы. Штатный SOAP HCM остаётся доступен другим клиентам.
+
+`POST execute` принимает код как данные. [ExecuteEndpoint](../../packages/dotnet/probes/HttpMapping/Cli/ExecuteEndpoint.cs) вызывает `BtExecuteJson` из установленной библиотеки. Сервер проверяет полные права администратора и связывает вызов с автором запроса. Временные `unsafe_eval_*.bs` для инструментов не нужны. В npm входят готовое поколение и ресурсы установки. Отдельная файловая DLL не поставляется.
+
+Для добавления инструмента реализуйте маршрут или используйте подходящую прямую операцию SDK. Не добавляйте вызовы SOAP, повтор через другой транспорт или публикацию кода во временном модуле. [Проверка npm](../../packages/ws-client/test/runtime-package.test.mjs) ограничивает место отправки SOAP и состав ресурсов. [Проверка восстановления](resilient-connection.md) контролирует трафик при реальном вызове.
+
+`wshcm_runtime_diagnostics` использует `WshcmClient.getTransportDiagnostics` напрямую. Отсутствие маршрута не вызывает установку. Прогрев и последняя ошибка библиотеки относятся к поколению клиента. Снимки очередей, запросов и передач общие для процесса. Отказ до исполнения по HTTP 429 с известной причиной возвращается рабочему инструменту с `HcmBusy`. Запись не повторяем. [Результаты на Linux](../research/dotnet/23-kestrel-v4.md).
 
 ## Lifetime и неизвестный исход
 
-`initialize`, `tools/list` и `ping` не открывают HCM connection. Первый запрос
-к HCM запускает подготовку evaluator в `x-local://wt/`. Каждый следующий eval
-проверяет библиотеку безопасным вызовом. Параллельные eval разделяют незавершённую
-подготовку. Потеря библиотеки допускает одну загрузку точно по своему URL
-и ещё одну проверку до отправки пользовательского кода. Через evaluator
-facade тот же `WshcmApi` продолжает обслуживать grants, inspections и ZIP.
-[Контракт восстановления](resilient-connection.md).
-
-EOF, SIGINT/SIGTERM и ошибка запуска транспорта используют общий idempotent
-shutdown. Если была попытка загрузки evaluator, cleanup ожидает завершения
-подготовки и вызывает `drop_self`. `Evaluator.close() == false` даёт диагностику
-и ненулевой exit. Таймаут или потерянный ответ cleanup оставляют состояние
-неподтверждённым. Запросы к уже отправленному серверному коду могут продолжать
-выполняться. При потере ответа пользовательский BS не отправляется повторно.
-
-[Native-проверка через управляемый proxy](../research/mcp/connection-recovery/README.md)
-подтверждает отсутствие upstream traffic при старте, восстановление в том же
-процессе, сохранение grants и ZIP handles, cleanup и отсутствие повторной
-записи. Локальные HTTP/stdio тесты проверяют отказ порта, deadlines и гонки
-shutdown. [Filesystem checkpoint](../research/mcp/08-filesystem-checkpoint.md)
-сохраняет результаты предыдущего native lifecycle.
+`createServer(connection)` принимает внешнюю сессию. CLI запускает [ConnectionManager](../../packages/mcp-server/src/connection-manager.ts) лениво, параллельные вызовы ждут общей подготовки. Токены чтения живут в экземпляре API. После потери ответа выясните результат перед повтором. EOF, SIGINT и SIGTERM закрывают локальные ресурсы.
 
 ## SDK/dependencies и опубликованный artifact
 
@@ -92,7 +53,7 @@ registry install и не HCM connection. InMemoryTransport и subprocess stdio
 с doubled platform/CLR. Ни один из них не доказывает C-runtime поведение.
 
 Native `test:e2e*` требуют отдельного подготовленного Linux Docker stand,
-net9 host с правами на автоматическую подготовку DLL для files/search, explicit credentials/container,
+для files/search заранее установленное поколение Kestrel, explicit credentials/container,
 доступного IPv4/HTTP и эксклюзивного fixture scope. Они не разворачивают stand;
 missing env — явная ошибка, не silent skip. Команды и prerequisites — в
 [package README](../../packages/mcp-server/README.md). Для изменения prose
@@ -117,9 +78,9 @@ contract. [ObtainDirectory](https://wshcm-docs.boristype.dev/datex/common/562027
 Старая feature-ветка также содержала duplicate htmlEntities в object literal
 (TS1117), отсутствовавший в тогдашнем main. Перенос scoped MCP на новый main
 предпочтён переносу старого root lockfile. Это исправленный исторический дефект,
-а не текущее нарушение. Ограничения общего SOAP parser сохраняются. Состояние partial setup и shutdown
+Исторические ограничения SOAP относятся к прежнему пути выполнения.
 проверяются отдельно от обновлений зависимостей.
 
-[Доставка managed runtime](../dotnet/managed-runtime.md) описывает bundle,
-cache/MVID и scope status. File gate выполняется отдельным SOAP вызовом перед
-операцией: балансировка по процессам не устраняется этим механизмом.
+[Установщик и проверка Kestrel](../dotnet/managed-runtime.md) описывает поставку,
+регистрацию и проверку версии. Статус одного процесса не подтверждает
+готовность других узлов.

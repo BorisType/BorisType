@@ -1,4 +1,4 @@
-// Input is sent unchanged through the temporary SOAP evaluator.
+// The runner sends this source unchanged to the Kestrel execute endpoint.
 // No filesystem access, unbounded loops, or global component registration.
 var plain = tools.dotnet_host.Object.GetAssembly("BorisType.PlainProbe.dll");
 var datex = tools.dotnet_host.Object.GetAssembly("BorisType.DatexProbe.dll");

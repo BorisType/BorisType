@@ -15,6 +15,10 @@
 | [Экспериментальный транспорт CLI](17-cli-transport.md)       | Прямые операции, авторство и границы SP-XML                                                | [CLI](../../cli/README.md)                                 |
 | [Завершение Linux HCM с кодом 139](18-linux-exit-139.md)     | Адрес в glibc, контроль PID 1, сбор исходного стека                                        | [.NET](../../dotnet/bridge.md)                             |
 | [Загрузчик Kestrel](19-kestrel-loader.md)                    | Горячая установка, параллельные поколения и совместимость клиентов                         | [CLI](../../cli/README.md)                                 |
+| [Прогрев BorisScript](20-script-warmup.md)                   | Конкурентные первые вызовы, ошибки поиска функций, проверка девяти файлов                  | [Kestrel](../../dotnet/managed-runtime.md)                 |
+| [Параллельные изменения](21-resource-gates.md)               | Ожидание файлов, документов и квитанций, одновременные записи одной версии                 | [Kestrel](../../dotnet/managed-runtime.md#resource-gates)  |
+| [Загрузчик v3](22-loader-v3.md)                              | Переход с v2, общие очереди для двух сборок, первая XQuery                                 | [Kestrel](../../dotnet/managed-runtime.md#resource-gates)  |
+| [Загрузчик v4](23-kestrel-v4.md)                             | Инкрементальный push, нагрузка, диагностика и очистка поколений                            | [Kestrel](../../dotnet/managed-runtime.md#resource-gates)  |
 
 Проверки относятся к Linux HCM 2025.2.1333/CLR 9.0.11, если в самом отчёте
 не оговорён иной слой. Windows managed CI не означает Windows HCM acceptance.

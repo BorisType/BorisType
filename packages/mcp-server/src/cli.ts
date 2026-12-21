@@ -21,7 +21,7 @@ function comparison() {
   } = process.env;
   if (!host) return;
   if (!username || !password) throw new Error("Set separate WSHCM_COMPARE_USERNAME and WSHCM_COMPARE_PASSWORD for comparison");
-  if (transport !== "soap" && transport !== "kestrel") throw new Error("Expected SOAP or Kestrel comparison transport");
+  if (transport !== "kestrel") throw new Error("Comparison requires Kestrel. Set WSHCM_COMPARE_TRANSPORT=kestrel.");
   if (https !== undefined && https !== "true" && https !== "false") throw new Error("Expected true or false for WSHCM_COMPARE_HTTPS");
   return {
     host,
@@ -44,10 +44,7 @@ program
   .requiredOption("--password <password>", "Password for authentication", process.env["WSHCM_PASSWORD"] ?? "user1")
   .option("--https", "Use HTTPS instead of HTTP", process.env["WSHCM_HTTPS"] === "true")
   .addOption(
-    new Option("--transport <name>", "HCM transport")
-      .choices(["soap", "kestrel"])
-      .env("WSHCM_TRANSPORT")
-      .default(WshcmClient.defaultTransport),
+    new Option("--transport <name>", "HCM transport").choices(["kestrel"]).env("WSHCM_TRANSPORT").default(WshcmClient.defaultTransport),
   )
   .addOption(
     new Option("--transport-install <mode>", "Kestrel installation policy")
@@ -70,7 +67,7 @@ program
       username: string;
       password: string;
       https: boolean;
-      transport: "soap" | "kestrel";
+      transport: "kestrel";
       transportInstall: "auto" | "manual";
       connectionTimeoutMs?: string;
       packageArtifactDirectory?: string;

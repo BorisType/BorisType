@@ -135,39 +135,35 @@ async function inspectRuntimeBundle(archive, entries, verifyManagedIdentity) {
   const identityDirectory = verifyManagedIdentity ? await mkdtemp(join(tmpdir(), "boristype-archive-reader-")) : null;
   try {
     const manifest = JSON.parse(await read(prefix + "manifest.json", 65536));
-    if (manifest.schemaVersion !== 1) throw new Error("Unsupported manifest");
+    if (manifest.schemaVersion !== 2 || Object.keys(manifest).length !== 2) throw new Error("Unsupported runtime manifest");
     const identityReader = identityDirectory ? await buildManagedIdentityReader(identityDirectory) : null;
     const expected = [prefix + "manifest.json"];
-    for (const kind of ["bootstrap", "component"]) {
-      const descriptor = manifest[kind];
-      if (
-        !(kind === "bootstrap"
-          ? /^BorisType\.RuntimeBootstrap\.B[a-f0-9]{64}$/.test(descriptor.id)
-          : descriptor.id === "BorisType.FileSystem") ||
-        descriptor.apiVersion !== (kind === "bootstrap" ? 1 : 2) ||
-        descriptor.targetFramework !== "net9.0" ||
-        !semver.valid(descriptor.version) ||
-        !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(descriptor.buildId) ||
-        descriptor.buildId === "00000000-0000-0000-0000-000000000000" ||
-        descriptor.entryAssembly !== descriptor.id + ".dll" ||
-        !Array.isArray(descriptor.files) ||
-        descriptor.files.length !== 2
-      )
-        throw new Error("Invalid component descriptor");
-      const names = descriptor.files.map((file) => file.path).sort();
-      if (JSON.stringify(names) !== JSON.stringify([descriptor.id + ".deps.json", descriptor.id + ".dll"].sort()))
-        throw new Error("Unexpected component files");
-      for (const file of descriptor.files) {
-        if (!Number.isInteger(file.bytes) || file.bytes < 1 || file.bytes > 4194304 || !/^[a-f0-9]{64}$/.test(file.sha256))
-          throw new Error("Invalid artifact descriptor");
-        const path = prefix + kind + "/" + file.path;
-        if (entries.filter((entry) => entry === path).length !== 1) throw new Error("Missing or duplicate runtime artifact");
-        const bytes = await read(path, 4194304);
-        if (bytes.length !== file.bytes || createHash("sha256").update(bytes).digest("hex") !== file.sha256)
-          throw new Error("Runtime artifact hash mismatch");
-        if (identityReader && file.path === descriptor.entryAssembly) await inspectManagedIdentity(bytes, descriptor, identityReader);
-        expected.push(path);
-      }
+    const descriptor = manifest.bootstrap;
+    if (
+      !/^BorisType\.RuntimeBootstrap\.B[a-f0-9]{64}$/.test(descriptor.id) ||
+      descriptor.apiVersion !== 1 ||
+      descriptor.targetFramework !== "net9.0" ||
+      !semver.valid(descriptor.version) ||
+      !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(descriptor.buildId) ||
+      descriptor.buildId === "00000000-0000-0000-0000-000000000000" ||
+      descriptor.entryAssembly !== descriptor.id + ".dll" ||
+      !Array.isArray(descriptor.files) ||
+      descriptor.files.length !== 2
+    )
+      throw new Error("Invalid component descriptor");
+    const names = descriptor.files.map((file) => file.path).sort();
+    if (JSON.stringify(names) !== JSON.stringify([descriptor.id + ".deps.json", descriptor.id + ".dll"].sort()))
+      throw new Error("Unexpected component files");
+    for (const file of descriptor.files) {
+      if (!Number.isInteger(file.bytes) || file.bytes < 1 || file.bytes > 4194304 || !/^[a-f0-9]{64}$/.test(file.sha256))
+        throw new Error("Invalid artifact descriptor");
+      const path = prefix + "bootstrap/" + file.path;
+      if (entries.filter((entry) => entry === path).length !== 1) throw new Error("Missing or duplicate runtime artifact");
+      const bytes = await read(path, 4194304);
+      if (bytes.length !== file.bytes || createHash("sha256").update(bytes).digest("hex") !== file.sha256)
+        throw new Error("Runtime artifact hash mismatch");
+      if (identityReader && file.path === descriptor.entryAssembly) await inspectManagedIdentity(bytes, descriptor, identityReader);
+      expected.push(path);
     }
     if (JSON.stringify(entries.filter((entry) => entry.startsWith(prefix)).sort()) !== JSON.stringify(expected.sort()))
       throw new Error("Unexpected runtime files");

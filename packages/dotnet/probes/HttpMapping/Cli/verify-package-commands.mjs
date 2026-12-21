@@ -17,7 +17,7 @@ const port = Number(process.env.WSHCM_PORT ?? 80);
 const overHttps = process.env.WSHCM_HTTPS === "true";
 const cwd = await mkdtemp(join(tmpdir(), "btc-package-commands-"));
 const cli = fileURLToPath(new URL("../../../../bt-cli/build/index.js", import.meta.url));
-const client = new WshcmClient({ transport: "soap", host, port, overHttps, username, password });
+const client = new WshcmClient({ transportInstall: "manual", host, port, overHttps, username, password });
 const evaluator = client.createEvaluator();
 const api = new WshcmApi(evaluator);
 const marker = "btc-package-" + randomUUID();
@@ -147,28 +147,15 @@ try {
   assert.match((await getOwned(ids[1])).xml, /<name>after-export<\/name>/);
   const { result: receipt } = await run("status", operationId);
   assert.deepEqual(receipt, applied);
-  // Import the other object from the same ZIP through SOAP, keeping the first object's latest edit.
+  // Import the other object from the same ZIP, keeping the first object's latest edit.
   const first = await getOwned(ids[0]);
   await api.objects.patch({ id: ids[0], readToken: first.readToken, xml: "<cost_center><name>keep-first</name></cost_center>" });
   await writeFile(join(cwd, "selected.json"), JSON.stringify([ids[1]]));
-  const { result: soapImport } = await run(
-    "import",
-    zip,
-    "--ids",
-    "selected.json",
-    "--allow-reimport",
-    "--transport",
-    "soap",
-    "--host",
-    host,
-    "--port",
-    String(port),
-    ...(overHttps ? ["--https"] : []),
-  );
-  assert.equal(soapImport.status, "completed");
+  const { result: secondImport } = await run("import", zip, "--ids", "selected.json", "--allow-reimport");
+  assert.equal(secondImport.status, "completed");
   assert.match((await getOwned(ids[0])).xml, /<name>keep-first<\/name>/);
   assert.match((await getOwned(ids[1])).xml, /<name>archived-1<\/name>/);
-  assert.deepEqual((await run("status", soapImport.operationId)).result, soapImport);
+  assert.deepEqual((await run("status", secondImport.operationId)).result, secondImport);
 
   const assetRoot = "x-local://custom/" + marker;
   const asset = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMBAAZWfqsAAAAASUVORK5CYII=", "base64");
@@ -205,7 +192,7 @@ try {
       namedSchemaFileExport: true,
       supplementaryReadmeIgnored: true,
       commands: ["export", "inspect", "import", "status"],
-      importTransports: ["kestrel", "soap"],
+      importTransports: ["kestrel"],
       ids,
       sha256,
       operationId,

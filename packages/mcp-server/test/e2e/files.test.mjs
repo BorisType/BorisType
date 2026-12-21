@@ -1,14 +1,11 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { localStand } from "./stand.mjs";
 
-test("MCP CLI → stdio → SOAP → local HCM filesystem", { timeout: 180_000 }, async (t) => {
+test("MCP CLI → stdio → Kestrel → local HCM filesystem", { timeout: 180_000 }, async (t) => {
   const stand = localStand();
-  const baseline = new Set(stand.evaluators());
-  const { client, transport } = stand.createClient({ args: ["--transport", "soap"] });
-  let ownedEvaluator;
+  const baseline = stand.evaluators();
+  const { client, transport } = stand.createClient({ args: ["--transport", "kestrel", "--transport-install", "manual"] });
   let closed = false;
   let failed = false;
   stand.exec("mkdir", "--", stand.directory);
@@ -18,16 +15,7 @@ test("MCP CLI → stdio → SOAP → local HCM filesystem", { timeout: 180_000 }
     const errors = [];
     try {
       if (!closed) await client.close();
-      const added = stand.evaluators().filter((name) => !baseline.has(name));
-      if (added.length) {
-        // Exclusive access to the stand is required. Never remove an ambiguous set or a wildcard.
-        if (ownedEvaluator && added.length === 1 && added[0] === ownedEvaluator) {
-          stand.removeEvaluator(ownedEvaluator);
-          t.diagnostic(`Fallback removed this run's leaked evaluator: ${ownedEvaluator}`);
-        }
-        throw new Error(`CLI left temporary evaluator(s): ${added.join(", ")}`);
-      }
-      t.diagnostic("Evaluator cleanup confirmed by independent filesystem inspection");
+      assert.deepEqual(stand.evaluators(), baseline);
     } catch (error) {
       errors.push(error);
     }
@@ -41,20 +29,11 @@ test("MCP CLI → stdio → SOAP → local HCM filesystem", { timeout: 180_000 }
     if (errors.length) throw new AggregateError(errors, "E2E cleanup failed");
   });
 
-  const hashes = Object.fromEntries(
-    ["file-operation.bs"].map((name) => [
-      name,
-      createHash("sha256")
-        .update(readFileSync(new URL(`../../../ws-client/resources/${name}`, import.meta.url)))
-        .digest("hex"),
-    ]),
-  );
   t.diagnostic(
     JSON.stringify({
       image: stand.image,
       imageId: stand.imageId,
-      carrier: "CLI/stdio/SOAP/C-runtime/DotNetCoreHost",
-      hashes,
+      carrier: "CLI/stdio/Kestrel/files",
     }),
   );
   await client.connect(transport, { timeout: 35_000 });
@@ -113,6 +92,7 @@ test("MCP CLI → stdio → SOAP → local HCM filesystem", { timeout: 180_000 }
         "wshcm_delete_object",
         "wshcm_run_agent",
         "wshcm_save_object",
+        "wshcm_runtime_diagnostics",
         "wshcm_runtime_status",
         "wshcm_execute",
         "wshcm_get_system_info",
@@ -138,14 +118,9 @@ test("MCP CLI → stdio → SOAP → local HCM filesystem", { timeout: 180_000 }
     );
   });
 
-  await check("bundled runtime is installed, loaded and independently hash-verified", async () => {
-    try {
-      t.diagnostic(JSON.stringify({ runtime: await stand.runtime(client) }));
-    } finally {
-      const added = stand.evaluators().filter((name) => !baseline.has(name));
-      if (added.length === 1) ownedEvaluator = added[0];
-    }
-    assert.ok(ownedEvaluator, "Expected exactly one new CLI evaluator; use an exclusive stand");
+  await check("the active Kestrel transport matches the packaged assembly", async () => {
+    t.diagnostic(JSON.stringify({ runtime: await stand.runtime(client) }));
+    assert.deepEqual(stand.evaluators(), baseline);
   });
 
   await check("empty directory lists as an empty JSON array", async () => {
@@ -220,21 +195,20 @@ test("MCP CLI → stdio → SOAP → local HCM filesystem", { timeout: 180_000 }
     assert.equal(await text("wshcm_read_file", { path: stand.url + "numeric.txt" }), "000123");
   });
 
-  await check("normal stdio EOF removes the CLI evaluator", async () => {
+  await check("file calls and normal EOF leave the evaluator inventory unchanged", async () => {
     await client.close();
     closed = true;
-    assert.deepEqual(
-      stand.evaluators().filter((name) => !baseline.has(name)),
-      [],
-    );
+    assert.deepEqual(stand.evaluators(), baseline);
   });
 
   for (const signal of ["SIGTERM", "SIGINT"]) {
     await check(`CLI uses no evaluator before ${signal} plus EOF`, async () => {
-      const { client: signalClient, transport: signalTransport } = stand.createClient({ args: ["--transport", "soap"] });
+      const { client: signalClient, transport: signalTransport } = stand.createClient({
+        args: ["--transport", "kestrel", "--transport-install", "manual"],
+      });
       try {
         await signalClient.connect(signalTransport, { timeout: 35_000 });
-        assert.deepEqual(stand.evaluators(), [...baseline]);
+        assert.deepEqual(stand.evaluators(), baseline);
         const stopped = new Promise((resolve) => {
           signalClient.onclose = resolve;
         });
@@ -243,7 +217,7 @@ test("MCP CLI → stdio → SOAP → local HCM filesystem", { timeout: 180_000 }
         await stopped;
       } finally {
         await signalClient.close();
-        assert.deepEqual(stand.evaluators(), [...baseline], "An unused CLI must leave the evaluator inventory unchanged");
+        assert.deepEqual(stand.evaluators(), baseline, "An unused CLI must leave the evaluator inventory unchanged");
       }
     });
   }

@@ -67,14 +67,14 @@ test("queued operations wait for completion and a failure does not poison the qu
   const barrier = new Promise((resolve) => {
     release = resolve;
   });
-  const first = state.run(async () => {
+  const first = state.run(["1"], async () => {
     order.push(1);
     await barrier;
     order.push(2);
     throw new Error("failed");
   });
   const failed = assert.rejects(first, /failed/);
-  const second = state.run(async () => {
+  const second = state.run(["1"], async () => {
     order.push(3);
     return "ok";
   });

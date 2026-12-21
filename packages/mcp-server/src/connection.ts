@@ -23,25 +23,10 @@ export async function createConnection(options: McpServerOptions): Promise<Wshcm
   const request = { timeoutMs: options.connectionTimeoutMs ?? defaultConnectionTimeoutMs };
   await client.initialize(request);
 
-  const evaluator = client.createEvaluator();
-  try {
-    await evaluator.initialize(request);
-  } catch (cause) {
-    if (!(await evaluator.close(request))) {
-      throw new AggregateError([cause], "Evaluator setup failed and temporary WSHCM evaluator cleanup was not confirmed", { cause });
-    }
-    throw cause;
-  }
-
-  return { client, evaluator };
+  return { client, evaluator: client.createEvaluator() };
 }
 
-/**
- * Закрывает соединение, удаляя evaluator с сервера.
- * @throws {Error} если удаление временной библиотеки не подтверждено
- */
+/** Retained for callers that explicitly close their connection. */
 export async function closeConnection(connection: WshcmConnection): Promise<void> {
-  if (!(await connection.evaluator.close())) {
-    throw new Error("Temporary WSHCM evaluator cleanup was not confirmed");
-  }
+  await connection.evaluator.close();
 }

@@ -11,14 +11,14 @@ namespace BorisType.CliLoader;
 
 // First installation only. The public DI EndpointDataSource is not the one used by the live matcher.
 // Keep this optional, version-specific workaround out of both startup and subsequent release switches.
-internal sealed class HotRegistration(RequestDelegate handler, RequestDelegate rpc) : EndpointDataSource
+internal sealed class HotRegistration(RequestDelegate handler, RequestDelegate rejectLegacyRpc) : EndpointDataSource
 {
     private const BindingFlags Instance = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
 
     public override IReadOnlyList<Endpoint> Endpoints { get; } =
         [new RouteEndpoint(handler, RoutePatternFactory.Parse("/api/boristype/{**route}"), 0,
             EndpointMetadataCollection.Empty, "BorisType CLI"),
-         new RouteEndpoint(rpc, RoutePatternFactory.Parse("/api/spxml/{method}", defaults: null,
+         new RouteEndpoint(rejectLegacyRpc, RoutePatternFactory.Parse("/api/spxml/{method}", defaults: null,
              parameterPolicies: new { method = new CliCall() }), 0, EndpointMetadataCollection.Empty, "BorisType RPC")];
 
     // A plain MapPost would also capture native SOAP and unrelated HCM clients.
@@ -28,25 +28,9 @@ internal sealed class HotRegistration(RequestDelegate handler, RequestDelegate r
             => direction == RouteDirection.IncomingRequest && context != null && Loader.IsRpc(context.Request);
     }
 
-    // A late endpoint has no middleware 'next'. Continue the admitted, translated request in
-    // the same native HCM handler that Startup.Run uses on this build. No loopback HTTP.
-    internal static async Task NativeCall(HttpContext context)
-    {
-        if (!HttpMethods.IsPost(context.Request.Method) || context.Request.Path != "/api/spxml/CallMethod" ||
-            context.Request.ContentType != "application/soap+xml; charset=UTF-8")
-            throw new InvalidOperationException("Expected a translated RPC request");
-        Context.BeginHttpRequest();
-        try
-        {
-            Thread.CurrentPrincipal = null;
-            await Context.ProcessHttpRequestAsync();
-        }
-        finally { Context.EndHttpRequest(); }
-    }
-
     public override IChangeToken GetChangeToken() => new CancellationChangeToken(CancellationToken.None);
 
-    internal static void Install(RequestDelegate handler, RequestDelegate rpc)
+    internal static void Install(RequestDelegate handler, RequestDelegate rejectLegacyRpc)
     {
         if (!OperatingSystem.IsLinux() ||
             typeof(Middleware).Module.ModuleVersionId.ToString("D") != "a43ed2b2-82ae-4951-9ef4-b8b3bd5196b4" ||
@@ -65,7 +49,7 @@ internal sealed class HotRegistration(RequestDelegate handler, RequestDelegate r
         var live = (CompositeEndpointDataSource)Field(Property(lifetime, "Cache"), "_dataSource");
         var rebuild = live.GetType().GetMethod("HandleChange", Instance, [typeof(bool)])!
             .CreateDelegate<Action<bool>>(live);
-        var source = new HotRegistration(handler, rpc);
+        var source = new HotRegistration(handler, rejectLegacyRpc);
         lock (Field(live, "_lock"))
         {
             var sources = (ICollection<EndpointDataSource>)live.DataSources;

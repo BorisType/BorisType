@@ -1,13 +1,11 @@
+import { ResourceQueue } from "./resource-queue.js";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { WshcmDispatchError } from "../exceptions.js";
-import { buildScript } from "./load.js";
 import { WshcmObjectError, type WshcmObjectErrorDetails } from "./object-error.js";
 import { objectIdSchema } from "./object-id.js";
 import type { WshcmEvaluator } from "./types.js";
 
-const template = readFileSync(new URL("../../resources/custom-field-definitions.bs", import.meta.url), "utf8");
 const registryBytes = 512 * 1024;
 const definitionBytes = 256 * 1024;
 const requestBytes = 2 * 1024 * 1024;
@@ -244,16 +242,10 @@ function snapshotKey(scope: CustomFieldScope, revision: string) {
 
 /** Configured definitions live in one shared native document. Object values use WshcmObjects. */
 export class WshcmCustomFieldDefinitions {
-  private tail: Promise<unknown> = Promise.resolve();
+  private readonly queue = new ResourceQueue();
   private readonly snapshots = new Map<string, Snapshot>();
 
   constructor(private readonly evaluator: WshcmEvaluator) {}
-
-  private run<T>(work: () => Promise<T>): Promise<T> {
-    const next = this.tail.then(work, work);
-    this.tail = next;
-    return next;
-  }
 
   private record(scope: CustomFieldScope, snapshot: Snapshot): string {
     const revision = createHash("sha256").update(snapshot.url).update("\0").update(snapshot.xml).digest("hex");
@@ -278,11 +270,7 @@ export class WshcmCustomFieldDefinitions {
     const maySave = request.operation === "patch" && !request.dryRun;
     let wire: unknown;
     try {
-      wire = this.evaluator.directPlatformCall
-        ? await this.evaluator.directPlatformCall("custom-fields", request)
-        : await this.evaluator.eval(
-            buildScript(template + "\nreturn EncodeJson(EncodeJson(BtCustomFields(ParseJson('${request}'))));", { request: json }),
-          );
+      wire = await this.evaluator.directPlatformCall("custom-fields", request);
     } catch (cause) {
       const unsent = cause instanceof WshcmDispatchError && !cause.dispatched;
       throw failure("TransportError", "Custom field request failed", "transport", maySave && !unsent ? "unknown" : "not_attempted", cause);
@@ -290,11 +278,9 @@ export class WshcmCustomFieldDefinitions {
 
     try {
       const maxDecoded = request.operation === "list" ? definitionBytes : (registryBytes + definitionBytes) * 2;
-      if (typeof wire !== "string" || Buffer.byteLength(wire, "utf8") > maxDecoded * 6 + 2) throw new Error("Invalid native carrier");
-      const payload: unknown = this.evaluator.directPlatformCall ? wire : JSON.parse(wire);
-      if (typeof payload !== "string" || !payload.isWellFormed() || Buffer.byteLength(payload, "utf8") > maxDecoded)
+      if (typeof wire !== "string" || !wire.isWellFormed() || Buffer.byteLength(wire, "utf8") > maxDecoded)
         throw new Error("Invalid native envelope");
-      const value: unknown = JSON.parse(payload);
+      const value: unknown = JSON.parse(wire);
       const failed = errorResponse.safeParse(value);
       if (failed.success)
         throw new WshcmObjectError({ phase: failed.data.phase, writeStatus: failed.data.writeStatus, error: failed.data.error });
@@ -332,7 +318,7 @@ export class WshcmCustomFieldDefinitions {
 
   async list(input: ListCustomFieldTemplatesInput): Promise<CustomFieldTemplateList> {
     const { objectType, offset = 0, limit = 50 } = listInput.parse(input);
-    return this.run(() =>
+    return this.queue.run([objectType], () =>
       this.invoke({ operation: "list", objectType, offset, limit }, (value) => {
         const { listing } = listResponse.parse(value);
         const expectedSize = Math.min(limit, Math.max(0, listing.total - offset));
@@ -351,7 +337,7 @@ export class WshcmCustomFieldDefinitions {
 
   async get(input: GetCustomFieldDefinitionsInput): Promise<CustomFieldDefinitions> {
     const { scope } = getInput.parse(input);
-    return this.run(async () => {
+    return this.queue.run([scope.objectType], async () => {
       const { snapshot, definition } = await this.invokeDefinition({ operation: "get", scope });
       return { ...definition, scope, revision: this.record(scope, snapshot) };
     });
@@ -359,7 +345,7 @@ export class WshcmCustomFieldDefinitions {
 
   async patch(input: PatchCustomFieldDefinitionsInput): Promise<CustomFieldPatchResult> {
     const { revision, ...args } = customFieldSchemas.patch.parse(input);
-    return this.run(async () => {
+    return this.queue.run(null, async () => {
       const key = snapshotKey(args.scope, revision);
       const expected = this.snapshots.get(key);
       if (!expected) throw failure("ReadRequired", "Read this custom field scope in this SDK instance first", "input", "not_attempted");

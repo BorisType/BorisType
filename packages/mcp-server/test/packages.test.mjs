@@ -112,8 +112,8 @@ test("lost acknowledgement preserves operationId/unknown and exposes the native 
   const p = packagePlatform();
   let lose = true;
   const client = await connect(t, {
-    eval: async (code) => {
-      const value = await p.evaluator.eval(code);
+    directPlatformCall: async (route, input) => {
+      const value = await p.evaluator.directPlatformCall(route, input);
       if (lose) {
         lose = false;
         throw Error("lost acknowledgement");
@@ -296,9 +296,9 @@ for (const loseAck of [false, true])
       const client = await connect(
         t,
         {
-          eval: async (code) => {
-            const wire = await p.evaluator.eval(code);
-            const body = JSON.parse(JSON.parse(wire)).body;
+          directPlatformCall: async (route, input) => {
+            const wire = await p.evaluator.directPlatformCall(route, input);
+            const body = JSON.parse(wire).body;
             if (body?.phase === "downloaded" && !restricted) {
               restricted = join(taskTmp, (await readdir(taskTmp))[0]);
               await chmod(restricted, 0o500);

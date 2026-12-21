@@ -1,3 +1,4 @@
+import { readNativeText } from "../../../ws-client/test/helpers/native-text.mjs";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { test } from "node:test";
@@ -23,23 +24,13 @@ test("custom field definitions work through stdio and preserve the shared regist
   const common = { objectType: "subdivision" };
   const { client, transport } = stand.createClient();
   const hcm = new WshcmClient({
-    transport: "soap",
+    transportInstall: "manual",
     host: stand.host,
     port: 80,
     overHttps: false,
     username: process.env.WSHCM_E2E_USERNAME,
     password: process.env.WSHCM_E2E_PASSWORD,
   });
-  let ownedEvaluator;
-  const callMethod = hcm.callMethod.bind(hcm);
-  hcm.callMethod = (library, method, args, options) => {
-    if (library === "tools" && method === "put_url_text_server") {
-      const match = /^x-local:\/\/wt\/(unsafe_eval_[A-Za-z0-9]{32}\.bs)$/.exec(args[0]);
-      assert.ok(match && !inventory.includes(match[1]));
-      ownedEvaluator = match[1];
-    }
-    return callMethod(library, method, args, options);
-  };
   const evaluator = hcm.createEvaluator();
   const prelude = `
 var doc = OpenDoc(custom_templates.Doc.Url);
@@ -49,15 +40,17 @@ var item = root.request_type.items.GetOptChildByKey(id);
 var shared = root.subdivision.fields.GetOptChildByKey('${names.shared}');
 `;
   const run = async (code) => JSON.parse(JSON.parse(await evaluator.eval(prelude + code)));
-  const read = () =>
-    run(`
+  const read = async () => ({
+    xml: await readNativeText(evaluator, "root.Xml", prelude),
+    ...(await run(`
 var group = ArrayOptFirstElem(XQuery('for $g in groups return $g'));
-return EncodeJson(EncodeJson({xml:root.Xml,cacheMatches:root.Xml == custom_templates.Xml,
+return EncodeJson(EncodeJson({cacheMatches:root.Xml == custom_templates.Xml,
     hasTemplate:item != undefined,hasShared:shared != undefined,
     groupId:(group == undefined ? '' : StrInt(group.id.Value)),
     owner:OpenDoc(UrlFromDocID(id)).TopElem.Name,
     inUse:ArrayOptFirstElem(XQuery('for $e in requests where $e/request_type_id = ' + StrInt(id) + ' return $e')) != undefined}));
-`);
+`)),
+  });
   let baseline;
   t.after(async () => {
     try {
@@ -86,24 +79,20 @@ if (item != undefined) {
 }
 if (changed) ms_tools.save_cached_doc(doc);
 var fresh = OpenDoc(doc.Url).TopElem;
-return EncodeJson(EncodeJson({xml:fresh.Xml,cacheMatches:fresh.Xml == custom_templates.Xml}));
+return EncodeJson(EncodeJson({cacheMatches:fresh.Xml == custom_templates.Xml}));
 `);
           assert.equal(restored.cacheMatches, true);
+          restored.xml = await readNativeText(evaluator, "root.Xml", prelude);
           assert.ok(restored.xml === baseline.xml, "cleanup must restore the exact original registry");
           t.diagnostic("Registry restored byte for byte, SHA-256 " + createHash("sha256").update(restored.xml).digest("hex"));
         }
       } finally {
-        try {
-          if (ownedEvaluator) await evaluator.close();
-        } finally {
-          if (ownedEvaluator && stand.evaluators().includes(ownedEvaluator)) stand.removeEvaluator(ownedEvaluator);
-        }
+        await evaluator.close();
         assert.deepEqual(stand.evaluators(), inventory);
       }
     }
   });
 
-  await hcm.initialize();
   await evaluator.initialize();
   const original = await read();
   assert.equal(original.cacheMatches, true);
@@ -372,7 +361,7 @@ return EncodeJson(EncodeJson(true));
   // Reproduce the intermediate state of save_cached_doc without forcing a storage write failure.
   const beforeFault = await read();
   const patchCache = `item.fields.GetChildByKey('${names.renamed}').comment = '${prefix}_cache_only';`;
-  const cacheOnly = await run(`${patchCache} return EncodeJson(EncodeJson(root.Xml));`);
+  const cacheOnly = await readNativeText(evaluator, "root.Xml", prelude + patchCache);
   assert.notEqual(cacheOnly, beforeFault.xml);
   try {
     await run(`

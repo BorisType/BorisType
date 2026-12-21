@@ -871,12 +871,7 @@ function BtCheckObjectRevision(req, formUrl, schemaXml, xml) {
 }
 
 // XML stays data. A by-ID mutation captures its baseline on this node.
-function BtObjectOperation(_obReq) {
-    if (_obReq.operation == 'copy_object') return BtCopyObject(_obReq.id);
-    return BtPrepareOrSaveObject(_obReq, false);
-}
-
-function BtPrepareOrSaveObject(_obReq, prepareOnly) {
+function BtPrepareObject(_obReq) {
     var _obPhase = 'read';
     var _obWriteStatus = 'not_attempted';
     var _obCode = 'PlatformError';
@@ -888,9 +883,7 @@ function BtPrepareOrSaveObject(_obReq, prepareOnly) {
     var _obXml;
     var _obNode;
     var _obField;
-    var _obSegment;
     var _obIndex;
-    var _obPathIndex;
     var fields = [];
     var _obCandidate;
     var _obMessage;
@@ -899,30 +892,18 @@ function BtPrepareOrSaveObject(_obReq, prepareOnly) {
     var byId = BtObjectOption(_obReq, 'byId') == true;
     var expected;
     try {
-        if (_obReq.operation == 'get_form') {
-            _obForm = FetchForm(_obReq.formUrl);
-            _obSchema = _obForm.TopElem.Xml;
-            _obCode = 'OutputLimit';
-            if (StrCharCount(_obSchema) > 262144) throw 'Form XML exceeds the output limit';
-            return {ok:true,formUrl:_obForm.Url,root:_obForm.TopElem.Name,xml:_obSchema};
-        }
-        if (_obReq.operation == 'get_object' || _obReq.mode == 'replace' || _obPatch) {
+        if (_obReq.mode == 'replace' || _obPatch) {
             _obId = _obReq.id;
             _obDoc = OpenDoc(UrlFromDocID(Int(_obId)));
             _obFormUrl = _obDoc.FormUrl;
         }
         else _obFormUrl = _obReq.formUrl;
         if (byId && !BtObjectFormUrlAllowed(_obFormUrl)) throw 'Expected a local document form';
-        if (prepareOnly && _obFormUrl != _obReq.formUrl) throw 'Object form differs from the admitted form';
+        if (_obFormUrl != _obReq.formUrl) throw 'Object form differs from the admitted form';
         _obForm = FetchForm(_obFormUrl);
         _obSchema = _obForm.TopElem.Xml;
         _obCode = 'OutputLimit';
         if ((_obPatch || byId ? StrLen(_obSchema) : StrCharCount(_obSchema)) > 262144) throw 'Form XML exceeds the output limit';
-        if (_obReq.operation == 'get_object') {
-            _obXml = _obDoc.TopElem.Xml;
-            if (StrCharCount(_obXml) > 262144) throw 'Object XML exceeds the output limit';
-            return {ok:true,id:StrInt(_obDoc.DocID),formUrl:_obFormUrl,root:_obDoc.TopElem.Name,xml:_obXml,schemaXml:_obSchema};
-        }
         _obPhase = 'validate';
         if (_obReq.mode == 'replace' || _obPatch) {
             _obCode = 'Conflict';
@@ -949,18 +930,10 @@ function BtPrepareOrSaveObject(_obReq, prepareOnly) {
         for (_obIndex = 0; _obIndex < ArrayCount(_obReq.nodes); _obIndex++) {
             _obNode = _obReq.nodes[_obIndex];
             _obField = _obForm.TopElem;
-            if (prepareOnly) {
-                if (_obIndex > 0) _obField = fields[_obNode.parentIndex].OptChild(_obNode.name);
-                if (_obField == undefined) throw 'Unknown XML field in input';
-                fields.push(_obField);
-                if (_obIndex > 0 && (_obField.IsTemp || _obField.SubType == 'binary')) throw 'Unsupported temporary or binary field';
-            } else {
-                for (_obPathIndex = 0; _obPathIndex < ArrayCount(_obNode.path); _obPathIndex++) {
-                    _obSegment = _obNode.path[_obPathIndex];
-                    _obField = _obField.OptChild(_obSegment);
-                    if (_obField == undefined) throw 'Unknown XML field in input';
-                }
-            }
+            if (_obIndex > 0) _obField = fields[_obNode.parentIndex].OptChild(_obNode.name);
+            if (_obField == undefined) throw 'Unknown XML field in input';
+            fields.push(_obField);
+            if (_obIndex > 0 && (_obField.IsTemp || _obField.SubType == 'binary')) throw 'Unsupported temporary or binary field';
             if (_obPatch && _obField.Type == '' && _obNode.hasText) throw 'Structure XML field contains text';
             if (_obField.IsMethod) throw 'XML input contains a method/property';
             if (_obNode.count > 1 && !_obField.IsMultiple) throw 'Repeated singleton XML field';
@@ -1003,24 +976,12 @@ function BtPrepareOrSaveObject(_obReq, prepareOnly) {
         if (_obPatch && (_obReq.dryRun || !_obChanged))
             return {ok:true,id:_obId,formUrl:_obFormUrl,root:_obReq.root,xml:_obXml,changed:_obChanged,dryRun:_obReq.dryRun,writeStatus:'not_attempted'};
         // Full replacement may round-trip the original platform audit data.
-        if ((prepareOnly || byId) && _obReq.mode == 'replace' && _obForm.TopElem.OptChild('doc_info') != undefined) {
+        if (_obReq.mode == 'replace' && _obForm.TopElem.OptChild('doc_info') != undefined) {
             if (BtObjectOption(_obReq, 'hasAudit') && _obCandidate.TopElem.doc_info.Xml != _obDoc.TopElem.doc_info.Xml)
                 throw 'doc_info is maintained by WebSoft';
             _obCandidate.TopElem.doc_info.AssignElem(_obDoc.TopElem.doc_info);
         }
-        if (prepareOnly) return {candidate:_obCandidate, id:_obId};
-        _obPhase = 'save';
-        _obCode = 'PlatformError';
-        _obWriteStatus = 'unknown';
-        _obCandidate.Save();
-        _obWriteStatus = 'saved';
-        _obPhase = 'readback';
-        _obDoc = OpenDoc(UrlFromDocID(Int(_obId)));
-        _obXml = _obDoc.TopElem.Xml;
-        _obCode = 'OutputLimit';
-        if ((_obPatch || byId ? StrLen(_obXml) : StrCharCount(_obXml)) > 262144) throw 'Saved object XML exceeds the output limit; reread independently';
-        if (_obPatch) return {ok:true,id:_obId,formUrl:_obDoc.FormUrl,root:_obDoc.TopElem.Name,xml:_obXml,changed:_obChanged,dryRun:false,writeStatus:'saved'};
-        return {ok:true,id:_obId,formUrl:_obDoc.FormUrl,root:_obDoc.TopElem.Name,xml:_obXml,writeStatus:'saved'};
+        return {candidate:_obCandidate, id:_obId};
     }
     catch (_obError) {
         _obMessage = String(_obError);
@@ -1063,13 +1024,13 @@ function BtCopyObject(sourceId) {
 }
 
 // LPE copy_web_mode saves the related templates and page inside the helper.
-function BtCopyPageType(sourceId, newCode, newName, direct) {
+function BtCopyPageType(sourceId, newCode, newName) {
     var phase = 'validate';
     var status = 'not_attempted';
     var code = 'AccessDenied';
     var id = '';
     try {
-        var userId = direct ? LdsCurUserID : tools.get_cur_user_id();
+        var userId = LdsCurUserID;
         if (userId == undefined || userId == 0) throw 'Missing authenticated employee';
         var employee = OpenDoc(UrlFromDocID(userId));
         if (employee.DocID != userId || employee.TopElem.Name != 'collaborator') throw 'Invalid authenticated employee';
@@ -1115,10 +1076,6 @@ function BtCopyPageType(sourceId, newCode, newName, direct) {
     }
 }
 
-function BtDeleteObject(req) {
-    return BtDeleteObjectOfType(req, null);
-}
-
 function BtDeleteObjectOfType(req, root) {
     var phase = 'read';
     var code = 'PlatformError';
@@ -1131,7 +1088,7 @@ function BtDeleteObjectOfType(req, root) {
         doc = OpenDoc(url);
         phase = 'validate';
         code = 'Conflict';
-        if (StrInt(doc.DocID) != req.id || (root != null && doc.TopElem.Name != root))
+        if (StrInt(doc.DocID) != req.id || doc.TopElem.Name != root)
             throw 'Document identity or form mismatch';
         if (BtObjectOption(req, 'byId') == true) {
             var admittedForm = BtObjectOption(req, 'formUrl');
@@ -1518,7 +1475,7 @@ function BtPrepareHttpMutation(metadata, root, xml, expectedXml, expectedSchema)
                 req.hasAudit = true;
             }
         }
-        var prepared = BtPrepareOrSaveObject(req, true);
+        var prepared = BtPrepareObject(req);
         if (prepared.HasProperty('candidate')) return {needsSave:true,candidate:prepared.candidate,id:prepared.id};
         return {needsSave:false,receipt:EncodeJson(prepared)};
     } catch (err) {
@@ -1539,5 +1496,7 @@ function BtCopyHttpObject(id) {
 }
 
 function BtCopyHttpPageType(id, code, name) {
-    return EncodeJson(BtCopyPageType(id, code, name, true));
+    return EncodeJson(BtCopyPageType(id, code, name));
 }
+
+function BtInitialize() { return 'objects.bs'; }

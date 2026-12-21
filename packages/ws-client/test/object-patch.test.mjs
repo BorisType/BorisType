@@ -1,3 +1,4 @@
+import { objectResponse } from "./helpers/object-platform.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -153,55 +154,57 @@ function platformFixture(extra = {}) {
   }
   Object.defineProperty(form, "Xml", { get: () => platform.schemaXml ?? "<form/>" });
   const api = new WshcmApi({
-    async eval(code) {
-      platform.dispatches++;
-      const context = {
-        OpenDoc() {
-          platform.opens++;
-          platform.beforeOpen?.(platform.opens, data);
-          if (platform.missing || platform.opens === platform.failOpen) throw Error("unavailable");
-          return doc(data);
-        },
-        FetchForm: () => ({ Url: formUrl, TopElem: form }),
-        OpenNewDoc: () => doc({}),
-        UrlFromDocID: String,
-        Int: BigInt,
-        StrInt: (x) => BigInt.asUintN(64, BigInt(x)).toString(),
-        StrSignedInt: String,
-        Trim: (s) => s.trim(),
-        Real: Number,
-        OptReal: (x) => Number(x),
-        OptDate: (x) => new Date(x + "Z"),
-        StrXmlDate: (x) => x.toISOString().replace(".000Z", "+00:00"),
-        StrBegins: (s, prefix) => s.startsWith(prefix),
-        StrEnds: (s, suffix) => s.endsWith(suffix),
-        StrContains: (s, part) => s.includes(part),
-        StrRangePos: (s, from, to) => s.slice(from, to),
-        SHA256: (s) => createHash("sha256").update(s).digest(),
-        HexData: (data) => data.toString("hex"),
-        StrLowerCase: (s) => s.toLowerCase(),
-        StrCharCount: (s) => s.length,
-        StrLen: (s) => Buffer.byteLength(s),
-        StrOptSubStrPos: (s, sub) => s.indexOf(sub),
-        StrLeftCharRange: (s, n) => s.slice(0, n),
-        ArrayCount: (a) => a.children?.length ?? a.length,
-        CreateElemByFormElem: (f) => new Elem(f),
-        ParseJson: JSON.parse,
-        EncodeJson: JSON.stringify,
-        DataType: (x) =>
-          x === null ? "null" : x instanceof Date ? "date" : typeof x === "bigint" ? "integer" : typeof x === "number" ? "real" : typeof x,
-      };
-      const wire = runInNewContext("(function(){" + code + "})()", context);
-      if (platform.loseAck) throw Error("connection lost");
-      if (platform.response) return JSON.stringify(JSON.stringify(platform.response));
-      if (platform.badAck) {
-        const ack = JSON.parse(JSON.parse(wire));
-        delete ack.xml;
-        return JSON.stringify(JSON.stringify(ack));
-      }
-      return wire;
-    },
+    directObjectRead: request,
+    directPlatformCall: request,
   });
+  async function request(_route, input) {
+    platform.dispatches++;
+    const context = {
+      OpenDoc() {
+        platform.opens++;
+        platform.beforeOpen?.(platform.opens, data);
+        if (platform.missing || platform.opens === platform.failOpen) throw Error("unavailable");
+        return doc(data);
+      },
+      FetchForm: () => ({ Url: formUrl, TopElem: form }),
+      OpenNewDoc: () => doc({}),
+      UrlFromDocID: String,
+      Int: BigInt,
+      StrInt: (x) => BigInt.asUintN(64, BigInt(x)).toString(),
+      StrSignedInt: String,
+      Trim: (s) => s.trim(),
+      Real: Number,
+      OptReal: (x) => Number(x),
+      OptDate: (x) => new Date(x + "Z"),
+      StrXmlDate: (x) => x.toISOString().replace(".000Z", "+00:00"),
+      StrBegins: (s, prefix) => s.startsWith(prefix),
+      StrEnds: (s, suffix) => s.endsWith(suffix),
+      StrContains: (s, part) => s.includes(part),
+      StrRangePos: (s, from, to) => s.slice(from, to),
+      SHA256: (s) => createHash("sha256").update(s).digest(),
+      HexData: (data) => data.toString("hex"),
+      StrLowerCase: (s) => s.toLowerCase(),
+      StrCharCount: (s) => s.length,
+      StrLen: (s) => Buffer.byteLength(s),
+      StrOptSubStrPos: (s, sub) => s.indexOf(sub),
+      StrLeftCharRange: (s, n) => s.slice(0, n),
+      ArrayCount: (a) => a.children?.length ?? a.length,
+      CreateElemByFormElem: (f) => new Elem(f),
+      ParseJson: JSON.parse,
+      EncodeJson: JSON.stringify,
+      DataType: (x) =>
+        x === null ? "null" : x instanceof Date ? "date" : typeof x === "bigint" ? "integer" : typeof x === "number" ? "real" : typeof x,
+    };
+    const wire = objectResponse({ formUrl, ...input }, context);
+    if (platform.loseAck) throw Error("connection lost");
+    if (platform.response) return JSON.stringify(platform.response);
+    if (platform.badAck) {
+      const ack = JSON.parse(wire);
+      delete ack.xml;
+      return JSON.stringify(ack);
+    }
+    return wire;
+  }
   const patch = async (body, opts = {}) =>
     api.objects.patch({ id, readToken: (await api.objects.get({ id })).readToken, xml: "<probe>" + body + "</probe>", ...opts });
   return { api, platform, patch };

@@ -5,8 +5,18 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/BorisType.RuntimeBootstrap/ArtifactStore.cs" Link="ArtifactStore.cs" />
+    <Compile Include="../../src/BorisType.RuntimeBootstrap/Contracts.cs" Link="Contracts.cs" />
+    <Compile Include="../../probes/HttpMapping/Loader/GenerationStore.cs" Link="GenerationStore.cs" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Compile Include="../../probes/HttpMapping/Loader/Dispatcher.cs" Link="Dispatcher.cs" />
+    <Compile Include="../../probes/HttpMapping/Cli/ScriptWarmup.cs" Link="ScriptWarmup.cs" />
+    <Compile Include="../../probes/HttpMapping/Cli/Uploads.cs" Link="Uploads.cs" />
+    <Compile Include="../../probes/HttpMapping/Cli/TransferFiles.cs" Link="TransferFiles.cs" />
+    <Compile Include="../../probes/HttpMapping/Cli/TransportRelease.cs" Link="TransportRelease.cs" />
+    <Compile Include="../../probes/HttpMapping/Loader/ResourceGate.cs" Link="ResourceGate.cs" />
+    <Compile Include="../../probes/HttpMapping/Cli/RequestKeys.cs" Link="RequestKeys.cs" />
+    <Compile Include="../../probes/HttpMapping/Cli/PackageArguments.cs" Link="PackageArguments.cs" />
     <Compile Include="../../src/BorisType.RuntimeBootstrap/TransportManifest.cs" Link="TransportManifest.cs" />
     <Compile Remove="Fixtures/**/*.cs" />
     <Content Include="../../../ws-client/resources/kestrel/**/*" Link="kestrel/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
@@ -16,16 +26,8 @@
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
     <ProjectReference Include="../../src/BorisType.RuntimeBootstrap/BorisType.RuntimeBootstrap.csproj" />
     <ProjectReference Include="Fixtures/CliV1/CliV1.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="Fixtures/V1/V1.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="Fixtures/V2/V2.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="Fixtures/V1Alt/V1Alt.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="Fixtures/UnknownApi/UnknownApi.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
   <Target Name="CopyRuntimeFixtures" AfterTargets="Build">
     <Copy SourceFiles="Fixtures/CliV1/bin/$(Configuration)/net9.0/BorisType.CliTransport.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.dll" DestinationFolder="$(OutDir)fixtures/other-generation" />
-    <Copy SourceFiles="Fixtures/V1/bin/$(Configuration)/net9.0/BorisType.RuntimeFixture.dll" DestinationFolder="$(OutDir)fixtures/v1" />
-    <Copy SourceFiles="Fixtures/V2/bin/$(Configuration)/net9.0/BorisType.RuntimeFixture.dll" DestinationFolder="$(OutDir)fixtures/v2" />
-    <Copy SourceFiles="Fixtures/V1Alt/bin/$(Configuration)/net9.0/BorisType.RuntimeFixture.dll" DestinationFolder="$(OutDir)fixtures/v1-alt" />
-    <Copy SourceFiles="Fixtures/UnknownApi/bin/$(Configuration)/net9.0/BorisType.RuntimeFixture.dll" DestinationFolder="$(OutDir)fixtures/unknown-api" />
   </Target>
 </Project>

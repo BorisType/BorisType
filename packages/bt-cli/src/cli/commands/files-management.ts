@@ -1,7 +1,7 @@
 import { type Command } from "commander";
 import { fileTextSchemas, wshcmSchemas, type WshcmApi } from "@boristype/ws-client";
 import type { PushCommandOptions } from "../../core/pushing/types";
-import { jsonOutput, readJsonOption, readUtf8, withPlatformApi } from "./platform";
+import { kestrelApi, jsonOutput, readJsonOption, readUtf8 } from "./platform";
 
 const schemas = wshcmSchemas.files;
 type Options = PushCommandOptions & { json?: boolean };
@@ -11,8 +11,7 @@ type SearchInput = Parameters<WshcmApi["files"]["search"]>[0];
 export function registerFileManagement(files: Command, remoteOptions: (command: Command) => Command) {
   const command = (name: string, description: string) =>
     remoteOptions(files.command(name).description(description)).option("--json", "Print structured JSON");
-  const run = <T>(options: Options, action: (files: WshcmApi["files"]) => Promise<T>) =>
-    withPlatformApi({ ...files.opts(), ...options }, (api) => action(api.files), "files");
+  const fileApi = (options: Options) => kestrelApi({ ...files.opts(), ...options }).files;
   const ifMatch = (cmd: Command) =>
     cmd.option("--if-match <sha256>", "Require the original byte hash reported by files read --json", (value) =>
       fileTextSchemas.edit.shape.expectedSha256.unwrap().parse(value),
@@ -23,7 +22,7 @@ export function registerFileManagement(files: Command, remoteOptions: (command: 
     .option("--end-line <n>", "Last line to include", Number)
     .action(async (path: string, options: Options & { startLine?: number; endLine?: number }) => {
       const input = fileTextSchemas.read.parse({ path, startLine: options.startLine, endLine: options.endLine });
-      const result = await run(options, (fs) => fs.readText(input));
+      const result = await fileApi(options).readText(input);
       if (options.json) console.log(jsonOutput(result));
       else process.stdout.write(result.content);
     });
@@ -33,13 +32,14 @@ export function registerFileManagement(files: Command, remoteOptions: (command: 
     .option("--overwrite", "Replace an existing text file")
     .action(async (path: string, options: TextOptions & { from: string; overwrite?: boolean }) => {
       if (options.ifMatch && !options.overwrite) throw new Error("--if-match for files write requires --overwrite");
+      const api = fileApi(options);
       const input = fileTextSchemas.write.parse({
         path,
         content: await readUtf8(options.from),
         mode: options.overwrite ? "overwrite" : "create",
         expectedSha256: options.ifMatch,
       });
-      const result = await run(options, (fs) => fs.writeText(input));
+      const result = await api.writeText(input);
       console.log(options.json ? jsonOutput(result) : `Wrote ${result.bytesWritten} bytes to ${path} (SHA-256 ${result.sha256})`);
     });
 
@@ -47,44 +47,45 @@ export function registerFileManagement(files: Command, remoteOptions: (command: 
     .requiredOption("--edits <json>", 'JSON array of {"oldText":"...","newText":"..."}, or - for stdin')
     .option("--dry-run", "Preview the edited text")
     .action(async (path: string, options: TextOptions & { edits: string; dryRun?: boolean }) => {
+      const api = fileApi(options);
       const input = fileTextSchemas.edit.parse({
         path,
         edits: await readJsonOption(options.edits, "--edits"),
         expectedSha256: options.ifMatch,
         dryRun: options.dryRun,
       });
-      const result = await run(options, (fs) => fs.editText(input));
+      const result = await api.editText(input);
       if (options.json) return console.log(jsonOutput(result));
       console.log(`${path} — ${result.status}, ${result.editsCount} edit(s), SHA-256 ${result.sha256}`);
       if (result.content !== undefined) process.stdout.write(result.content);
     });
 
   command("list <url>", "List immediate directory entries").action(async (path: string, options: Options) => {
-    const result = await run(options, (fs) => fs.list({ path }));
+    const result = await fileApi(options).list({ path });
     if (options.json) return console.log(jsonOutput(result));
     for (const entry of result.entries) console.log(entry.name + (entry.isSymbolicLink ? "@" : entry.isDirectory ? "/" : ""));
   });
 
   command("info <url>", "Read file or directory metadata").action(async (path: string, options: Options) => {
-    const result = await run(options, (fs) => fs.info({ path }));
+    const result = await fileApi(options).info({ path });
     if (options.json) return console.log(jsonOutput(result));
     console.log(`${result.name} — ${result.isDirectory ? "directory" : result.sizeBytes + " bytes"}, modified ${result.modifiedUtc}`);
   });
 
   command("mkdir <url>", "Create a directory and missing parents").action(async (path: string, options: Options) => {
-    const result = await run(options, (fs) => fs.mkdir({ path }));
+    const result = await fileApi(options).mkdir({ path });
     console.log(options.json ? jsonOutput(result) : `${result.created ? "Created" : "Already exists"} ${path}`);
   });
 
   command("move <from> <to>", "Move a file to an unused destination").action(
     async (source: string, destination: string, options: Options) => {
-      const result = await run(options, (fs) => fs.move({ source, destination }));
+      const result = await fileApi(options).move({ source, destination });
       console.log(options.json ? jsonOutput(result) : `Moved ${source} to ${destination}`);
     },
   );
 
   command("delete <url>", "Delete a single physical file").action(async (path: string, options: Options) => {
-    const result = await run(options, (fs) => fs.delete({ path }));
+    const result = await fileApi(options).delete({ path });
     console.log(options.json ? jsonOutput(result) : `Deleted ${path}`);
   });
 
@@ -118,7 +119,7 @@ export function registerFileManagement(files: Command, remoteOptions: (command: 
         maxLineLength,
         timeoutMs,
       });
-      const result = await run(options, (fs) => fs.search(input));
+      const result = await fileApi(options).search(input);
       if (options.json) return console.log(jsonOutput(result));
       for (const hit of result.matches)
         console.log(hit.line === undefined ? hit.path : `${hit.path}:${hit.line}:${hit.column}\t${hit.text}`);

@@ -1,10 +1,8 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { z } from "zod";
-import { buildScript } from "./load.js";
+import { WshcmDispatchError } from "../exceptions.js";
 import type { WshcmEvaluator } from "./types.js";
 
-const source = readFileSync(new URL("../../resources/resource-inspect.bs", import.meta.url), "utf8");
 export const resourceInput = z.strictObject({
   url: z
     .string()
@@ -38,11 +36,10 @@ function describe(value: z.output<typeof side>, includeContent: boolean) {
     : { ...metadata, encoding: "base64" as const, content: value.data };
 }
 
-export async function inspectResource(e: WshcmEvaluator, input: z.input<typeof resourceInput>) {
+export async function inspectResource(e: Pick<WshcmEvaluator, "directPlatformCall">, input: z.input<typeof resourceInput>) {
   const { url, includeContent } = resourceInput.parse(input);
-  const wire = e.directPlatformCall
-    ? await e.directPlatformCall("resources/inspect", { url })
-    : await e.eval(buildScript(source + "\nreturn BtInspectResource('${url}');", { url }));
+  if (!e.directPlatformCall) throw new WshcmDispatchError("WshcmApi.inspectResource requires Kestrel. Select transport: 'kestrel'.", false);
+  const wire = await e.directPlatformCall("resources/inspect", { url });
   if (typeof wire !== "string") throw new Error("Invalid resource response");
   const { node, logical, physical } = response.parse(JSON.parse(wire));
   return {

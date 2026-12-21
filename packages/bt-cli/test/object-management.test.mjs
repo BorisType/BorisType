@@ -1,14 +1,13 @@
+import { kestrelServer } from "./kestrel-server.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { XMLParser } from "fast-xml-parser";
 
 const cli = fileURLToPath(new URL("../build/index.js", import.meta.url));
 const id = "18446744073709551613";
@@ -24,29 +23,16 @@ async function fixture(t, handle, group = "objects") {
   const dir = await mkdtemp(join(tmpdir(), "btc-object-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const requests = [];
-  const parser = new XMLParser({ htmlEntities: true, trimValues: false, parseTagValue: false });
-  const server = createServer(async (req, res) => {
-    if (req.method === "GET") return res.end();
-    let body = "";
-    for await (const chunk of req) body += chunk;
-    const call = parser.parse(body)["soap:Envelope"]["soap:Body"].CallMethod;
-    if (call.MethodName !== "execute") return res.end('<ResultData><Result VALUE-TYPE="bool">1</Result></ResultData>');
-    // The SDK embeds a serialized data argument into each fixed object operation.
-    const arg = call.ArgData["arg-0"].match(/(?:ParseJson|BtReadRegistryPage|BtObjectLinks)\('(\{.+\})'\)\)*;\s*$/m)?.[1];
-    if (!arg) return res.writeHead(400).end();
-    const input = JSON.parse(JSON.parse('"' + arg.replaceAll("\\'", "'") + '"'));
+  const server = kestrelServer((input) => {
     requests.push(input);
-    const reply = handle(input);
-    if (!reply) return res.destroy();
-    const wire = JSON.stringify(JSON.stringify(reply)).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-    res.end('<ResultData><Result VALUE-TYPE="string">' + wire + "</Result></ResultData>");
+    return handle(input);
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   t.after(() => new Promise((done) => server.close(done)));
   const run = (...args) =>
     promisify(execFile)(
       process.execPath,
-      [cli, group, ...args, "--transport", "soap", "--host", "127.0.0.1", "--port", String(server.address().port)],
+      [cli, group, ...args, "--transport", "kestrel", "--host", "127.0.0.1", "--port", String(server.address().port)],
       { cwd: dir },
     );
   return { run, dir, requests, port: server.address().port };
@@ -93,7 +79,7 @@ test("object mutations send one operation by ID and let the node enforce the opt
   const savedXml = "<cost_center><name>Юг</name></cost_center>";
   const { run, requests, dir } = await fixture(t, (input) => {
     if (input.operation === "get_object") return snapshot;
-    const trash = !input.operation;
+    const trash = input.mode === "trash";
     if (input.ifMatch && input.ifMatch !== revision)
       return {
         ok: false,
@@ -104,7 +90,7 @@ test("object mutations send one operation by ID and let the node enforce the opt
       };
     if (trash) return { ok: true, id, mode: "trash", deleteStatus: "deleted" };
     const saved = { ok: true, id, formUrl, root: "cost_center", xml: savedXml, writeStatus: "saved" };
-    return input.operation === "patch_object"
+    return input.mode === "patch"
       ? { ...saved, dryRun: input.dryRun, changed: true, writeStatus: input.dryRun ? "not_attempted" : "saved" }
       : saved;
   });
@@ -128,19 +114,19 @@ test("object mutations send one operation by ID and let the node enforce the opt
   }
   assert.deepEqual(JSON.parse((await run("trash", id, "--json")).stdout), { id, mode: "trash", deleteStatus: "deleted" });
   assert.deepEqual(
-    requests.map((r) => [r.operation ?? "trash", r.id, r.byId, r.ifMatch]),
+    requests.map((r) => [r.mode, r.id, r.ifMatch]),
     [
-      ["patch_object", id, true, revision],
-      ["save_object", id, true, undefined],
-      ["patch_object", id, true, stale],
-      ["save_object", id, true, stale],
-      ["trash", id, true, stale],
-      ["trash", id, true, undefined],
+      ["patch", id, revision],
+      ["replace", id, undefined],
+      ["patch", id, stale],
+      ["replace", id, stale],
+      ["trash", id, stale],
+      ["trash", id, undefined],
     ],
   );
   for (const req of requests) {
     assert.ok(!("expected" in req || "readToken" in req || "schemaXml" in req));
-    if (req.operation) assert.equal(req.xml, inputXml);
+    if (req.mode !== "trash") assert.equal(req.xml, inputXml);
   }
   const created = await run("create", "--from", "input.xml", "--form", formUrl);
   assert.match(created.stdout, new RegExp(id));
@@ -156,8 +142,8 @@ test("objects copy prints the fresh decimal ID and accepts only the source ID", 
   assert.equal((await run("copy", id)).stdout.trimEnd(), ids[0]);
   assert.deepEqual(JSON.parse((await run("copy", id, "--json")).stdout), { id: ids[1] });
   assert.deepEqual(requests, [
-    { operation: "copy_object", id },
-    { operation: "copy_object", id },
+    { mode: "copy", id },
+    { mode: "copy", id },
   ]);
 });
 
@@ -170,8 +156,8 @@ test("page-types copy sends one LPE operation and prints the new page ID", async
   await assert.rejects(run("copy", id), /--code/);
   await assert.rejects(run("copy", id, "--code", "bad code"));
   assert.deepEqual(requests, [
-    { operation: "copy_page_type", id, code: "course-2" },
-    { operation: "copy_page_type", id, code: "course-3", name },
+    { mode: "copy_page_type", id, code: "course-2" },
+    { mode: "copy_page_type", id, code: "course-3", name },
   ]);
 });
 
@@ -201,8 +187,15 @@ test("types and data-types preserve paging, catalog forms, and both sides of a r
   );
   assert.equal(data.items[0].id, id);
   assert.deepEqual(requests, [
-    { offset: 2, limit: 1, kind: "catalog", objectType: "cost_center" },
-    { offset: 0, limit: 100, objectType: "", primaryObjectType: "collaborator", secondaryObjectType: "cost_center" },
+    { operation: "list_types", offset: 2, limit: 1, kind: "catalog", objectType: "cost_center" },
+    {
+      operation: "list_data_types",
+      offset: 0,
+      limit: 100,
+      objectType: "",
+      primaryObjectType: "collaborator",
+      secondaryObjectType: "cost_center",
+    },
   ]);
 });
 
@@ -227,7 +220,7 @@ test("objects pull creates a guarded project declaration at the exact decimal ID
 test("objects diff reads the matching ID on both endpoints without issuing writes", async (t) => {
   const source = await fixture(t, () => ({ ...snapshot, schemaXml: "<cost_center/>" }));
   const other = await fixture(t, () => ({ ...snapshot, xml: xml.replace("Север", "Юг"), schemaXml: "<cost_center/>" }));
-  await writeFile(join(other.dir, "btconfig.properties"), "transport=soap\nhost=127.0.0.1\nport=" + other.port + "\n");
+  await writeFile(join(other.dir, "btconfig.properties"), "transport=kestrel\nhost=127.0.0.1\nport=" + other.port + "\n");
   const p = JSON.parse((await source.run("diff", id, "--against", other.dir, "--json")).stdout);
   assert.deepEqual(p.changes, [{ kind: "changed", path: "name", before: "Север", after: "Юг" }]);
   for (const f of [source, other]) assert.deepEqual(f.requests, [{ id, operation: "get_object" }]);

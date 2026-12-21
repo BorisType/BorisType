@@ -1,6 +1,4 @@
 import { inspectResource, type ResourceInspection } from "./resources.js";
-import { WshcmRuntimeError } from "./runtime/contracts.js";
-import { WshcmRuntime, type WshcmRuntimeOptions } from "./runtime/runtime.js";
 import type { z } from "zod";
 import { WshcmCache } from "./cache.js";
 import { WshcmLogs } from "./logs.js";
@@ -26,26 +24,17 @@ export class WshcmApi {
   readonly pageTypes: WshcmPageTypes;
   readonly customFields: WshcmCustomFieldDefinitions;
   readonly packages: WshcmPackages;
-  readonly runtime: WshcmRuntime;
 
   constructor(
     private readonly evaluator: WshcmEvaluator,
-    runtimeOptions: WshcmRuntimeOptions = {},
-    localOptions: WshcmPackageOptions = {},
+    options: WshcmPackageOptions = {},
+    // Older clients pass local settings as the third argument after an empty runtime options object.
+    legacyLocalOptions?: WshcmPackageOptions,
   ) {
-    this.runtime = new WshcmRuntime(evaluator, runtimeOptions);
+    const localOptions = legacyLocalOptions ?? options;
     this.cache = new WshcmCache(evaluator);
     this.logs = new WshcmLogs(evaluator);
-    this.files = new WshcmFiles({
-      directFileCall: evaluator.directFileCall,
-      eval: async (code) => {
-        const status = await this.runtime.requireReady();
-        if (status.expected?.id !== "BorisType.FileSystem" || status.expected.apiVersion !== 2) {
-          throw new WshcmRuntimeError({ ...status, status: "blocked", reason: "UnexpectedComponent" });
-        }
-        return evaluator.eval(code);
-      },
-    });
+    this.files = new WshcmFiles(evaluator);
     this.objects = new WshcmObjects(evaluator, new TransferFiles(localOptions));
     this.pageTypes = new WshcmPageTypes(evaluator);
     this.customFields = new WshcmCustomFieldDefinitions(evaluator);

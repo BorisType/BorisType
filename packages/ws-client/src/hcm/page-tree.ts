@@ -1,12 +1,9 @@
-import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { objectIdSchema as id } from "./object-id.js";
-import { buildScript } from "./load.js";
 import { templateZones, vertical, horizontal, tabs, container } from "./template-links.js";
 import { findCycles } from "./object-links.js";
 import type { WshcmEvaluator } from "./types.js";
 
-const script = readFileSync(new URL("../../resources/page-tree.bs", import.meta.url), "utf8");
 const settings = z.array(z.strictObject({ name: z.string(), value: z.string(), type: z.string() })).max(512);
 const response = z.strictObject({
   id,
@@ -39,13 +36,7 @@ export const layouts = new Set([vertical, horizontal, tabs, container]);
 
 export type PageTree = Awaited<ReturnType<typeof readPageTree>>;
 export async function readPageTree(evaluator: WshcmEvaluator, key: string) {
-  const wire = evaluator.directObjectRead
-    ? await evaluator.directObjectRead("page_tree", { id: key })
-    : await evaluator.eval(
-        buildScript(script + "\nreturn EncodeJson(BtPageTree('${request}'));", { request: JSON.stringify({ id: key }) }),
-      );
-  if (typeof wire !== "string") throw new Error("Invalid page tree response");
-  const text = evaluator.directObjectRead ? wire : JSON.parse(wire);
+  const text = await evaluator.directObjectRead("page_tree", { id: key });
   if (typeof text !== "string" || Buffer.byteLength(text) > 512 * 1024) throw new Error("Page tree exceeds 512 KiB");
   const page = response.parse(JSON.parse(text));
   if (page.id !== key || new Set(page.blocks.map((b) => b.id)).size !== page.blocks.length)

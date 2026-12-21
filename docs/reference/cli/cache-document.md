@@ -2,6 +2,8 @@
 
 Проверить кеш документа на выбранной ноде. Для замены копии укажите `--refresh`. Флаг `--json` включает структурированный вывод.
 
+Требуется [Kestrel](../../guides/kestrel.md). Для проверки без установки используйте `btc transport status`.
+
 ```sh
 btc cache document 6873392342463553796 --json
 btc cache document 6873392342463553796 --refresh --json

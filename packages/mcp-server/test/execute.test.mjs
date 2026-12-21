@@ -4,7 +4,7 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { createServer } from "../build/index.js";
 
 async function connect(t, evaluate) {
-  const server = createServer({ evaluator: { eval: evaluate } });
+  const server = createServer({ evaluator: { directPlatformCall: async () => JSON.stringify(await evaluate()) } });
   const client = new Client({ name: "execute-test", version: "1" });
   const [a, b] = InMemoryTransport.createLinkedPair();
   t.after(async () => {
@@ -34,9 +34,9 @@ test("execute returns MCP JSON with safe/large integers and undefined", async (t
       ok: true,
       value: {
         entries: [
-          ['"small"', -7n],
-          ['"big"', -9007199254740993n],
-          ['"absent"', undefined],
+          ['"small"', { integer: "-7" }],
+          ['"big"', { integer: "-9007199254740993" }],
+          ['"absent"', { special: "undefined" }],
         ],
       },
     };
@@ -79,7 +79,7 @@ test("execute exposes timeout as unknown without retrying", async (t) => {
 });
 
 test("execute rejects nonfinite MCP values with a presentation error", async (t) => {
-  const client = await connect(t, async () => ({ ok: true, value: NaN }));
+  const client = await connect(t, async () => ({ ok: true, value: { special: "NaN" } }));
   const result = await client.callTool({ name: "wshcm_execute", arguments: { code: "return Real('NaN');" } });
   assert.equal(result.isError, true);
   const body = JSON.parse(result.content[0].text);

@@ -1,13 +1,16 @@
 {
   "name": "@boristype/ws-client",
   "version": "0.2.0-alpha.0",
-  "description": "Клиент WebSoft HCM для Node.js с поддержкой Kestrel и SOAP",
+  "description": "Клиент WebSoft HCM для Node.js через Kestrel",
   "type": "module",
   "main": "build/index.js",
   "types": "build/index.d.ts",
   "files": [
     "build",
-    "resources",
+    "resources/dotnet",
+    "resources/kestrel",
+    "resources/runtime-bootstrap.bs",
+    "resources/kestrel-stage.bs",
     "README.md"
   ],
   "scripts": {
@@ -35,7 +38,7 @@
   },
   "keywords": [
     "wshcm",
-    "soap",
+    "kestrel",
     "websoft",
     "hcm"
   ],

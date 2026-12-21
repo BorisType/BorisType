@@ -49,6 +49,52 @@ if (phase === "--stage" || phase === "--legacy") {
     changed: false,
   });
   console.log(phase, "Status and idempotent installation verified", live, runtime);
+} else if (phase === "--upgraded") {
+  assert.ok(process.argv[3], "Pass a built checkout for the previously installed v3 generation");
+  const old = await import(pathToFileURL(resolve(process.argv[3], "packages/ws-client/build/index.js")).href);
+  const { transportId } = await old.getBundledKestrelIdentity();
+  assert.match(transportId, /^[0-9a-f]{64}$/);
+  assert.notEqual(transportId, expected.transportId);
+  async function checkLoader() {
+    const { runtime } = await client.getTransportStatus();
+    assert.deepEqual(runtime.loader, { active: 4, installed: 4 });
+    assert.equal(runtime.registration, "startup");
+    assert.equal(runtime.restart, "none");
+    assert.ok(runtime.installed.includes(transportId));
+    assert.ok(!runtime.loaded.includes(transportId));
+    assert.ok(runtime.loaded.includes(expected.transportId));
+  }
+  await checkLoader();
+  const path = "x-local://data_local/bt-upgrade-" + randomUUID() + ".txt";
+  for (const route of ["status", "files"]) {
+    const write = route === "files";
+    const response = await fetch(base + "builds/" + transportId + "/" + route, {
+      method: write ? "POST" : "GET",
+      headers: { authorization, "content-type": "application/json" },
+      body: write ? JSON.stringify({ method: "WriteTextJson", path, options: { mode: "create", content: "unexpected" } }) : undefined,
+      redirect: "error",
+    });
+    await response.body?.cancel();
+    assert.equal(response.status, 409);
+    assert.equal(response.headers.get("X-BorisType-Error"), "incompatible-transport");
+    assert.equal(response.headers.get("X-BorisType-Dispatch"), "not-attempted");
+  }
+  const info = await client.createEvaluator().directFileCall("InfoJson", path, {});
+  assert.equal(info.error?.code, "FileNotFound");
+  const rpc = await fetch(base + "../spxml/CallMethod", {
+    method: "POST",
+    headers: { authorization, "content-type": "application/vnd.boristype.call.v1+json", "X-BorisType-Generation": transportId },
+    body: "{}",
+    redirect: "error",
+  });
+  await rpc.body?.cancel();
+  assert.equal(rpc.status, 404);
+  const previous = new old.WshcmClient(connection);
+  // The v3 SDK only accepts active and restart_required receipts.
+  await assert.rejects(previous.installKestrel(), (error) => error.issues?.some((issue) => issue.path[0] === "status"));
+  await assert.rejects(previous.initialize(), { statusCode: 409 });
+  await checkLoader();
+  console.log("Loader v4 rejected the installed v3 generation and its reactivation");
 } else if (phase === "--alongside") {
   assert.ok(process.argv[3], "Pass a second checkout with a different SDK generation and the same loader");
   const other = await import(pathToFileURL(resolve(process.argv[3], "packages/ws-client/build/index.js")).href);
@@ -79,4 +125,4 @@ if (phase === "--stage" || phase === "--legacy") {
     await upload("UploadCancel", path, { id });
   }
   console.log("Two generations served during a single isolated upload", expected, target);
-} else throw new Error("Use --hot, --stage, --legacy, --ready or --alongside <checkout>");
+} else throw new Error("Use --hot, --stage, --legacy, --ready, --upgraded <v3 checkout> or --alongside <checkout>");

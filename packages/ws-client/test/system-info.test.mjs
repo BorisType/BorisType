@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { runInNewContext } from "node:vm";
 import { WshcmApi } from "../build/index.js";
 import { systemReport, systemSummary } from "./fixtures/system-info.mjs";
 
@@ -8,17 +7,10 @@ function platform(report = systemReport) {
   let calls = 0;
   return {
     api: new WshcmApi({
-      eval: async (code) =>
-        runInNewContext(`(function () { ${code} })()`, {
-          EncodeJson: JSON.stringify,
-          tools_report: {
-            gather_system_info(...args) {
-              calls++;
-              assert.deepEqual(args, []);
-              return report;
-            },
-          },
-        }),
+      directSystemReport: async () => {
+        calls++;
+        return JSON.stringify(report);
+      },
     }),
     get calls() {
       return calls;
@@ -61,7 +53,7 @@ for (const input of [{ includeReport: "true" }, { includeReport: null }, { extra
   test(`SDK invalid systemInfo input never reaches the server: ${JSON.stringify(input)}`, async () => {
     let calls = 0;
     const api = new WshcmApi({
-      eval: async () => {
+      directSystemReport: async () => {
         calls++;
         return JSON.stringify(systemReport);
       },
@@ -75,7 +67,7 @@ for (const wire of [undefined, 42n, "not JSON", "null", "{}", '""', JSON.stringi
   test(`SDK systemInfo rejects malformed report carriers: ${String(wire)}`, async () => {
     let calls = 0;
     const api = new WshcmApi({
-      eval: async () => {
+      directSystemReport: async () => {
         calls++;
         return wire;
       },
@@ -88,7 +80,7 @@ for (const wire of [undefined, 42n, "not JSON", "null", "{}", '""', JSON.stringi
 test("SDK rejects oversized UTF-8 reports without returning a partial report or retrying", async () => {
   let calls = 0;
   const api = new WshcmApi({
-    eval: async () => {
+    directSystemReport: async () => {
       calls++;
       return JSON.stringify("中".repeat(90000));
     },
@@ -103,7 +95,7 @@ for (const includeReport of [false, true]) {
     assert.equal(Buffer.byteLength(report), 262144);
     let calls = 0;
     const api = new WshcmApi({
-      eval: async () => {
+      directSystemReport: async () => {
         calls++;
         return JSON.stringify(report);
       },
@@ -122,7 +114,7 @@ for (const includeReport of [false, true]) {
 test("SDK systemInfo propagates platform failure without retrying or preparing the file runtime", async () => {
   let calls = 0;
   const api = new WshcmApi({
-    eval: async () => {
+    directSystemReport: async () => {
       calls++;
       throw new Error("gather_system_info unavailable");
     },

@@ -1,4 +1,3 @@
-import { withReadyRuntime } from "./helpers/runtime-transport.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as sdk from "../build/index.js";
@@ -17,7 +16,11 @@ const slice = (partial = false) => ({
   endOffset: partial ? 1 : 2,
   totalLength: 2,
 });
-const evaluator = (body) => ({ eval: withReadyRuntime(async () => JSON.stringify(JSON.stringify(body))) });
+const evaluator = (body) => ({
+  directObjectRead: async () => JSON.stringify(body),
+  directPlatformCall: async () => JSON.stringify(body),
+  directFileCall: async () => body,
+});
 
 test("SDK overwrite requires a read grant covering the full file", async () => {
   assert.equal(typeof sdk.WshcmApi, "function", "WshcmApi must be exported from the SDK");
@@ -172,21 +175,21 @@ test("SDK xquery returns typed recursive rows with exact bigint and whole real",
     rows: [
       {
         entries: [
-          ['"id"', 7349577710243911718n],
+          ['"id"', { integer: "7349577710243911718" }],
           ['"score"', 1],
           ['"nested"', [{ entries: [['"text"', '"Я中👋\\r\\n"']] }]],
         ],
       },
     ],
-    returnedRows: 1n,
+    returnedRows: 1,
     truncated: false,
     limitReason: null,
   };
   let calls = 0;
   const api = new sdk.WshcmApi({
-    eval: async () => {
+    directPlatformCall: async () => {
       calls++;
-      return carrier;
+      return JSON.stringify(carrier);
     },
   });
   assert.deepEqual(await api.xquery({ query: "sql: SELECT id" }), {
@@ -217,7 +220,7 @@ for (const input of [
 test("SDK xquery rejects invalid input and incompatible response without retry", async () => {
   let calls = 0;
   const api = new sdk.WshcmApi({
-    eval: async () => {
+    directPlatformCall: async () => {
       calls++;
       return JSON.stringify("{}");
     },
@@ -244,7 +247,7 @@ test("SDK exposes native object error phase and known persisted ID as structured
 test("SDK marks lost save responses as unknown and does not retry", async () => {
   let calls = 0;
   const api = new sdk.WshcmApi({
-    eval: async () => {
+    directPlatformCall: async () => {
       calls++;
       throw new Error("timeout");
     },
@@ -286,4 +289,21 @@ test("constructing the API leaves evaluator initialization and cleanup to the ca
   });
   assert.ok(api.files);
   assert.ok(api.objects);
+});
+
+test("SOAP file operations require Kestrel before running any evaluator or uploading an assembly", async () => {
+  let calls = 0;
+  const api = new sdk.WshcmApi({
+    eval: async () => {
+      calls++;
+    },
+  });
+  for (const op of [
+    () => api.files.read({ path }),
+    () => api.files.search({ path }),
+    () => api.files.writeText({ path, content: "test" }),
+    () => api.files.delete({ path }),
+  ])
+    await assert.rejects(op(), /require.*Kestrel/i);
+  assert.equal(calls, 0);
 });

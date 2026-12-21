@@ -1,15 +1,13 @@
-import { withReadyRuntime } from "../../ws-client/test/helpers/runtime-transport.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { runInNewContext } from "node:vm";
 import { readFileSync } from "node:fs";
 import { Client, InMemoryTransport, ProtocolErrorCode } from "@modelcontextprotocol/client";
 import { createServer } from "../build/index.js";
 
-async function connect(t, evaluate = () => assert.fail("Unexpected evaluation")) {
+async function connect(t, evaluate = () => assert.fail("Unexpected evaluation"), directPlatformCall) {
   const server = createServer({
-    client: { callMethod: () => assert.fail("File tools must use the DLL bridge") },
-    evaluator: { eval: withReadyRuntime(evaluate) },
+    client: { callMethod: () => assert.fail("File tools must use Kestrel") },
+    evaluator: { directObjectRead: evaluate, directFileCall: evaluate, directPlatformCall: directPlatformCall ?? evaluate },
   });
   const client = new Client({ name: "mcp-test", version: "1.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -29,7 +27,7 @@ test("MCP initialization advertises the installed package version", async (t) =>
   const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.deepEqual(client.getServerVersion(), { name: "boristype-wshcm", version });
 });
-const wire = (body) => JSON.stringify(JSON.stringify(body));
+const wire = (body) => JSON.stringify(body);
 const readBody = (content) => ({
   apiVersion: 2,
   content,
@@ -45,7 +43,7 @@ const readBody = (content) => ({
 
 async function primed(t, evaluate, content = "abc") {
   let reading = true;
-  const client = await connect(t, (script) => (reading ? wire(readBody(content)) : evaluate(script)));
+  const client = await connect(t, (...args) => (reading ? readBody(content) : evaluate(...args)));
   const result = await client.callTool({ name: "wshcm_read_file", arguments: { path } });
   assert.notEqual(result.isError, true, JSON.stringify(result));
   reading = false;
@@ -53,7 +51,7 @@ async function primed(t, evaluate, content = "abc") {
 }
 
 test("MCP advertises its implemented tools", async (t) => {
-  const client = await connect(t);
+  const client = await connect(t, undefined, () => assert.fail("Discovery must stay offline"));
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(({ name }) => name).sort(), [
     "wshcm_add_package_objects",
@@ -97,6 +95,7 @@ test("MCP advertises its implemented tools", async (t) => {
     "wshcm_read_log",
     "wshcm_remove_package_objects",
     "wshcm_run_agent",
+    "wshcm_runtime_diagnostics",
     "wshcm_runtime_status",
     "wshcm_save_object",
     "wshcm_save_package_schema",
@@ -108,8 +107,8 @@ test("MCP advertises its implemented tools", async (t) => {
   assert.equal(tools.find(({ name }) => name === "wshcm_patch_custom_field_definitions").annotations.destructiveHint, true);
   for (const tool of tools) {
     assert.equal(tool.inputSchema.type, "object");
-    if (tool.name === "wshcm_runtime_status") {
-      assert.equal(tool.annotations.readOnlyHint, false);
+    if (tool.name === "wshcm_runtime_status" || tool.name === "wshcm_runtime_diagnostics") {
+      assert.equal(tool.annotations.readOnlyHint, true);
       continue;
     }
     if (
@@ -157,7 +156,7 @@ test("MCP advertises its implemented tools", async (t) => {
 });
 
 test("resource inspection warns about possible SQL hydration and shows only requested content", async (t) => {
-  const client = await connect(t, () =>
+  const client = await connect(t, undefined, () =>
     JSON.stringify({ node: "demo", logical: { status: "ok", data: "YWJj" }, physical: { status: "missing" } }),
   );
   const name = "wshcm_inspect_resource";
@@ -171,7 +170,7 @@ test("resource inspection warns about possible SQL hydration and shows only requ
 
 test("cache tools inspect by default and preserve uncertain outcomes as structured errors", async (t) => {
   let calls = 0;
-  const client = await connect(t, () => {
+  const client = await connect(t, undefined, () => {
     if (++calls === 2) throw Error("lost response");
     return JSON.stringify({ id: "1", node: "wt", status: "inspected", code: "demo", useFcache: true, entries: [] });
   });
@@ -180,6 +179,7 @@ test("cache tools inspect by default and preserve uncertain outcomes as structur
   const failed = await client.callTool({ name: "wshcm_document_cache", arguments: { id: "1", refresh: true } });
   assert.equal(failed.isError, true);
   assert.equal(JSON.parse(failed.content[0].text).status, "unknown");
+  assert.equal(calls, 2);
 });
 
 test("log tools use bounded file ranges, return a cursor and reject paths", async (t) => {
@@ -188,7 +188,7 @@ test("log tools use bounded file ranges, return a cursor and reject paths", asyn
     { kind: "file", size: 4, modified: "now" },
     { data: Buffer.from("a\nb\n").toString("base64") },
   ];
-  const client = await connect(t, () => JSON.stringify(replies.shift()));
+  const client = await connect(t, () => replies.shift());
   const call = async (name, args) => client.callTool({ name, arguments: args });
   const list = await call("wshcm_list_logs", {});
   assert.deepEqual(JSON.parse(list.content[0].text).names, ["abc.log"]);
@@ -203,7 +203,7 @@ test("log tools use bounded file ranges, return a cursor and reject paths", asyn
 test("dependency reads have a bounded scope and never grant a write", async (t) => {
   const id = "9007199254740993";
   const answer = { sourceIds: [id], unreadableIds: [], fields: 3, bytes: 0, limited: false, more: false, links: [] };
-  const client = await connect(t, () => JSON.stringify(JSON.stringify(answer)));
+  const client = await connect(t, () => JSON.stringify(answer));
   for (const [name, args] of [
     ["wshcm_get_object_references", { id, depth: 2, maxObjects: 4 }],
     ["wshcm_get_object_usages", { id, sourceIds: [id] }],
@@ -225,7 +225,7 @@ test("run_agent returns the native wait receipt without replaying the launch", a
   const agentId = "7349577710243911718";
   const receipt = { agentId, status: "wait_timeout", threadId: "2021440872888725827" };
   let calls = 0;
-  const client = await connect(t, () => {
+  const client = await connect(t, undefined, () => {
     calls++;
     return JSON.stringify(receipt);
   });
@@ -280,35 +280,15 @@ for (const fixture of [
     json: { apiVersion: 2, status: "dry_run", editsCount: 1, previousSha256: hash, sha256: hash, content },
   },
 ]) {
-  test(`${fixture.tool} preserves the public result and executes the physical-path DLL ABI (${fixture.method})`, async (t) => {
+  test(`${fixture.tool} preserves the public result and dispatches once via Kestrel (${fixture.method})`, async (t) => {
     let calls = 0;
-    const evaluate = async (script) =>
-      runInNewContext(`(function () { ${script} })()`, {
-        UrlToFilePath(url) {
-          assert.equal(url, path);
-          return "/server/physical";
-        },
-        EncodeJson: JSON.stringify,
-        tools: {
-          dotnet_host: {
-            Object: {
-              GetAssembly(name) {
-                assert.equal(name, "BorisType.FileSystem.dll");
-                return {
-                  CallClassStaticMethod(type, method, args) {
-                    calls++;
-                    assert.equal(type, "BorisType.FileSystem.Files");
-                    assert.equal(method, fixture.method);
-                    assert.equal(args[0], "/server/physical");
-                    assert.deepEqual(JSON.parse(args[1]), fixture.request);
-                    return JSON.stringify(fixture.body);
-                  },
-                };
-              },
-            },
-          },
-        },
-      });
+    const evaluate = async (method, url, options) => {
+      calls++;
+      assert.equal(method, fixture.method);
+      assert.equal(url, path);
+      assert.deepEqual(JSON.parse(JSON.stringify(options)), fixture.request);
+      return fixture.body;
+    };
     const { client, readToken } =
       fixture.tool === "edit_file" ? await primed(t, evaluate, content) : { client: await connect(t, evaluate) };
     const result = await client.callTool({
@@ -330,7 +310,7 @@ for (const fixture of [
 
 for (const content of ["", "\n\t", "  a\r\nb\rc\n  ", "\uFEFFabc"]) {
   test(`read accepts exact managed text without stripping a second BOM: ${JSON.stringify(content)}`, async (t) => {
-    const client = await connect(t, async () => wire(readBody(content)));
+    const client = await connect(t, async () => readBody(content));
     const result = await client.callTool({ name: "wshcm_read_file", arguments: { path } });
     assert.notEqual(result.isError, true);
     assert.equal(JSON.parse(result.content[0].text).content, content);
@@ -345,16 +325,16 @@ const operations = [
   ["edit_file", { edits: [] }],
 ];
 for (const [name, extra] of operations) {
-  for (const value of [undefined, 123, "not json", "null", JSON.stringify("{}"), wire({ apiVersion: 99 }), wire({ apiVersion: 2 })]) {
-    test(`${name} rejects malformed or incompatible DLL payload ${String(value)}`, async (t) => {
+  for (const value of [undefined, 123, "not json", "null", JSON.stringify("{}"), { apiVersion: 99 }, { apiVersion: 2 }]) {
+    test(`${name} rejects malformed or incompatible Kestrel payload ${JSON.stringify(value)}`, async (t) => {
       const { client, readToken } =
         name === "edit_file" ? await primed(t, async () => value) : { client: await connect(t, async () => value) };
       const result = await client.callTool({ name: `wshcm_${name}`, arguments: { path, ...extra, ...(readToken ? { readToken } : {}) } });
       assert.equal(result.isError, true);
     });
   }
-  test(`${name} exposes structured DLL errors as tool errors`, async (t) => {
-    const evaluate = async () => wire({ apiVersion: 2, error: { code: "AccessDenied", message: "Access denied" } });
+  test(`${name} exposes structured Kestrel errors as tool errors`, async (t) => {
+    const evaluate = async () => ({ apiVersion: 2, error: { code: "AccessDenied", message: "Access denied" } });
     const { client, readToken } = name === "edit_file" ? await primed(t, evaluate) : { client: await connect(t, evaluate) };
     const result = await client.callTool({ name: `wshcm_${name}`, arguments: { path, ...extra, ...(readToken ? { readToken } : {}) } });
     assert.equal(result.isError, true);
@@ -374,7 +354,7 @@ for (const [name, extra] of [
     let calls = 0;
     const client = await connect(t, async () => {
       calls++;
-      return wire(readBody(""));
+      return readBody("");
     });
     const result = await client.callTool({ name: `wshcm_${name}`, arguments: { path, ...extra } });
     assert.equal(result.isError, true);
@@ -383,28 +363,29 @@ for (const [name, extra] of [
 }
 
 test("edit error includes the failing patch number", async (t) => {
-  const { client, readToken } = await primed(t, async () =>
-    wire({ apiVersion: 2, error: { code: "EditAmbiguous", message: "More than one match", editIndex: 2 } }),
-  );
+  const { client, readToken } = await primed(t, async () => ({
+    apiVersion: 2,
+    error: { code: "EditAmbiguous", message: "More than one match", editIndex: 2 },
+  }));
   const result = await client.callTool({ name: "wshcm_edit_file", arguments: { path, edits: [], readToken } });
   assert.equal(result.isError, true);
   assert.match(result.content[0].text, /Edit #2.*EditAmbiguous/);
 });
 
-test("missing DLL is reported clearly", async (t) => {
+test("missing Kestrel route is reported clearly", async (t) => {
   const client = await connect(t, async () => {
-    throw new Error("Cannot load BorisType.FileSystem.dll");
+    throw new Error("Kestrel route unavailable");
   });
   const result = await client.callTool({ name: "wshcm_read_file", arguments: { path } });
   assert.equal(result.isError, true);
-  assert.match(result.content[0].text, /BorisType.FileSystem.dll/);
+  assert.match(result.content[0].text, /Kestrel route unavailable/);
 });
 
 test("aggregate edit JSON budget is enforced before any evaluator call", async (t) => {
   let calls = 0;
   const { client, readToken } = await primed(t, async () => {
     calls++;
-    return wire(readBody(""));
+    return readBody("");
   });
   const edits = Array.from({ length: 100 }, () => ({ oldText: "a".repeat(90000), newText: "b" }));
   const result = await client.callTool({ name: "wshcm_edit_file", arguments: { path, edits, readToken } });

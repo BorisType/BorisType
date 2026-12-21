@@ -24,7 +24,7 @@ internal static class SystemInfoEndpoint
         string? report = null;
         try
         {
-            var status = AdminAccess.Check(request, (scope, actor) =>
+            var status = await AdminAccess.CheckAsync(request, (scope, actor) =>
             {
                 AdminAccess.BindAuthor(scope, actor);
                 report = Collect(scope);

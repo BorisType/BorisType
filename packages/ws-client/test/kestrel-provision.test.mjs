@@ -1,3 +1,4 @@
+import { InstallerSoap } from "../build/installer-soap.js";
 import { WshcmClient, provisionKestrelComponent } from "../build/index.js";
 import { createServer } from "node:http";
 import assert from "node:assert/strict";
@@ -56,9 +57,24 @@ test("explicit provisioning uses SOAP once even with the default client in manua
     stages++;
     return { status: "active", installedTransportId: transportId, installedBuildId: buildId, changed: true };
   });
-  t.mock.method(WshcmClient.prototype, "callMethod", soap.callMethod);
+  t.mock.method(InstallerSoap.prototype, "callMethod", soap.callMethod);
   assert.equal((await provisionKestrelComponent(client)).status, "active");
   assert.equal(stages, 1);
   assert.deepEqual(requests, ["/spxml_web/main.htm"]);
   assert.ok(client.createEvaluator().directFileCall);
+});
+
+test("installer never runs an unconfirmed upload or repeats it", async () => {
+  for (const rejected of [false, "true", null, 1n]) {
+    const calls = [];
+    const session = {
+      async initialize() {},
+      async callMethod(_lib, method) {
+        calls.push(method);
+        return rejected;
+      },
+    };
+    await assert.rejects(stageKestrelComponent(session), /rejected.*upload/);
+    assert.deepEqual(calls, ["put_url_text_server", "drop_self"]);
+  }
 });

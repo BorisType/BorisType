@@ -2,6 +2,8 @@
 
 Проверить, совпадает ли содержимое ресурса, которое получает HCM, с файлом на диске.
 
+Требуется [Kestrel](../../guides/kestrel.md). Для проверки без установки используйте `btc transport status`.
+
 ```sh
 btc resources inspect x-local://wt_data/example.txt
 btc resources inspect x-local://wt_data/example.txt --content --json

@@ -1,3 +1,4 @@
+import type { WshcmRequestOptions } from "../types.js";
 export type FileMethod =
   | "ReadJson"
   | "WriteTextJson"
@@ -10,7 +11,7 @@ export type FileMethod =
   | "InfoJson"
   | "MoveJson"
   | "FindJson";
-type TransferMethod = "DownloadInfo" | "DownloadChunk" | "UploadBegin" | "UploadChunk" | "UploadFinish" | "UploadCancel";
+type TransferMethod = "DownloadInfo" | "DownloadChunk" | "UploadPlan" | "UploadBegin" | "UploadChunk" | "UploadFinish" | "UploadCancel";
 export type DirectFileCall = (method: FileMethod | TransferMethod, path: string, options: object) => Promise<unknown>;
 
 export type ObjectReadOperation =
@@ -18,18 +19,16 @@ export type ObjectReadOperation =
 /** JSON response from a fixed, read-only operation on the answering node. */
 export type DirectObjectRead = (operation: ObjectReadOperation, input: object) => Promise<string>;
 
-export type PlatformRoute = "objects/mutate" | "xquery" | "agents/run" | "cache" | "resources/inspect" | "custom-fields" | "packages";
+export type PlatformRoute =
+  "objects/mutate" | "execute" | "xquery" | "agents/run" | "cache" | "resources/inspect" | "custom-fields" | "packages";
 /** A fixed operation on the answering node. Returns its native JSON envelope. */
-export type DirectPlatformCall = (route: PlatformRoute, input: object) => Promise<string>;
+export type DirectPlatformCall = (route: PlatformRoute, input: object, options?: WshcmRequestOptions) => Promise<string>;
 
-/** An evaluator owned and closed by the caller. */
+/** Direct operations on one Kestrel generation. No script or SOAP fallback. */
 export interface WshcmEvaluator {
-  readonly directPlatformCall?: DirectPlatformCall;
-  readonly directObjectRead?: DirectObjectRead;
+  readonly directPlatformCall: DirectPlatformCall;
+  readonly directObjectRead: DirectObjectRead;
   /** Native About report encoded as a JSON string, preserving line endings. */
-  readonly directSystemReport?: () => Promise<string>;
-  readonly directFileCall?: DirectFileCall;
-  /** Present for evaluators backed by a temporary server module. */
-  readonly moduleUrl?: string;
-  eval(code: string): Promise<unknown>;
+  readonly directSystemReport: () => Promise<string>;
+  readonly directFileCall: DirectFileCall;
 }

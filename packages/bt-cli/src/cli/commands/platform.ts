@@ -2,18 +2,14 @@ import { readFile } from "node:fs/promises";
 import { buffer } from "node:stream/consumers";
 import { WshcmApi } from "@boristype/ws-client";
 import type { PushCommandOptions } from "../../core/pushing/types";
-import { withEvaluator } from "./remote";
+import { createRemoteClient } from "./remote";
 
-export function withPlatformApi<T>(
-  options: PushCommandOptions,
-  action: (api: WshcmApi) => Promise<T>,
-  mode: "direct" | "files" | "platform" = "platform",
-): Promise<T> {
-  return withEvaluator(
-    options,
-    (evaluator) => action(new WshcmApi(evaluator, {}, { projectDirectory: process.cwd() })),
-    mode === "direct" ? "directObjectRead" : mode === "files" ? "directFileCall" : "directPlatformCall",
-  );
+export function kestrelApi(options: PushCommandOptions): WshcmApi {
+  return new WshcmApi(createRemoteClient(options).createEvaluator(), { projectDirectory: process.cwd() });
+}
+
+export async function withPlatformApi<T>(options: PushCommandOptions, action: (api: WshcmApi) => Promise<T>): Promise<T> {
+  return action(kestrelApi(options));
 }
 
 export function jsonOutput(value: unknown): string {

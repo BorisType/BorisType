@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+const library = readFileSync(new URL("../resources/kestrel/release/spxml/xquery.bs", import.meta.url), "utf8");
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import vm from "node:vm";
@@ -9,7 +11,8 @@ const adapter = await import("../build/xquery.js").catch((error) => {
 // This executes the actual BS template in a JS double; native C checks are separate.
 function evaluatorFor(items, observe = () => {}) {
   return {
-    async eval(code) {
+    async directPlatformCall(route, { query, maxRows }) {
+      assert.equal(route, "xquery");
       const context = {
         XQuery(query) {
           observe(query);
@@ -31,13 +34,18 @@ function evaluatorFor(items, observe = () => {}) {
           return value?.__xml ? "XmElem" : Array.isArray(value) ? "JsArray" : "JsObject";
         },
         GetObjectProperty: (value, name) => value[name],
-        EncodeJson: (value) => JSON.stringify(value, (_, child) => (typeof child === "bigint" ? child.toString() : child)) ?? "{}",
+        EncodeJson: (value) =>
+          JSON.stringify(value, (_, child) =>
+            typeof child === "bigint" ? child.toString() : Object.is(child, -0) ? JSON.rawJSON("-0") : child,
+          ) ?? "{}",
         StrLeftCharRange: (s, count) => s.slice(0, count),
         StrCharCount: (value) => [...value].length,
       };
-      const value = vm.runInNewContext(`(function() { ${code}\n})()`, context, { timeout: 2000 });
-      // Simulate the SOAP metadata integer; row integers supplied to the double use bigint.
-      return structuredClone({ ...value, returnedRows: BigInt(value.returnedRows) });
+      return vm.runInNewContext(
+        library + "\nBtQueryJson(query, maxRows)",
+        { ...context, query, maxRows, StrSignedInt: String, StrLowerCase: (s) => s.toLowerCase() },
+        { timeout: 2000 },
+      );
     },
   };
 }
@@ -168,7 +176,7 @@ test("output truncation excludes an entire oversized row", async () => {
 
 test("input validation happens before invoking the evaluator", async () => {
   const evaluator = {
-    eval() {
+    directPlatformCall() {
       assert.fail("invalid input reached server");
     },
   };
@@ -188,16 +196,16 @@ test("depth and total projected values have finite limits", async () => {
 });
 
 test("malformed carrier/envelope is rejected without coercion", async () => {
-  const valid = { rows: [], returnedRows: 0n, truncated: false, limitReason: null };
+  const valid = { rows: [], returnedRows: 0, truncated: false, limitReason: null };
   const invalid = [
     null,
     "",
-    { ...valid, returnedRows: 1n },
-    { ...valid, returnedRows: 0 },
+    { ...valid, returnedRows: 1 },
+    { ...valid, returnedRows: "0" },
     { ...valid, truncated: true },
     { ...valid, extra: true },
-    { ...valid, rows: ["not encoded"], returnedRows: 1n },
-    { ...valid, rows: ["123"], returnedRows: 1n },
+    { ...valid, rows: ["not encoded"], returnedRows: 1 },
+    { ...valid, rows: ["123"], returnedRows: 1 },
     {
       ...valid,
       rows: [
@@ -208,20 +216,20 @@ test("malformed carrier/envelope is rejected without coercion", async () => {
           ],
         },
       ],
-      returnedRows: 1n,
+      returnedRows: 1,
     },
-    { ...valid, rows: [{ entries: [], extra: true }], returnedRows: 1n },
-    { ...valid, rows: [{ entries: [['"x"']] }], returnedRows: 1n },
-    { ...valid, rows: [{ entries: [["1", 1n]] }], returnedRows: 1n },
+    { ...valid, rows: [{ entries: [], extra: true }], returnedRows: 1 },
+    { ...valid, rows: [{ entries: [['"x"']] }], returnedRows: 1 },
+    { ...valid, rows: [{ entries: [["1", 1n]] }], returnedRows: 1 },
     { ...valid, rows: [], truncated: true, limitReason: "rows" },
-    { ...valid, rows: ['"' + "x".repeat(262145) + '"'], returnedRows: 1n },
+    { ...valid, rows: ['"' + "x".repeat(262145) + '"'], returnedRows: 1 },
   ];
   for (const response of invalid) {
     await assert.rejects(
       adapter.executeXQuery(
         {
-          async eval() {
-            return response;
+          async directPlatformCall() {
+            return JSON.stringify(response, (_, v) => (typeof v === "bigint" ? { integer: String(v) } : v));
           },
         },
         "valid",
@@ -237,7 +245,7 @@ test("server errors propagate with one attempt", async () => {
   await assert.rejects(
     adapter.executeXQuery(
       {
-        async eval() {
+        async directPlatformCall() {
           calls++;
           throw expected;
         },
@@ -250,7 +258,6 @@ test("server errors propagate with one attempt", async () => {
 });
 
 test("carrier arrays cannot smuggle sparse fields or accessors", async () => {
-  const envelope = (rows) => ({ rows, returnedRows: BigInt(rows.length), truncated: false, limitReason: null });
   const sparse = new Array(1);
   const extra = [];
   extra.unknown = 1;
@@ -268,35 +275,18 @@ test("carrier arrays cannot smuggle sparse fields or accessors", async () => {
     },
     enumerable: true,
   });
-  for (const response of [
-    envelope(sparse),
-    envelope(extra),
-    envelope(accessor),
-    envelope([{ entries: sparse }]),
-    envelope([{ entries: extra }]),
-    envelope([{ entries: [pair] }]),
-  ]) {
-    await assert.rejects(
-      adapter.executeXQuery(
-        {
-          async eval() {
-            return response;
-          },
-        },
-        "valid",
-      ),
-      /carrier|response/i,
-    );
-  }
+  const { carrierArray, projectionDecoder } = await import("../build/value-projection.js");
+  for (const rows of [sparse, extra, accessor]) assert.equal(carrierArray(rows), false);
+  for (const entries of [sparse, extra, [pair]]) assert.throws(() => projectionDecoder()({ entries }, 0), /carrier/);
 });
 
 test("decoded JSON size is bounded even when escaping expands text", async () => {
-  const response = { rows: [JSON.stringify("\u0001".repeat(50000))], returnedRows: 1n, truncated: false, limitReason: null };
+  const response = { rows: [JSON.stringify("\u0001".repeat(50000))], returnedRows: 1, truncated: false, limitReason: null };
   await assert.rejects(
     adapter.executeXQuery(
       {
-        async eval() {
-          return response;
+        async directPlatformCall() {
+          return JSON.stringify(response);
         },
       },
       "bounded",

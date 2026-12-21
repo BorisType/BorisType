@@ -52,18 +52,21 @@ function openStand() {
     );
   assert.equal(inspect().running, true, "Use an already-running exclusive local stand");
   const upstream = new URL(`http://${process.env.WSHCM_HOST ?? "localhost"}:${process.env.WSHCM_PORT ?? "80"}`);
-  assert.ok(["localhost", "127.0.0.1"].includes(upstream.hostname), "Use the published loopback HTTP port of the selected container");
-  const ports = JSON.parse(docker("inspect", "--format", "{{json .NetworkSettings.Ports}}", container));
-  assert.ok(
-    ports["80/tcp"]?.some(({ HostIp, HostPort }) => ["0.0.0.0", "127.0.0.1"].includes(HostIp) && HostPort === (upstream.port || "80")),
-    "Container port 80 must be published to the selected local port",
+  const addresses = Object.values(JSON.parse(docker("inspect", "--format", "{{json .NetworkSettings.Networks}}", container))).map(
+    (n) => n.IPAddress,
   );
+  if (!addresses.includes(upstream.hostname) || upstream.port) {
+    assert.ok(["localhost", "127.0.0.1"].includes(upstream.hostname));
+    const ports = JSON.parse(docker("inspect", "--format", "{{json .NetworkSettings.Ports}}", container));
+    assert.ok(
+      ports["80/tcp"]?.some(({ HostIp, HostPort }) => ["0.0.0.0", "127.0.0.1"].includes(HostIp) && HostPort === (upstream.port || "80")),
+      "Use the selected Docker address or published port",
+    );
+  }
   return {
     upstream,
     exec,
     inspect,
-    helperBytes: (name) => exec("cat", "--", `${wt}/${name}`),
-    removeHelper: (name) => exec("rm", "--", `${wt}/${name}`),
     inventory: () =>
       exec("find", wt, "-maxdepth", "1", "-type", "f", "-name", "unsafe_eval_*.bs", "-printf", "%f\n")
         .toString()
@@ -72,38 +75,6 @@ function openStand() {
         .filter(Boolean)
         .sort(),
   };
-}
-
-// The managed readiness path can install files. Check the exact already-installed bundle and active marker first.
-async function installedRuntime(stand) {
-  const manifest = JSON.parse(await readFile(join(root, "packages/ws-client/resources/dotnet/manifest.json"), "utf8"));
-  const { bootstrap, component } = manifest;
-  const shared = "/WebsoftServer/dotnetcore/shared/.boristype-runtime";
-  const runtime = [
-    ...bootstrap.files.map((file) => [`${shared}/bootstrap/${bootstrap.id}/${file.path}`, file.sha256]),
-    ...component.files.map((file) => [
-      `${shared}/components/${component.id}/${component.version}-${component.buildId}/${file.path}`,
-      file.sha256,
-    ]),
-  ];
-  const marker = `${shared}/components/${component.id}/active.json`;
-  const read = () => {
-    const bytes = stand.exec("cat", "--", marker);
-    return { active: sha256(bytes), files: Object.fromEntries(runtime.map(([path]) => [path, sha256(stand.exec("cat", "--", path))])) };
-  };
-  try {
-    const active = JSON.parse(stand.exec("cat", "--", marker));
-    assert.deepEqual(active, {
-      ...component,
-      identity: { id: component.id, version: component.version, apiVersion: component.apiVersion, buildId: component.buildId },
-    });
-    const before = read();
-    assert.deepEqual(before.files, Object.fromEntries(runtime));
-    return { before, read, buildId: component.buildId };
-  } catch (error) {
-    if (error.status === 1 || error.code === "ERR_ASSERTION") return undefined;
-    throw error;
-  }
 }
 
 test("built MCP keeps one stdio session across native HCM outages", { timeout: 180_000 }, async (t) => {
@@ -122,11 +93,9 @@ test("built MCP keeps one stdio session across native HCM outages", { timeout: 1
   t.after(cleanArtifacts);
   privateDirectory = await mkdtemp(join(tmpdir(), "boristype-recovery-artifacts-"));
   const artifactsDirectory = privateDirectory;
-  const runtime = await installedRuntime(stand);
   const sourcePaths = [
     ...git("ls-files", "--", "packages/ws-client/src", "packages/ws-client/resources", "packages/mcp-server/src").split("\n"),
     "pnpm-lock.yaml",
-    "packages/ws-client/resources/dotnet/manifest.json",
     "packages/ws-client/package.json",
     "packages/mcp-server/package.json",
     "packages/mcp-server/test/e2e/connection-recovery.mjs",
@@ -152,7 +121,7 @@ test("built MCP keeps one stdio session across native HCM outages", { timeout: 1
       operations.push(id);
       return id;
     };
-    const proxy = await openRecoveryProxy(stand.upstream, beforeCli);
+    const proxy = await openRecoveryProxy(stand.upstream);
     const client = new Client({ name: "mcp-native-recovery", version: "1" }, { supportedProtocolVersions: ["2025-11-25"] });
     const transport = new StdioClientTransport({
       command: process.execPath,
@@ -165,7 +134,7 @@ test("built MCP keeps one stdio session across native HCM outages", { timeout: 1
       ],
       env: {
         NODE_USE_ENV_PROXY: "0",
-        WSHCM_TRANSPORT: "soap",
+        WSHCM_TRANSPORT_INSTALL: "manual",
         WSHCM_HOST: "127.0.0.1",
         WSHCM_PORT: String(proxyPort(proxy.url)),
         WSHCM_USERNAME: process.env.WSHCM_USERNAME,
@@ -177,12 +146,13 @@ test("built MCP keeps one stdio session across native HCM outages", { timeout: 1
     let stderrBytes = 0;
     let protocolErrors = 0;
     transport.stderr.on("data", (chunk) => {
-      stderrBytes += chunk.length;
+      stderrBytes += Buffer.byteLength(
+        chunk.toString().replace(/^Kestrel restart_recommended: restart the answering HCM node at the next opportunity\.\n/gm, ""),
+      );
     });
     client.onerror = () => {
       protocolErrors++;
     };
-    let helper;
     let testFailure;
     let fixtureAttempted = false;
     const fixture = {
@@ -235,11 +205,11 @@ test("built MCP keeps one stdio session across native HCM outages", { timeout: 1
       const offline = await execute("return 7;", true);
       assert.equal(offline.executionStatus, "not_started");
       record.firstOffline = { ...connectionError(offline, "http", 503), executionStatus: offline.executionStatus };
-      assert.deepEqual(wireSince(0), ["login"]);
+      assert.deepEqual(wireSince(0), ["status"]);
       fixtureAttempted = true;
       const rejectedWrite = await call("save_object", fixture, true);
       assert.equal(rejectedWrite.writeStatus, "not_attempted");
-      assert.deepEqual(wireSince(0), ["login", "login"]);
+      assert.deepEqual(wireSince(0), ["status", "status"]);
       record.firstOffline.writeStatus = rejectedWrite.writeStatus;
       record.authentication = [];
       for (const status of [401, 403]) {
@@ -248,36 +218,22 @@ test("built MCP keeps one stdio session across native HCM outages", { timeout: 1
         const rejected = await execute("return 7;", true);
         assert.equal(rejected.executionStatus, "not_started");
         record.authentication.push(connectionError(rejected, "authentication", status));
-        assert.deepEqual(wireSince(start), ["login"]);
+        assert.deepEqual(wireSince(start), ["status"]);
       }
 
       proxy.mode = "online";
-      proxy.next = { kind: "upload", action: "drop-response" };
-      const uploadStart = mark();
+      proxy.next = { kind: "status", action: "drop-response" };
       const firstSetup = await execute("return 7;", true);
       assert.equal(firstSetup.executionStatus, "not_started");
-      assert.deepEqual(wireSince(uploadStart), ["login", "upload"]);
-      const upload = proxy.exchanges.at(-1);
-      assert.equal(upload.delivery, "drop-response");
-      assert.equal(upload.upstreamStatus, 200);
-      helper = upload.helper;
-      assert.deepEqual(stand.inventory(), [...beforeCli, helper].sort());
-      const helperSha256 = sha256(stand.helperBytes(helper));
-      assert.ok(helperSha256);
-      record.ambiguousSetup = {
-        helper,
-        helperSha256,
-        ...connectionError(firstSetup, "network"),
-        executionStatus: firstSetup.executionStatus,
-      };
-
+      assert.equal(proxy.exchanges.at(-1).upstreamStatus, 200);
+      record.interruptedReadiness = connectionError(firstSetup, "network");
       const recovered = mark();
       const values = await Promise.all([execute("return 7;"), execute("return 8;")]);
       assert.deepEqual(
         values.map(({ value }) => value),
         [7, 8],
       );
-      assert.deepEqual(wireSince(recovered), ["login", "probe", "business", "business"]);
+      assert.deepEqual(wireSince(recovered), ["status", "execute", "execute"]);
       record.concurrentRecovery = { values: values.map(({ value }) => value), wire: wireSince(recovered) };
 
       const broken = await execute('throw "owned recovery script failure";', true);
@@ -328,7 +284,7 @@ test("built MCP keeps one stdio session across native HCM outages", { timeout: 1
         lastKnownStatus: cachedOffline.lastKnownOperation.status,
         status: cachedOffline.status,
       };
-      assert.deepEqual(wireSince(offlineStart), ["probe"]);
+      assert.deepEqual(wireSince(offlineStart), ["packages"]);
 
       const beforeCapture = new Set(await readdir(artifactsDirectory));
       const captureStart = mark();
@@ -338,7 +294,7 @@ test("built MCP keeps one stdio session across native HCM outages", { timeout: 1
       assert.equal(failedCapture.artifact, undefined);
       assert.equal(failedCapture.artifactId, undefined);
       const unacknowledgedFailure = connectionError(failedCapture, "http", 503);
-      assert.deepEqual(wireSince(captureStart), ["login"]);
+      assert.deepEqual(wireSince(captureStart), ["status"]);
       const newFiles = (await readdir(artifactsDirectory)).filter((file) => !beforeCapture.has(file)).sort();
       assert.equal(newFiles.length, 2);
       const [metadataPath, zipPath] = newFiles;
@@ -357,36 +313,10 @@ test("built MCP keeps one stdio session across native HCM outages", { timeout: 1
       };
       proxy.mode = "online";
 
-      const startRepair = mark();
-      await ev.eval(`DeleteFile('x-local://wt/${helper}');return;`);
-      assert.deepEqual(stand.inventory(), beforeCli);
+      const reconnect = mark();
       assert.equal((await execute("return 9;")).value, 9);
-      const observed = wireSince(startRepair);
-      const nativeRepair = observed.includes("upload");
-      if (!nativeRepair) {
-        assert.deepEqual(observed, ["login", "probe", "business"]);
-        assert.deepEqual(stand.inventory(), beforeCli, "Native cached execution did not restore the deleted file");
-        proxy.next = { kind: "probe", action: "missing-module" };
-        const injected = mark();
-        assert.equal((await execute("return 10;")).value, 10);
-        assert.deepEqual(wireSince(injected), ["probe", "upload", "probe", "business"]);
-      } else {
-        assert.deepEqual(observed, ["login", "probe", "upload", "probe", "business"]);
-      }
-      const repair = proxy.exchanges.slice(startRepair).filter((entry) => entry.kind === "upload");
-      assert.equal(repair.length, 1);
-      assert.equal(repair[0].upstreamStatus, 200);
-      assert.equal(repair[0].helper, helper);
-      assert.equal(repair[0].requestSha256, upload.requestSha256);
-      assert.equal(sha256(stand.helperBytes(helper)), helperSha256);
-      assert.deepEqual(stand.inventory(), [...beforeCli, helper].sort());
-      record.helperRepair = {
-        trigger: nativeRepair ? "native probe after own file deletion" : "one-shot proxy SOAP Fault before dispatch",
-        executedWithFileAbsent: !nativeRepair,
-        wire: wireSince(startRepair),
-        helperSha256,
-      };
-
+      assert.deepEqual(wireSince(reconnect), ["status", "execute"]);
+      assert.deepEqual(stand.inventory(), beforeCli);
       const patched = await call("patch_object", { id, readToken: read.readToken, xml: xml("<name>after-reconnect</name>") });
       assert.equal(patched.writeStatus, "saved");
       assert.match(patched.xml, /<name>after-reconnect<\/name>/);
@@ -421,30 +351,7 @@ test("built MCP keeps one stdio session across native HCM outages", { timeout: 1
         operationStatus: status.status,
       };
 
-      if (runtime) {
-        const status = await call("runtime_status");
-        assert.ok(["ready", "restart_required"].includes(status.status), JSON.stringify(status));
-        if (status.status === "ready") {
-          assert.equal(status.loaded.buildId, runtime.buildId);
-          const file = await call("read_file", { path: `x-local://wt/${helper}` });
-          assert.match(file.content, /function drop_self\(\)/);
-          assert.equal(file.sha256, helperSha256);
-          record.managedFile = { sha256: file.sha256, readTokenIssued: Boolean(file.readToken) };
-          assert.equal(record.managedFile.readTokenIssued, true);
-        }
-        assert.deepEqual(runtime.read(), runtime.before);
-        record.runtime = {
-          readiness: status.status,
-          response: status,
-          installedFilesUnchanged: true,
-          installedSha256: runtime.before.files,
-          activeSha256: runtime.before.active,
-        };
-      } else {
-        record.runtime = { readiness: "skipped", reason: "Exact packaged bootstrap and active component not already present" };
-      }
-
-      proxy.next = { kind: "business", action: "drop-response" };
+      proxy.next = { kind: "execute", action: "drop-response" };
       const beforeMutation = mark();
       const lost = await execute(
         `var d=OpenDoc(UrlFromDocID(Int('${id}')));if(String(d.TopElem.code.Value)!='${marker}') throw 'not owned';` +
@@ -452,7 +359,7 @@ test("built MCP keeps one stdio session across native HCM outages", { timeout: 1
         true,
       );
       assert.equal(lost.executionStatus, "unknown");
-      assert.deepEqual(wireSince(beforeMutation), ["probe", "business"]);
+      assert.deepEqual(wireSince(beforeMutation), ["execute"]);
       const mutation = proxy.exchanges.at(-1);
       assert.equal(mutation.delivery, "drop-response");
       assert.equal(mutation.upstreamStatus, 200);
@@ -490,17 +397,12 @@ test("built MCP keeps one stdio session across native HCM outages", { timeout: 1
       await clean(async () => {
         const shutdown = mark();
         await client.close();
-        assert.deepEqual(wireSince(shutdown), helper ? ["cleanup"] : []);
+        assert.deepEqual(wireSince(shutdown), []);
       });
       await clean(async () => {
-        const ownedHelper = proxy.exchanges.find((entry) => entry.kind === "upload")?.helper;
-        const inventory = stand.inventory();
-        if (ownedHelper && !beforeCli.includes(ownedHelper) && inventory.includes(ownedHelper)) {
-          assert.match(ownedHelper, /^unsafe_eval_[A-Za-z0-9]{32}\.bs$/);
-          stand.removeHelper(ownedHelper);
-        }
-        assert.deepEqual(inventory, beforeCli, "CLI evaluator cleanup must succeed without fallback");
-        record.cleanup.cliEvaluatorRemoved = true;
+        assert.deepEqual(stand.inventory(), beforeCli);
+        assert.ok(!proxy.exchanges.some((entry) => entry.kind === "forbidden"));
+        record.cleanup.noTemporaryModules = true;
       });
       await clean(async () => {
         if (!fixtureAttempted) return;
@@ -563,7 +465,7 @@ test("built MCP keeps one stdio session across native HCM outages", { timeout: 1
     date: new Date().toISOString(),
     node: process.version,
     headAtRun: git("rev-parse", "HEAD"),
-    carrier: "built CLI / stdio / loopback fault proxy / real HCM SOAP",
+    carrier: "built CLI / stdio / loopback fault proxy / real HCM Kestrel",
     sourceFiles,
     builtFiles,
     evaluatorBaseline,
@@ -575,8 +477,7 @@ test("built MCP keeps one stdio session across native HCM outages", { timeout: 1
   t.diagnostic(
     JSON.stringify({
       platform: receipt.version,
-      runtime: receipt.runtime.readiness,
-      helper: receipt.helperRepair,
+      routes: [...new Set(receipt.wire.map((entry) => entry.kind))],
       cleanup: receipt.cleanup,
     }),
   );

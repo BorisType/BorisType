@@ -33,3 +33,5 @@ function BtListObjectDataTypes(req) {
 function BtReadRegistryPage(json) {
     return BtListObjectDataTypes(ParseJson(json));
 }
+
+function BtInitialize() { return 'object-data-types.bs'; }

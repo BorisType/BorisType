@@ -12,17 +12,17 @@ assert.ok(host && username && password, "Set the connection to a disposable stan
 const node = { host, port: Number(process.env.WSHCM_PORT ?? 80), overHttps: process.env.WSHCM_HTTPS === "true" };
 const credentials = { username, password };
 const proxy = await directTestProxy(node, ["packages"]);
-const soap = new WshcmClient({ ...node, ...credentials, transport: "soap" });
+const control = new WshcmClient({ ...node, ...credentials, transportInstall: "manual" });
 const direct = new WshcmClient({ host: "127.0.0.1", port: proxy.port, overHttps: false, transport: "kestrel", ...credentials });
-const evaluator = soap.createEvaluator();
+const evaluator = control.createEvaluator();
 const projectDirectory = await mkdtemp(join(tmpdir(), "btc-package-schema-parity-"));
 const local = {
   projectDirectory,
   sharedDirectory: join(projectDirectory, "shared"),
   artifactDirectory: join(projectDirectory, "artifacts"),
 };
-const setup = new WshcmApi(evaluator, {}, local);
-const packages = { soap: setup.packages, kestrel: new WshcmApi(direct.createEvaluator(), {}, local).packages };
+const setup = new WshcmApi(evaluator, local);
+const packages = { control: setup.packages, kestrel: new WshcmApi(direct.createEvaluator(), local).packages };
 const marker = "btc-schema-" + randomUUID();
 let member;
 
@@ -120,7 +120,7 @@ async function scenario(writer, reader) {
 }
 
 try {
-  await soap.initialize();
+  await control.initialize();
   await direct.initialize();
   member = (
     await setup.objects.save({
@@ -129,10 +129,10 @@ try {
       xml: `<cost_center><code>${marker}</code><name>${marker}</name></cost_center>`,
     })
   ).id;
-  const fromSoap = await scenario(packages.soap, packages.kestrel);
-  const fromKestrel = await scenario(packages.kestrel, packages.soap);
-  assert.deepEqual(fromKestrel, fromSoap);
-  console.log(JSON.stringify({ directRequests: proxy.verify(), successfulMutationsPerTransport: 5, staleRevisionsRejected: 4 }));
+  const fromControl = await scenario(packages.control, packages.kestrel);
+  const fromKestrel = await scenario(packages.kestrel, packages.control);
+  assert.deepEqual(fromKestrel, fromControl);
+  console.log(JSON.stringify({ directRequests: proxy.verify(), successfulMutationsPerSession: 5, staleRevisionsRejected: 4 }));
 } finally {
   try {
     if (member) {

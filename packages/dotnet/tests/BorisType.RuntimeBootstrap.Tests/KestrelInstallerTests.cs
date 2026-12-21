@@ -232,4 +232,49 @@ public sealed class KestrelInstallerTests : IDisposable
         var error = Assert.Throws<InvalidDataException>(() => Stage(manifest,payload));
         Assert.Contains("Conflicting CLI build",error.Message);
     }
+
+    [Fact]
+    public void Generation_changes_need_exact_key_explicit_apply_and_a_disabled_startup_for_removal()
+    {
+        var (manifest, payload) = Bundle();
+        var current = manifest["transportId"]!.ToString();
+        Stage(manifest, payload);
+        var other = OtherBundle();
+        Stage(other.Manifest, other.Payload);
+        var id = other.Manifest["transportId"]!.ToString();
+        var path = Path.Combine(Component, "transports", id);
+        var marker = Path.Combine(path, "disabled");
+        var live = new Dispatcher();
+        live.Add(id, Guid.NewGuid(), () => throw new Exception("must not load"));
+        GenerationResult Run(string op, string key, bool apply = true) =>
+            GenerationStore.Manage(Component, live, current, op, key, apply);
+        Assert.Equal("current-generation", Run("disable", current).Error);
+        Assert.Equal("invalid-request", Run("disable", id[..12]).Error);
+        Assert.Equal("invalid-request", Run("disable", "../" + id).Error);
+        Assert.True(Run("disable", id, false).Changed);
+        Assert.False(File.Exists(marker));
+        Assert.True(Run("disable", id).RestartRequired);
+        Assert.True(File.Exists(marker));
+        var registered = TransportManifest.Read(path, id);
+        Assert.Throws<InvalidDataException>(() => registered.Verify(path));
+        registered.Verify(path, allowPendingDisable: true);
+        Assert.False(Run("disable", id).Changed);
+        Assert.Equal("disable-and-restart-first", Run("prune", id).Error);
+        Assert.False(Run("enable", id).RestartRequired);
+        Assert.False(File.Exists(marker));
+        Assert.True(Run("disable", id).Changed);
+        live = new Dispatcher();
+        live.Disable(id);
+        Assert.True(Run("prune", id, false).Changed);
+        Assert.True(File.Exists(marker));
+        var stray = Path.Combine(path, "operator-data");
+        File.WriteAllText(stray, "keep");
+        Assert.Equal("invalid-installation", Run("prune", id).Error);
+        Assert.True(File.Exists(stray));
+        File.Delete(stray);
+        Assert.True(Run("prune", id).Applied);
+        Assert.False(Directory.Exists(path));
+        Assert.True(Directory.Exists(Path.Combine(Component, "transports", current)));
+        Assert.Empty(live.Disabled);
+    }
 }

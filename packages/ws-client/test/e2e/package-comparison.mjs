@@ -11,13 +11,12 @@ const projectDirectory = await mkdtemp(join(tmpdir(), "bt-inspect-"));
 const tag = "pkg" + crypto.randomUUID().replaceAll("-", "");
 const config = { username, password, port: 80, overHttps: false };
 const active = [];
-async function connect(host, transport = "soap") {
-  const client = new WshcmClient({ ...config, host, transport });
+async function connect(host) {
+  const client = new WshcmClient({ ...config, host, transportInstall: "manual" });
   const e = client.createEvaluator();
   active.push(e);
   await client.initialize();
-  if (transport === "soap") await e.initialize();
-  const api = new WshcmApi(e, {}, { projectDirectory, artifactDirectory: join(projectDirectory, host.replaceAll(".", "_"), transport) });
+  const api = new WshcmApi(e, { projectDirectory, artifactDirectory: join(projectDirectory, host.replaceAll(".", "_")) });
   return { api, eval: async (code) => JSON.parse(await e.eval(code)) };
 }
 const cleanup = async (node) => {
@@ -53,8 +52,8 @@ try {
   await create(b, "subdivision", "Wrong type", conflict);
   const file = await a.api.packages.exportPackage({ objectIds, outputPath: "check.zip" });
   const before = await b.api.objects.getById({ id: changed });
-  for (const node of [b, await connect(target, "kestrel")]) {
-    const preview = await node.api.packages.inspectPackage({ inputPath: file.file.path, compare: true });
+  {
+    const preview = await b.api.packages.inspectPackage({ inputPath: file.file.path, compare: true });
     const rows = preview.items.filter((i) => i.kind === "object");
     const lookup = (id) => rows.find((i) => i.id === id).comparison;
     console.log(rows.map((i) => i.comparison));
@@ -64,7 +63,7 @@ try {
     assert.equal(lookup(changed).status, "changed");
     assert.deepEqual(lookup(changed).changedFields, ["name"]);
     assert.equal(lookup(conflict).status, "conflict");
-    assert.equal((await node.api.objects.getById({ id: changed })).revision, before.revision);
+    assert.equal((await b.api.objects.getById({ id: changed })).revision, before.revision);
   }
 } finally {
   try {

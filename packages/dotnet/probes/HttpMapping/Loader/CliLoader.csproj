@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <KestrelLoaderRevision Condition="'$(KestrelLoaderRevision)' == ''">2</KestrelLoaderRevision>
+    <KestrelLoaderRevision Condition="'$(KestrelLoaderRevision)' == ''">4</KestrelLoaderRevision>
     <AssemblyName>BorisType.CliLoader.V$(KestrelLoaderRevision)</AssemblyName>
     <Version>$(KestrelLoaderRevision).0.0</Version>
     <IsPackable>false</IsPackable>
@@ -9,6 +9,8 @@
   <ItemGroup>
     <Compile Include="../../../src/BorisType.RuntimeBootstrap/TransportManifest.cs" Link="TransportManifest.cs" />
     <AssemblyMetadata Include="BorisType.ApiVersion" Value="1" />
+    <Compile Include="../../../src/BorisType.RuntimeBootstrap/ArtifactStore.cs" Link="ArtifactStore.cs" />
+    <Compile Include="../../../src/BorisType.RuntimeBootstrap/Contracts.cs" Link="Contracts.cs" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Reference Include="Websoft.Commons" HintPath="$(WebsoftReferenceDir)/Websoft.Commons.dll" Private="false" />
     <Reference Include="Datex.XHTTP" HintPath="$(WebsoftReferenceDir)/Datex.XHTTP.dll" Private="false" />

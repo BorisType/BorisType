@@ -1,7 +1,7 @@
 # XQuery: выдача, потери типов и неизвестный исход
 
 `wshcm_xquery` передаёт query без изменений серверному XQuery, включая `sql:`.
-BorisType DLL, отдельное SQL connection и read-only validator не используются.
+Установленный обработчик `POST xquery` использует общий с `POST execute` код проекции XML и типизированных значений. Целые передаются как десятичные строки с тегом, SDK восстанавливает `bigint`. Отдельного SQL-подключения или проверки на чтение нет.
 Запрос может изменять данные; annotations помечают его destructive/non-idempotent.
 Row/output limits ограничивают **ответ**, а не работу/память БД. Timeout клиента
 не гарантирует отмены, rollback или отсутствие side effects; blind retry после
@@ -39,7 +39,7 @@ integer как bigint и не восстанавливает уже потеря
 String/concat/StrInt/alert показывали `18446744073709551615`. EncodeJson(-1)
 сохранял `-1`. StrSignedInt сохранял знак и цифры проверенных integer, включая
 -9007199254740993; StrReal(...,0) округлял последнее до -9007199254740992.
-Это разные границы, не «все числа unsigned». [Numbers reference и probes](../../skills/websoft-hcm/references/numbers-and-sql.md)
+Это разные границы, не «все числа unsigned». [Форматирование чисел](../../skills/borisscript/references/numbers.md) и [преобразование SQL в XML](../../skills/websoft-hcm/references/sql-to-xml.md)
 сохраняют точные inputs/hashes; весь signed64 диапазон не аттестован.
 
 StrCharCount("👋") дал 1, native `.length` — 4; JS VM `.length` измеряет
@@ -64,7 +64,7 @@ JS runtime, все decimal/date/duplicate aliases, transactions и cancellation
 Datex и [types revision a3b1e43](https://github.com/wshcmx/types/blob/a3b1e43d0b2add53bbc1f2acc2c5128360e8c97b/lib/core/index.d.ts#L252)
 задают reference сигнатур, не runtime acceptance.
 
-## Typed SOAP/XQuery после #66–69
+## История типизированного SOAP и XQuery после #66–69
 
 Все SOAP integer, включая небольшие значения, представлены bigint; JS number
 всегда real. Native date/XML не получают неявного fallback общего кодека.

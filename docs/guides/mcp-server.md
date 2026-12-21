@@ -1,6 +1,6 @@
 # Подключить MCP к WebSoft HCM
 
-`@boristype/mcp-server` запускается локально как stdio-сервер. MCP-клиент передаёт ему вызовы инструментов, а сервер обращается к настроенному стенду HCM. Для запуска нужен Node.js версии 24.24.0 или новее. По умолчанию для соединения с HCM нужен [Kestrel](./kestrel.md) на .NET 9 и полный администратор. В режиме `auto` первый вызов инструмента, в том числе на чтение, может установить серверный комплект. Перед работой на общей ноде настройте [ручную установку](#kestrel). Для прежнего режима задайте `WSHCM_TRANSPORT=soap`.
+`@boristype/mcp-server` запускается локально как stdio-сервер. MCP-клиент передаёт ему вызовы инструментов, а сервер обращается к настроенному стенду HCM. Для запуска нужен Node.js версии 24.24.0 или новее. Для соединения с HCM нужен [Kestrel](./kestrel.md) на .NET 9 и полный администратор. В режиме `auto` первый вызов инструмента, в том числе на чтение, может установить серверный комплект. Перед работой на общей ноде настройте [ручную установку](#kestrel). Удалите устаревшее `WSHCM_TRANSPORT=soap`, иначе сервер завершится с ошибкой конфигурации.
 
 ## Справочник инструментов
 
@@ -71,7 +71,7 @@ claude mcp list
 включая Claude Desktop, описаны в
 [конфигурации package README](https://github.com/BorisType/BorisType/blob/main/packages/mcp-server/README.md#конфигурация).
 
-Откройте `tools/list` в клиенте. Для проверки Kestrel без установки вызовите `wshcm_runtime_status`. Для получения системного отчёта вызовите `wshcm_get_system_info` с `{}` и найдите `summary.hcmVersion`. Если нужны физические файлы, отдельно вызовите `wshcm_runtime_status` с `{}` и проверьте `status`. [Значения статусов](../reference/mcp/wshcm_runtime_status.md)
+Откройте `tools/list` в клиенте. Для проверки без установки вызовите `wshcm_runtime_status`. Версия самой HCM доступна в `summary.hcmVersion` ответа `wshcm_get_system_info` с `{}`.
 
 В сыром ответе MCP смотрите сначала на `isError`, затем на `content[0].text`. Обычно внутри находится JSON. Например, успешные `wshcm_write_file` и `wshcm_delete_file` возвращают обычную строку, как и некоторые ошибки файловых операций. В справочнике показаны аргументы для `tools/call` и содержимое результата после чтения этой оболочки.
 
@@ -92,7 +92,7 @@ Kestrel выбран по умолчанию. Для ручной установ
 2. Для общей ноды оставьте `manual`. При `missing` [установите поколение через CLI](./kestrel.md) с той же версией SDK или завершите ожидающий перезапуск.
 3. На одноразовом стенде можно выбрать `auto` (по умолчанию). Первый обычный вызов, например `wshcm_get_system_info`, может установить недостающий компонент через SOAP с правами полного администратора. Проверьте `runtime.restart` и предупреждения в stderr.
 
-Файловые операции работают напрямую и сохраняют правила `readToken`. Для `wshcm_execute` SDK создаёт временный модуль по требованию. [Установка, несколько поколений и диагностика](./kestrel.md).
+Все инструменты, включая `wshcm_execute`, обращаются к установленным маршрутам Kestrel. SOAP используется только при установке. Если нужен доступ без автоматической установки, задайте `WSHCM_TRANSPORT_INSTALL=manual`. [Установка, несколько поколений и диагностика](./kestrel.md).
 
 ## Восстановление соединения
 
@@ -117,8 +117,7 @@ Read tokens и package handles в том же процессе MCP сохран�
 предыдущую операцию. Перед новой записью проверьте её результат, а для пакета
 используйте `wshcm_get_package_operation` с сохранённым ID. Если подготовка
 сорвалась на очередном шаге пакета, результаты предыдущих шагов сохраняются.
-Общий статус может остаться `unknown` с `lastKnownOperation`. При закрытии
-MCP пытается удалить свою временную библиотеку. Сбой очистки виден в stderr.
+Общий статус может остаться `unknown` с `lastKnownOperation`. При закрытии MCP не нужны обращения к HCM для удаления временных библиотек.
 
 ## Руководство для агента
 
@@ -179,7 +178,7 @@ Skill не устанавливает сервер или DLL и не добав
 
 ## Проверки
 
-XML object suite `test:e2e:objects` не требует BorisType DLL и проверяет
+XML object suite `test:e2e:objects` проверяет
 form/create/read/whole replace, XML negatives и stale/consumed token на одном
 собственном `cost_center`, с независимым удалением/cleanup. На Linux HCM
 2025.2.1333 / CLR 9.0.11 / PostgreSQL 16 прошло 8/8 tests без skips.
@@ -195,9 +194,8 @@ form/create/read/whole replace, XML negatives и stale/consumed token на од�
 
 Есть managed, MCP protocol/VM, stdio и pack проверки, а также отдельные native
 команды test:e2e, test:e2e:edit, test:e2e:read-aware, test:e2e:search. Native suites
-требуют уже установленного локального stand/DLL и ограничиваются своими fixtures.
-Все четыре серии прошли на Linux HCM 2025.2.1333 / CLR 9.0.11 с alpha.4/API 2:
-28/28 + 1/1 + 1/1 + 1/1, без skips. Байты и cleanup проверены независимо.
-Это evidence одной C-сборки; JS runtime и Windows HCM этим не проверены.
+требуют запущенного Linux-стенда с активным поколением Kestrel из SDK.
+Они сверяют SHA-256 установленной сборки и её `buildId`, проверяют байты файлов
+и отсутствие новых временных модулей. Отчёт alpha.4 ниже относится к прежнему пути через SOAP.
 [Контракт и границы](https://github.com/BorisType/BorisType/blob/main/refs/dotnet/files-and-read-grants.md),
 [результаты](https://github.com/BorisType/BorisType/blob/main/refs/research/dotnet/13-read-aware-files-results.md).

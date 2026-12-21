@@ -8,7 +8,7 @@ export function registerSystemInfoTool(server: McpServer, api: WshcmApi): void {
     {
       description:
         "Identify the answering HCM process using the native About/System Information report. Call with {} for summary: HCM, OS, database, Unibridge, run mode, cluster, full-text and personal-data flags. Unknown fields are null. " +
-        "Use includeReport=true for the complete native configuration text without additional redaction. Reports over 256 KiB UTF-8 fail even for summary alone. Use wshcm_runtime_status to diagnose the file DLL. No file DLL is needed to read this report.",
+        "Use includeReport=true for the complete native configuration text without additional redaction. Reports over 256 KiB UTF-8 fail even for summary alone.",
       inputSchema: wshcmSchemas.systemInfo,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },

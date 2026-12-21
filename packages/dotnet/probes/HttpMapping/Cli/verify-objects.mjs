@@ -19,7 +19,7 @@ assert.ok(host && username && password, "Provide the disposable node and its ful
 const port = Number(process.env.WSHCM_PORT || 80);
 const overHttps = process.env.WSHCM_HTTPS === "true";
 const base = { host, port, username, password, overHttps };
-const control = new WshcmClient({ ...base, transport: "soap" });
+const control = new WshcmClient({ ...base, transportInstall: "manual" });
 const ev = control.createEvaluator();
 const local = await mkdtemp(join(tmpdir(), "btc-objects-"));
 const cli = fileURLToPath(new URL("../../../../bt-cli/build/index.js", import.meta.url));
@@ -34,24 +34,10 @@ const nameXml = (name) => "<cost_center><name>" + name + "</name></cost_center>"
 let accountId,
   created = false;
 const paths = [];
-const soapMethods = [];
-let observeSoap = false;
 const proxy = createServer((req, res) => {
   const status = req.method === "GET" && req.url === transportPath + "/status";
-  const soap = observeSoap && req.method === "POST" && req.url === "/api/spxml/CallMethod";
-  const soapLogin = observeSoap && req.method === "GET" && req.url === "/spxml_web/main.htm";
-  if (soap) {
-    const chunks = [];
-    req.on("data", (chunk) => chunks.push(chunk));
-    req.once("end", () => soapMethods.push(/<MethodName>([^<]+)<\/MethodName>/.exec(Buffer.concat(chunks).toString())?.[1]));
-  }
-  if (!status && !soap && !soapLogin) paths.push([req.method, req.url]);
-  if (
-    !status &&
-    !soap &&
-    !soapLogin &&
-    (req.method !== "POST" || !["apply", "mutate", "read"].some((op) => req.url === transportPath + "/objects/" + op))
-  ) {
+  if (!status) paths.push([req.method, req.url]);
+  if (!status && (req.method !== "POST" || !["apply", "mutate", "read"].some((op) => req.url === transportPath + "/objects/" + op))) {
     res.writeHead(404).end();
     return;
   }
@@ -103,17 +89,11 @@ function editRole(role) {
 
 async function cliObject(transport, verb, ...args) {
   const calls = paths.length;
-  const methods = soapMethods.length;
   try {
     return JSON.parse((await run("objects", verb, ...args, "--transport", transport, "--json")).stdout);
   } finally {
     const expectedRoute = transportPath + "/objects/" + (verb === "get" ? "read" : "mutate");
-    assert.deepEqual(paths.slice(calls), transport === "soap" ? [] : [["POST", expectedRoute]], transport + " " + verb);
-    assert.deepEqual(
-      soapMethods.slice(methods),
-      transport === "soap" ? ["put_url_text_server", "execute", "drop_self"] : [],
-      transport + " " + verb,
-    );
+    assert.deepEqual(paths.slice(calls), [["POST", expectedRoute]], transport + " " + verb);
   }
 }
 
@@ -135,7 +115,6 @@ async function verifyReadGrant(transport, id) {
 }
 
 async function verifyMutations(transport) {
-  const peer = transport === "soap" ? "kestrel" : "soap";
   const xml = join(local, transport + "-update.xml");
   const objectId = await ev.eval(`var d=OpenNewDoc("x-local://wtv/wtv_cost_center.xmd");d.BindToDb(DefaultDb);
     d.TopElem.name="before";d.TopElem.code="${tag}";d.Save();return StrInt(d.DocID);`);
@@ -143,8 +122,7 @@ async function verifyMutations(transport) {
   try {
     const get = (via) => cliObject(via, "get", objectId);
     const mutate = (verb, ...flags) => cliObject(transport, verb, objectId, ...(verb === "trash" ? [] : ["--from", xml]), ...flags);
-    const initial = await get(peer);
-    assert.deepEqual(await get(transport), initial);
+    const initial = await get(transport);
     assert.equal(Object.hasOwn(initial, "readToken"), false);
     assert.match(initial.revision, /^[0-9a-f]{64}$/);
     const raw = await (await postObject("read", { operation: "get_object", id: objectId })).json();
@@ -204,7 +182,7 @@ async function verifyMutations(transport) {
     }
     const unchanged = await mutate("patch");
     assert.deepEqual([unchanged.changed, unchanged.writeStatus], [false, "not_attempted"]);
-    const fresh = await get(peer);
+    const fresh = await get(transport);
     assert.notEqual(fresh.revision, initial.revision);
     assert.equal((await get(transport)).revision, fresh.revision);
     const conflict = (e) => e.code === 1 && /Conflict/.test(e.stderr);
@@ -219,7 +197,7 @@ async function verifyMutations(transport) {
       [replaced.name, replaced.code, replaced.createdBy, replaced.editedBy],
       ["replacement", "", before.createdBy, accountId],
     );
-    const after = await get(peer);
+    const after = await get(transport);
     assert.equal((await mutate("trash", "--if-match", after.revision)).deleteStatus, "deleted");
     deleted = true;
     assert.equal(
@@ -317,13 +295,13 @@ try {
   else assert.deepEqual([patch.error.code, patch.writeStatus], ["Conflict", "not_attempted"]);
   const concurrent = await audit();
   assert.deepEqual([concurrent.name, concurrent.code], ["Concurrent apply", patch.ok ? tag : b.code]);
-  await writeFile(file, nameXml("SOAP control"));
+  await writeFile(file, nameXml("Kestrel control"));
   const controlApply = await run(
     "objects",
     "apply",
     file,
     "--transport",
-    "soap",
+    "kestrel",
     "--host",
     host,
     "--port",
@@ -332,14 +310,13 @@ try {
   );
   assert.equal(JSON.parse(controlApply.stdout).status, "updated");
   const stock = await audit();
-  assert.deepEqual([stock.name, stock.createdBy, stock.editedBy, stock.editedLogin], ["SOAP control", actor, actor, username]);
+  assert.deepEqual([stock.name, stock.createdBy, stock.editedBy, stock.editedLogin], ["Kestrel control", actor, actor, username]);
   await editRole("admin");
   await config(other);
-  observeSoap = true;
-  for (const transport of ["soap", "kestrel"]) await verifyMutations(transport);
+  await verifyMutations("kestrel");
   console.log(
     paths.length +
-      " direct object requests. Local XML created and updated a document. SOAP verified creator and editor, preview, unchanged, validation failures, role revocation and concurrent patch/apply.",
+      " direct object requests. Local XML created and updated a document. Kestrel verified creator and editor, preview, unchanged, validation failures, role revocation and concurrent patch/apply.",
   );
 } finally {
   try {

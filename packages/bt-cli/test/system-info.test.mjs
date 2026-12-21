@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { liveTransport } from "../../ws-client/test/helpers/kestrel.mjs";
@@ -81,6 +81,34 @@ test("transport status and manual connections only probe the requested generatio
   await writeFile(file, config + "transport=soap\ntransport.install=manual\n");
   await assert.rejects(run("system", "info", "--transport", "kestrel"), missing);
   assert.deepEqual(requests, Array(4).fill(["GET", transportPath + "/status"]));
-  await assert.rejects(run("system", "info"));
-  assert.deepEqual(requests.slice(4), [["GET", "/spxml_web/main.htm"]]);
+  await assert.rejects(run("system", "info"), (e) => /requires Kestrel/.test(e.stderr));
+  assert.deepEqual(requests.slice(4), []);
+});
+
+test("push preview and transport inspection never auto-install a missing generation", async (t) => {
+  const paths = [];
+  const server = createServer((req, res) => {
+    paths.push([req.method, req.url]);
+    res.writeHead(404).end();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const cwd = await mkdtemp(join(tmpdir(), "btc-preview-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await mkdir(join(cwd, "dist"));
+  await writeFile(join(cwd, "dist", "file"), "payload");
+  await writeFile(join(cwd, "btconfig.properties"), "host=127.0.0.1\nport=" + server.address().port + "\ntransport.install=auto\n");
+  const run = (...args) =>
+    promisify(execFile)(process.execPath, [fileURLToPath(new URL("../build/index.js", import.meta.url)), ...args], { cwd });
+  await assert.rejects(
+    run("push", "--dry-run", "--transport-install", "auto"),
+    (e) => e.code === 1 && /btc transport install/.test(e.stderr),
+  );
+  for (const command of ["diagnostics", "generations"])
+    await assert.rejects(run("transport", command, "--json"), (e) => e.code === 1 && /404/.test(e.stderr));
+  assert.deepEqual(
+    paths,
+    ["/status", "/diagnostics", "/diagnostics"].map((path) => ["GET", transportPath + path]),
+  );
 });

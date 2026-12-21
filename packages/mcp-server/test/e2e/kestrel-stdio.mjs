@@ -9,7 +9,7 @@ import { getBundledKestrelIdentity, WshcmClient } from "@boristype/ws-client";
 import { localStand } from "./stand.mjs";
 
 const [flag, checkout] = process.argv.slice(2);
-assert.ok(flag === "--restart-container" && checkout, "Pass --restart-container <second checkout>");
+assert.ok(flag === "--restart-container" && checkout, "Pass --restart-container <second checkout with loader v4>");
 const next = await import(pathToFileURL(resolve(checkout, "packages/ws-client/build/index.js")).href);
 const first = await getBundledKestrelIdentity();
 const second = await next.getBundledKestrelIdentity();
@@ -17,8 +17,8 @@ assert.notEqual(second.transportId, first.transportId);
 
 const stand = localStand();
 const helpers = stand.evaluators();
-const old = stand.createClient();
-const newer = stand.createClient({ entry: resolve(checkout, "packages/mcp-server/build/cli.js") });
+const old = stand.createClient({ args: ["--transport-install", "auto"] });
+const newer = stand.createClient({ args: ["--transport-install", "auto"], entry: resolve(checkout, "packages/mcp-server/build/cli.js") });
 const docker = (cmd) => execFileSync("docker", [cmd, stand.container], { timeout: 60000 });
 
 async function ready() {
@@ -47,6 +47,7 @@ async function verify(registration) {
     const { status, transportId, buildId, runtime } = await call(session, "runtime_status");
     assert.equal(status, "active");
     assert.deepEqual({ transportId, buildId }, identity);
+    assert.deepEqual(runtime.loader, { active: 4, installed: 4 });
     assert.equal(runtime.registration, registration);
     assert.equal(runtime.restart, registration === "hot" ? "recommended" : "none");
     for (const gen of [first, second]) assert.ok(runtime.installed.includes(gen.transportId));

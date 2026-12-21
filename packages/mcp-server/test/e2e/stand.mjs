@@ -69,10 +69,6 @@ export function localStand() {
         .filter(Boolean)
         .sort();
     },
-    removeEvaluator(name) {
-      assert.match(name, /^unsafe_eval_[a-zA-Z0-9]{32}\.bs$/);
-      exec("rm", "--", `${base}/${name}`);
-    },
     createClient({ entry = fileURLToPath(new URL("../../build/cli.js", import.meta.url)), args = [] } = {}) {
       const client = new Client({ name: "boristype-hcm-e2e", version: "1.0.0" }, { supportedProtocolVersions: ["2025-11-25"] });
       const transport = new StdioClientTransport({
@@ -85,6 +81,7 @@ export function localStand() {
           WSHCM_USERNAME: username,
           WSHCM_PASSWORD: password,
           WSHCM_HTTPS: "false",
+          WSHCM_TRANSPORT_INSTALL: "manual",
         },
         stderr: "pipe",
       });
@@ -96,13 +93,24 @@ export function localStand() {
       const response = await client.callTool({ name: "wshcm_runtime_status", arguments: {} }, { timeout: 35000 });
       assert.notEqual(response.isError, true, JSON.stringify(response.content));
       const status = JSON.parse(response.content[0].text);
-      assert.equal(status.status, "ready", JSON.stringify(status));
-      const { component } = JSON.parse(readFileSync(new URL("../../../ws-client/resources/dotnet/manifest.json", import.meta.url), "utf8"));
-      const file = component.files.find((item) => item.path === component.entryAssembly);
-      const installed = `/WebsoftServer/dotnetcore/shared/.boristype-runtime/components/${component.id}/${component.version}-${component.buildId}/${file.path}`;
+      assert.equal(status.status, "active", "Install the bundled Kestrel transport on the test stand first");
+      const { transportId, buildId, files } = JSON.parse(
+        readFileSync(new URL("../../../ws-client/resources/kestrel/manifest.json", import.meta.url), "utf8"),
+      );
+      assert.equal(status.transportId, transportId);
+      assert.equal(status.buildId, buildId);
+      const diagnostic = await client.callTool({ name: "wshcm_runtime_diagnostics", arguments: {} }, { timeout: 35000 });
+      assert.notEqual(diagnostic.isError, true);
+      const report = JSON.parse(diagnostic.content[0].text);
+      assert.equal(report.transportId, transportId);
+      assert.equal(report.buildId, buildId);
+      assert.equal(report.warmup, "ready");
+      assert.ok(report.metrics.generations.some((g) => g.generation === transportId && g.state === "loaded"));
+      const assembly = `BorisType.CliTransport.${transportId}.dll`;
+      const file = files.find((item) => item.path === `release/${assembly}`);
+      const installed = `/WebsoftServer/components/bt_cli_transport_v1/transports/${transportId}/${assembly}`;
       const installedSha256 = exec("sha256sum", installed).toString("utf8").split(/\s/)[0];
       assert.equal(installedSha256, file.sha256);
-      assert.equal(status.loaded.buildId, component.buildId);
       return { ...status, installedSha256 };
     },
   };

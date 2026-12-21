@@ -1,12 +1,10 @@
 # BorisType .NET workspace
 
-Самостоятельные C# библиотеки BorisType для загрузки в .NET-хост WebSoft HCM.
-`packages/dotnet` — общий workspace, а каждый проект в `src/` имеет собственные
-DLL, версию и зависимости. Первая библиотека — `BorisType.FileSystem`.
-
-Библиотека предоставляет metadata API, поиск имён и UTF-8 содержимого,
-read/write/list/delete/edit, mkdir, metadata и rename. Все девять файловых MCP tools используют DLL через
-BS URL resolver. Есть managed tests и installation ZIP.
+Файловый код `src/BorisType.FileSystem` входит в сборку
+`BorisType.CliTransport.<transportId>.dll`. Его отдельный проект нужен для
+разработки, managed-тестов и локальных проб. Отдельная файловая DLL и
+установочный ZIP больше не поставляются. `BorisType.RuntimeBootstrap` остаётся
+установщиком Kestrel. [Настройка для пользователя](../../docs/guides/kestrel.md).
 
 ## Требования и команды
 
@@ -22,7 +20,6 @@ BS URL resolver. Есть managed tests и installation ZIP.
 pnpm install --frozen-lockfile
 pnpm build:dotnet
 pnpm test:dotnet
-pnpm pack:dotnet
 pnpm test:dotnet:pack
 ```
 
@@ -37,7 +34,6 @@ Turbo build ws-client вызывает отдельную подготовку r
 dotnet restore packages/dotnet/BorisType.DotNet.slnx --locked-mode
 dotnet build packages/dotnet/BorisType.DotNet.slnx -c Release --no-restore
 dotnet test packages/dotnet/BorisType.DotNet.slnx -c Release --no-build --no-restore
-node packages/dotnet/tools/pack.mjs
 ```
 
 NuGet lock files включены в git. После намеренного обновления dependencies:
@@ -58,66 +54,24 @@ packages/dotnet/
   probes/PlainProbe/
   probes/DatexProbe/                   # отдельная manual сборка, вне solution
   tools/AssemblyIdentity/              # execution-free PE metadata reader
-  tools/pack.mjs
-  tools/Archive.proj
-  test/pack.test.mjs
-  dist/
+  test/runtime-bundle.test.mjs
 ```
 
 Новая библиотека получает соседний проект в `src/`, отдельный test project и
 запись в solution. Общие props применяются автоматически. Не создавать пустые
 адаптеры или дополнительные assemblies без конкретного потребителя.
 
-## Публичный metadata API
+## Сборка транспорта и установщика
 
-`BorisType.FileSystem.LibraryInfo.GetMetadataJson()` — статический метод без
-аргументов и Datex context, возвращающий JSON string:
+При заданном `KestrelTransportId` проект [CliTransport](probes/HttpMapping/Cli/CliTransport.csproj)
+компилирует исходники файловых операций непосредственно в транспорт.
+Без этого параметра локальные пробы используют обычный `ProjectReference`.
+`LibraryInfo.GetMetadataJson()` сообщает версию файлового API для проверки обработчиком.
+Изменение файлового ядра требует пересборки и обновления закреплённого поколения Kestrel.
 
-```json
-{
-  "id": "BorisType.FileSystem",
-  "version": "0.1.0-alpha.5",
-  "apiVersion": 2,
-  "capabilities": ["search", "files", "edit", "read-ranges", "read-preconditions", "mkdir", "info", "move", "text-mutations"]
-}
-```
-
-Version берётся из assembly metadata, API version задаётся свойством
-`BorisTypeApiVersion`. Capabilities `search`, `files` и `edit` отражают доступные API.
-Метод позволяет потребителю идентифицировать DLL перед использованием её функций.
-
-После отдельной установки DLL в каталог, доступный `DOTNETLIBS-PATH`, форма BS вызова:
-
-```js
-var assembly = tools.dotnet_host.Object.GetAssembly("BorisType.FileSystem.dll");
-return assembly.CallClassStaticMethod("BorisType.FileSystem.LibraryInfo", "GetMetadataJson", []);
-```
-
-Core не ссылается на Datex и не вызывает обратно ядро BS. Это не отменяет
-необходимость native acceptance на целевой версии HCM: .NET unit tests и
-проверка ZIP выполняются вне платформенного процесса.
-
-## Installation ZIP
-
-`pnpm pack:dotnet` создаёт
-`dist/BorisType.FileSystem-0.1.0-alpha.5.zip` относительно этого workspace.
-Для другого output: `node packages/dotnet/tools/pack.mjs --out /absolute/path`.
-На Windows можно передать обычный Windows path как отдельный аргумент.
-
-Содержимое первого пакета: production DLL, `.deps.json`, portable `.pdb`, XML
-documentation и `manifest.json`. Tests, probes, vendor assemblies и CLR туда
-не входят. NuGet/npm публикация этой командой не выполняется.
-
-Manifest содержит schemaVersion, id, version, apiVersion, targetFramework,
-entryAssembly и список файлов с bytes/SHA256; сам manifest в собственный hash
-list не включён. Список отсортирован, пути используют `/`. ZIP timestamps не
-обещают побайтовую идентичность архивов разных запусков. Pack публикует настоящий
-csproj с locked restore, использует временный staging и удаляет его в finally.
-
-`test:dotnet:pack` запускает CLI, распаковывает получившийся ZIP штатным MSBuild
-Unzip и проверяет фактические файлы и hashes. Workflow `.NET workspace` запускает
-build/test/pack на Ubuntu и Windows и сохраняет ZIP как CI artifact. Это отдельная
-проверка от native HCM acceptance.
+`pnpm test:dotnet:pack` проверяет поставку установщика SDK. Тест публикует
+его в отдельный каталог и сверяет состав, метаданные PE и хеши файлов.
+[Проверки поставки](../../refs/dotnet/managed-runtime.md).
 
 ## Probes и платформенные ссылки
 
@@ -138,7 +92,7 @@ BS. PlainProbe входит в default build. DatexProbe требует отде
 
 Статический string ABI: `BorisType.FileSystem.Search.FindJson(rootPath, requestJson)`.
 `rootPath` — абсолютный физический путь существующего каталога; относительный путь
-отвергается. BS adapter преобразует `x-local://` через `UrlToFilePath` перед DLL.
+отвергается. Файловый обработчик Kestrel разрешает `x-local://` на ноде.
 Core не знает платформенные URL и не выполняет callbacks в Datex.
 
 System.IO не воспроизводит платформенный storage hook: существующий физический
@@ -182,27 +136,14 @@ CancellationToken. Отдельное имя сохраняет однознач
 
 ### Установка для MCP
 
-MCP использует общий SDK ws-client: его npm archive содержит production
-FileSystem и RuntimeBootstrap DLL с deps.json и manifest. Первая файловая
-операция или wshcm_runtime_status автоматически проверяет bytes, подготавливает
-immutable component и определяет loaded MVID. При старой сборке требуется
-штатный restart; инструментарий его не выполняет. ZIP вручную для MCP не нужен.
-[Статусы и требования](https://github.com/BorisType/BorisType/blob/main/docs/guides/dotnet.md).
+SDK поставляет поколение Kestrel вместе с обработчиком файлов. Сборка
+`pnpm --filter @boristype/ws-client build` проверяет комплект Kestrel и готовит
+установщик в `resources/dotnet`. При `auto` установить поколение может первый запрос
+на чтение. Для самостоятельной проверки используйте `btc transport status --json`.
 
-`pnpm --filter @boristype/ws-client build` автоматически собирает bundle в
-resources/dotnet; `build:runtime` готовит только assets. В bundle нет PDB/XML,
-vendor/test/probe assemblies, source или CLR. Helper получает content-specific
-assembly name; manifest строится из actual PE metadata. Две публикации helper
-(seed и окончательное имя) предотвращают коллизии by-name cache загрузчика.
-[Основания](https://github.com/BorisType/BorisType/blob/main/refs/dotnet/managed-runtime.md).
-
-Managed tests и MCP adapter/VM tests проходят вне HCM. Отдельный native e2e
-подтвердил resolver и поиск через CLI/stdio/SOAP/BS/DLL на Linux HCM 2025.2.1333 /
-CLR 9.0.11: имена, содержимое, Unicode/BOM/newlines, exclusions/links, binary,
-result limit, regex и quoted path/query. [Evidence и hashes](https://github.com/BorisType/BorisType/blob/main/refs/research/dotnet/06-search-results.md).
-Windows и другие версии HCM этим запуском не проверены.
-Команда MCP `test:e2e:search` не запускает стенд; SDK готовит DLL. Поиск сканирует
-только свой temp fixture.
+Для `test:e2e:search` и остальных файловых проверок заранее установите
+поколение из того же SDK. Тесты не запускают и не перезапускают HCM.
+[Историческая проверка поиска по SOAP](../../refs/research/dotnet/06-search-results.md).
 
 ## Файловое API 2 и учёт чтений в MCP
 
@@ -248,9 +189,9 @@ Write/edit готовят temp рядом с target, flush и rename. Mutation l
 Unix rwx сохраняются, новые файлы имеют 0600 с учётом umask; owner/ACL/inode/hardlinks
 без гарантии. VFS, special files и hard syscall cancellation не обещаются.
 
-API 2 несовместим с alpha.3/API 1: обновить MCP и установленную DLL вместе.
+Версия файлового API поставляется вместе с поколением Kestrel.
 [Контракт](https://github.com/BorisType/BorisType/blob/main/refs/dotnet/files-and-read-grants.md),
 [план проверки](https://github.com/BorisType/BorisType/blob/main/refs/dotnet/files-and-read-grants.md).
 
-DLL alpha.4/API 2 прошла native acceptance всех девяти файловых MCP tools и read guards на
+До перехода на Kestrel DLL alpha.4/API 2 прошла native acceptance всех девяти файловых MCP tools и read guards на
 Linux HCM 2025.2.1333 / CLR 9.0.11. [Результаты](https://github.com/BorisType/BorisType/blob/main/refs/research/dotnet/13-read-aware-files-results.md).

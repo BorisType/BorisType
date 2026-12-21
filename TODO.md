@@ -75,6 +75,15 @@
 
 ## MCP / .NET / платформа
 
+- **Пропадание функций в работающем BorisScript.** Исследовать `No such function`
+  после успешных вызовов из BS без .NET и без наблюдаемой гонки. Нужны
+  воспроизведение на одной ноде, сверка версии файла и области отказа до
+  перезапуска. Проверить возможность восстановления без рестарта.
+  [Наблюдение и план](refs/platform/borisscript-function-lookup.md).
+  Прогрев Kestrel ограничен первым обращением к поставляемым библиотекам.
+
+- **Проверить пределы нагрузки Kestrel на реальных проектах.** Сопоставить снимки `btc transport diagnostics` с RSS ноды и временем ответа при параллельных передачах больших деревьев и импорте. Лимит `Content-Length` не учитывает распакованные данные и память HCM. [Исходные проверки v4](refs/research/dotnet/23-kestrel-v4.md).
+
 - **Экспериментальный Kestrel-транспорт CLI.** Проверить применимость политик доступа в инсталляциях с переопределённой авторизацией и работу за балансировщиком. [Проверенные операции и ограничения](refs/research/dotnet/17-cli-transport.md).
 
 - **После удаления импортированного объекта остаётся строка каталога.** Native
@@ -109,11 +118,11 @@
 - [#70: потери отрицательных integer и NULL/empty при SQL→XML](https://github.com/BorisType/BorisType/issues/70).
   Подтверждены до SOAP на Linux C/PG; [границы и план локализации](refs/research/sql-xml-mapping.md).
 
-- **Managed runtime: расширить acceptance.** Проверить настоящий restart HCM
-  с prepared update, Windows HCM и deployments с custom DOTNETLIBS-PATH.
-  Gate и файловая операция пока разные SOAP calls: для балансировки нужен
-  отдельный affinity/same-request contract. Определить очистку старых immutable
-  версий без удаления загруженных файлов. [Текущий контракт](refs/dotnet/managed-runtime.md).
+- **Установка Kestrel.** Проверить обновление с перезапуском HCM, Windows HCM
+  и установки с нестандартным `DOTNETLIBS-PATH`. На нескольких нодах проверить
+  доступность поколения и привязку операций к физическим файлам нужной ноды.
+  Определить порядок очистки устаревших поколений с учётом работающих клиентов.
+  [Текущий контракт и проверка на Linux](refs/dotnet/managed-runtime.md).
 
 - **Внешний atomic compare-and-replace — исследование.** Hash recheck перед rename
   оставляет race с external writer. Нужен согласованный Linux/Windows protocol и
@@ -121,7 +130,7 @@
   [Read-grant/CAS основания](refs/dotnet/files-and-read-grants.md).
 - **Acceptance matrix неполная.** Одна Linux HCM/CLR сборка и Windows managed CI
   не заменяют Windows HCM, MSSQL, другие версии, permissions/path/encoding limits
-  и shutdown во время SOAP. [Файловый checkpoint](refs/research/mcp/08-filesystem-checkpoint.md),
+  и завершение во время активного запроса Kestrel. [Файловый checkpoint](refs/research/mcp/08-filesystem-checkpoint.md),
   [transport/native e2e](refs/research/mcp/04-local-e2e.md).
 - **XML objects: дополнительные подтверждения.** Custom lifecycle/types, новая модель,
   external data, authorization и concurrent save не аттестованы. Нужны owned fixtures,

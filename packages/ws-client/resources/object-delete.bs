@@ -1,7 +1,3 @@
-function BtDeleteObject(req) {
-    return BtDeleteObjectOfType(req, null);
-}
-
 function BtDeleteObjectOfType(req, root) {
     var phase = 'read';
     var code = 'PlatformError';
@@ -14,7 +10,7 @@ function BtDeleteObjectOfType(req, root) {
         doc = OpenDoc(url);
         phase = 'validate';
         code = 'Conflict';
-        if (StrInt(doc.DocID) != req.id || (root != null && doc.TopElem.Name != root))
+        if (StrInt(doc.DocID) != req.id || doc.TopElem.Name != root)
             throw 'Document identity or form mismatch';
         if (BtObjectOption(req, 'byId') == true) {
             var admittedForm = BtObjectOption(req, 'formUrl');

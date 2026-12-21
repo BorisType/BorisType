@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using System.Reflection;
 
 namespace BorisType.CliTransport;
@@ -14,5 +15,7 @@ internal static class TransportRelease
         : "x-local://components/bt_cli_transport_v1/transports/" + TransportId + "/spxml/";
 
     // Set once by the loader before publishing this generation's delegate.
-    internal static Func<string, int, SemaphoreSlim> Gate = (_, count) => new(count, count);
+    internal static Func<string, string[]?, HttpContext, Task<IDisposable?>> Reserve = null!;
+    internal static SemaphoreSlim Warmup = null!;
+    internal static SemaphoreSlim Uploads = null!;
 }

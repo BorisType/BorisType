@@ -8,14 +8,16 @@ namespace BorisType.CliTransport;
 internal static class PlatformEndpoint
 {
     static PlatformEndpoint() { }
-    internal sealed record Operation(int MaxBytes, Func<DatexGlobal, JsonElement, string> Run, SemaphoreSlim? Gate = null);
+    internal sealed record Operation(int MaxBytes, Func<DatexGlobal, JsonElement, string> Run,
+        string? Family = null, Func<JsonElement, string[]?>? Keys = null);
     private static readonly Dictionary<string, Operation> Operations = new(StringComparer.Ordinal)
     {
-        ["/objects/mutate"] = new(4 * 1024 * 1024, ObjectMutationEndpoint.Run, ObjectEndpoint.Writes),
-        ["/custom-fields"] = new(2 * 1024 * 1024, CustomFieldsEndpoint.Run, TransportRelease.Gate("custom-fields", 1)),
-        ["/packages"] = new(40 * 1024 * 1024, PackagesEndpoint.Run, TransportRelease.Gate("packages", 1)),
-        ["/cache"] = new(4096, CacheEndpoint.Run, TransportRelease.Gate("cache", 1)),
+        ["/objects/mutate"] = new(4 * 1024 * 1024, ObjectMutationEndpoint.Run, ObjectEndpoint.Writes, RequestKeys.Object),
+        ["/custom-fields"] = new(2 * 1024 * 1024, CustomFieldsEndpoint.Run, "custom-fields", RequestKeys.CustomFields),
+        ["/packages"] = new(40 * 1024 * 1024, PackagesEndpoint.Run, "packages", RequestKeys.Package),
+        ["/cache"] = new(4096, CacheEndpoint.Run, "cache", RequestKeys.ById),
         ["/resources/inspect"] = new(16 * 1024, ResourceEndpoint.Run),
+        ["/execute"] = new(8 * 1024 * 1024, ExecuteEndpoint.Run),
         ["/xquery"] = new(512 * 1024, QueryEndpoint.Run),
         ["/agents/run"] = new(1024 * 1024, AgentEndpoint.Run)
     };
@@ -49,24 +51,21 @@ internal static class PlatformEndpoint
             using var body = await JsonDocument.ParseAsync(request.Body, cancellationToken: context.RequestAborted);
             if (body.RootElement.ValueKind != JsonValueKind.Object || !UniqueProperties(body.RootElement))
             { response.StatusCode = 400; return; }
-            var gate = operation.Gate;
-            if (gate is not null) await gate.WaitAsync(context.RequestAborted);
-            try
+            using var held = operation.Family == null ? null :
+                await TransportRelease.Reserve(operation.Family, operation.Keys?.Invoke(body.RootElement), context);
+            if (operation.Family != null && held == null) return;
+            var status = await AdminAccess.CheckAsync(request, (scope, actor) =>
             {
-                var status = AdminAccess.Check(request, (scope, actor) =>
-                {
-                    AdminAccess.BindAuthor(scope, actor);
-                    response.Headers.Remove("X-BorisType-Dispatch");
-                    json = operation.Run(scope, body.RootElement);
-                });
-                if (status != 204)
-                {
-                    if (status == 401) response.Headers.WWWAuthenticate = "Basic realm=\"WebSoft HCM\", charset=\"UTF-8\"";
-                    response.StatusCode = status;
-                    return;
-                }
+                AdminAccess.BindAuthor(scope, actor);
+                response.Headers.Remove("X-BorisType-Dispatch");
+                json = operation.Run(scope, body.RootElement);
+            });
+            if (status != 204)
+            {
+                if (status == 401) response.Headers.WWWAuthenticate = "Basic realm=\"WebSoft HCM\", charset=\"UTF-8\"";
+                response.StatusCode = status;
+                return;
             }
-            finally { gate?.Release(); }
         }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested) { return; }
         catch (Exception error) when (error is JsonException or InvalidDataException or ArgumentException or KeyNotFoundException or FormatException)

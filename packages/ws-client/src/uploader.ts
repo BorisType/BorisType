@@ -1,9 +1,26 @@
+import { createHash } from "node:crypto";
+import { WshcmDispatchError } from "./exceptions.js";
 import * as fs from "fs";
 import * as path from "path";
-import * as crypto from "crypto";
-import { buildScript } from "./hcm/load.js";
 import type { WshcmEvaluator } from "./hcm/types.js";
 import { z } from "zod";
+
+export interface UploadPlan {
+  files: { relative: string; size: number; action: "create" | "update" | "unchanged" }[];
+  changed: number;
+  bytes: number;
+}
+
+async function sha256(file: FileDescription) {
+  const hash = createHash("sha256");
+  let size = 0;
+  for await (const chunk of fs.createReadStream(file.path)) {
+    hash.update(chunk);
+    size += chunk.length;
+  }
+  if (size !== file.size) throw new Error("File changed during scan: " + file.relative);
+  return hash.digest("hex");
+}
 
 function uploadEntryName(name: string): string {
   if (name.includes("\\")) throw new Error("Backslash in upload entry name: " + name);
@@ -18,15 +35,12 @@ class FileDescription {
   path: string;
   /** Относительный путь от базовой директории */
   relative: string;
-  /** MD5 хеш относительного пути (в верхнем регистре) */
-  hash: string;
   /** Размер файла в байтах */
   size: number;
 
   constructor(filePath: string, basePath: string) {
     this.path = filePath;
     this.relative = path.relative(basePath, filePath).split(path.sep).join("/");
-    this.hash = crypto.createHash("md5").update(this.relative).digest("hex").toUpperCase();
     this.size = fs.statSync(filePath).size;
   }
 }
@@ -41,40 +55,11 @@ class ChunkInfo {
   chunkStart: number;
   /** Конец чанка в файле (байты) */
   chunkEnd: number;
-  /** Хеш файла */
-  hash: string;
-  /** Индекс чанка */
-  index: number;
-
-  constructor(filePath: string, chunkStart: number, chunkEnd: number, hash: string, index: number) {
+  constructor(filePath: string, chunkStart: number, chunkEnd: number) {
     this.path = filePath;
     this.chunkStart = chunkStart;
     this.chunkEnd = chunkEnd;
-    this.hash = hash;
-    this.index = index;
   }
-
-  toString(): string {
-    return `[ ${this.hash} : '${this.path}' : (${this.index}) ${this.chunkStart}-${this.chunkEnd} ]`;
-  }
-}
-
-/**
- * Результат подготовки загрузки
- */
-interface PrepareResponse {
-  dest_path: string;
-  temp_path: string;
-  chunk_path: string;
-}
-
-/**
- * Результат финализации загрузки
- */
-interface FinishResponse {
-  error: boolean;
-  message?: string;
-  value?: string[];
 }
 
 /**
@@ -138,17 +123,12 @@ export class WshcmUploader {
 
   private rejectSpecialEntries: boolean;
   private totalSize = 0;
+  private incremental = false;
 
-  /** Имя для finish скрипта (пустое для glob режима) */
+  /** Имя для UploadBegin (пустое для glob режима) */
   private uploadName: string = "";
 
   private files: FileDescription[] = [];
-
-  // Пути на сервере
-  private destPath: string = "";
-  private tempPath: string = "";
-  private chunkPath1: string = "";
-  private chunkPath2: string = "";
 
   /**
    * Создает новый загрузчик файлов
@@ -174,7 +154,53 @@ export class WshcmUploader {
    * - `dir/*` — загрузка содержимого директории (без вложенной папки)
    */
   async prepare(): Promise<void> {
+    const kind = this.scan();
+    await this.begin(
+      kind,
+      this.files.map(({ relative, size }) => ({ relative, size })),
+    );
+  }
+
+  /** Plan a dist tree. Preview and an unchanged tree never open an upload. */
+  async prepareIncremental(dryRun = false): Promise<UploadPlan> {
+    if (this.scan() !== "contents") throw new Error("Expected a directory with /*");
+    const entries = this.files.map(({ relative, size }) => ({ relative, size }));
+    const result = await this.evaluator.directFileCall("UploadPlan", this.destination, { kind: "contents", name: "", files: entries });
+    const previous = z
+      .array(
+        z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .nullable(),
+      )
+      .length(entries.length)
+      .parse(result);
+    const plan: UploadPlan = { files: [], changed: 0, bytes: 0 };
+    const pending: FileDescription[] = [];
+    const manifest = [];
+    for (const [index, file] of this.files.entries()) {
+      const digest = await sha256(file);
+      const previousSha256 = previous[index];
+      const action = previousSha256 === digest ? "unchanged" : previousSha256 === null ? "create" : "update";
+      plan.files.push({ ...entries[index], action });
+      if (action === "unchanged") continue;
+      pending.push(file);
+      manifest.push({ ...entries[index], sha256: digest, previousSha256 });
+      plan.bytes += file.size;
+    }
+    plan.changed = pending.length;
+    if (!dryRun && plan.changed) {
+      this.files = pending;
+      this.totalSize = plan.bytes;
+      this.incremental = true;
+      await this.begin("contents", manifest);
+    }
+    return plan;
+  }
+
+  private scan() {
     if (this.uploadId) throw new Error("An upload is already active");
+    this.incremental = false;
     this.files = [];
     const contents = this.uploadPath.endsWith("/*") || (path.sep === "\\" && this.uploadPath.endsWith("\\*"));
     const selected = contents ? this.uploadPath.slice(0, -2) : this.uploadPath;
@@ -198,39 +224,14 @@ export class WshcmUploader {
     // Вычисляем общий размер
     this.totalSize = this.files.reduce((sum, file) => sum + file.size, 0);
 
-    if (this.evaluator.directFileCall) {
-      if (this.chunkSize > 4 * 1024 * 1024) throw new RangeError("Direct upload chunks cannot exceed 4 MiB");
-      const result = await this.evaluator.directFileCall("UploadBegin", this.destination, {
-        name: this.uploadName,
-        kind: contents ? "contents" : stats.isDirectory() ? "directory" : "file",
-        files: this.files.map(({ relative, size }) => ({ relative, size })),
-      });
-      this.uploadId = z.object({ id: z.uuid() }).parse(result).id;
-      this.offset = 0;
-      return;
-    }
+    if (this.chunkSize > 4 * 1024 * 1024) throw new RangeError("Direct upload chunks cannot exceed 4 MiB");
+    return contents ? "contents" : stats.isDirectory() ? "directory" : "file";
+  }
 
-    // Читаем скрипт подготовки
-    const prepareScript = fs.readFileSync(path.join(import.meta.dirname, "..", "resources", "upload_prepare.bs"), "utf-8");
-
-    // Заменяем переменную
-    const script = buildScript(prepareScript, { destination: this.destination });
-
-    // Выполняем на сервере
-    const response = (await this.evaluator.eval(script)) as PrepareResponse;
-
-    // Сохраняем пути
-    this.destPath = response.dest_path;
-    this.tempPath = response.temp_path;
-
-    const [part1, part2] = response.chunk_path.split("RELATIVE_PATH_HASH");
-    this.chunkPath1 = part1;
-    this.chunkPath2 = part2;
-
-    // Создаем директории для чанков на сервере
-    const obtainDirCode = this.files.map((file) => `ObtainDirectory(${JSON.stringify(this.chunkPath1 + file.hash)}, true);`).join("\n");
-
-    await this.evaluator.eval(obtainDirCode);
+  private async begin(kind: string, files: object[]) {
+    const result = await this.evaluator.directFileCall("UploadBegin", this.destination, { name: this.uploadName, kind, files });
+    this.uploadId = z.object({ id: z.uuid() }).parse(result).id;
+    this.offset = 0;
   }
 
   /**
@@ -266,33 +267,33 @@ export class WshcmUploader {
    * @returns массив URL загруженных файлов
    */
   async finish(): Promise<string[]> {
-    if (this.evaluator.directFileCall) {
-      if (!this.uploadId) throw new Error("Upload has not been prepared");
-      const result = await this.evaluator.directFileCall("UploadFinish", this.destination, { id: this.uploadId });
-      this.uploadId = undefined;
-      return z.array(z.string()).parse(result);
+    if (!this.uploadId) throw new Error("Upload has not been prepared");
+    let result: unknown;
+    try {
+      result = await this.evaluator.directFileCall("UploadFinish", this.destination, { id: this.uploadId });
+    } catch (cause) {
+      if (!this.incremental || (cause instanceof WshcmDispatchError && !cause.dispatched)) throw cause;
+      throw new Error("Publication outcome unknown. Check the files with btc push --dry-run before retrying.", { cause });
     }
-    // Читаем скрипт финализации
-    const finishScript = fs.readFileSync(path.join(import.meta.dirname, "..", "resources", "upload_finish.bs"), "utf-8");
-
-    // Заменяем переменные
-    const filePaths = JSON.stringify(this.files.map((f) => f.relative));
-
-    const script = buildScript(finishScript, {
-      file_name: this.uploadName,
-      dest_path: this.destPath,
-      temp_path: this.tempPath,
-      file_paths: filePaths,
-    });
-
-    // Выполняем на сервере
-    const response = (await this.evaluator.eval(script)) as FinishResponse;
-
-    if (response.error) {
-      throw new Error(response.message || "Upload finish failed");
-    }
-
-    return response.value || [];
+    this.uploadId = undefined;
+    if (!this.incremental) return z.array(z.string()).parse(result);
+    const urls = z.array(z.string()).length(this.files.length).safeParse(result);
+    if (urls.success) return urls.data;
+    const index = z
+      .int()
+      .min(0)
+      .max(this.files.length - 1);
+    const partial = z
+      .strictObject({ error: z.enum(["Conflict", "ContentChanged", "IoError", "AccessDenied"]), published: index, failedIndex: index })
+      .safeParse(result);
+    if (!partial.success || partial.data.failedIndex < partial.data.published)
+      throw new Error("Invalid publication receipt. Check the files with btc push --dry-run before retrying.");
+    const { error, published, failedIndex } = partial.data;
+    const paths = this.files.slice(0, published).map((f) => f.relative);
+    const failed = JSON.stringify(this.files[failedIndex].relative);
+    throw new Error(
+      `${error} at ${failed}. Published ${published}/${this.files.length} ${JSON.stringify(paths)}. Check btc push --dry-run before retrying.`,
+    );
   }
 
   /**
@@ -319,12 +320,9 @@ export class WshcmUploader {
    * Разбивает файл на чанки
    */
   private chunksFromFile(file: FileDescription, chunks: ChunkInfo[]): void {
-    let index = 0;
-
     for (let start = 0; start < file.size; start += this.chunkSize) {
       const end = Math.min(start + this.chunkSize, file.size);
-      chunks.push(new ChunkInfo(file.path, start, end, file.hash, index));
-      index++;
+      chunks.push(new ChunkInfo(file.path, start, end));
     }
   }
 
@@ -363,15 +361,13 @@ export class WshcmUploader {
    * @returns размер загруженных данных в байтах
    */
   private async uploadBatch(batch: ChunkInfo[]): Promise<number> {
-    const statements: string[] = [];
-    const directData = this.evaluator.directFileCall
-      ? Buffer.allocUnsafe(batch.reduce((size, chunk) => size + (chunk.chunkEnd - chunk.chunkStart), 0))
-      : undefined;
+    if (!this.uploadId) throw new Error("Upload has not been prepared");
+    const directData = Buffer.allocUnsafe(batch.reduce((size, chunk) => size + (chunk.chunkEnd - chunk.chunkStart), 0));
     let totalSize = 0;
 
     for (const chunk of batch) {
       const size = chunk.chunkEnd - chunk.chunkStart;
-      const buffer = directData?.subarray(totalSize, totalSize + size) ?? Buffer.alloc(size);
+      const buffer = directData.subarray(totalSize, totalSize + size);
       const fd = await fs.promises.open(chunk.path, "r");
       try {
         let offset = 0;
@@ -384,32 +380,23 @@ export class WshcmUploader {
         await fd.close();
       }
 
-      if (!directData) {
-        const serverPath = `${this.chunkPath1}${chunk.hash}${this.chunkPath2}_${chunk.index}`;
-        statements.push(`PutFileData(${JSON.stringify(serverPath)}, Base64Decode('${buffer.toString("base64")}'))`);
-      }
       totalSize += size;
     }
 
-    if (directData && this.evaluator.directFileCall) {
-      if (!this.uploadId) throw new Error("Upload has not been prepared");
-      const result = await this.evaluator.directFileCall("UploadChunk", this.destination, {
-        id: this.uploadId,
-        offset: this.offset,
-        data: directData.toString("base64"),
-      });
-      const next = this.offset + totalSize;
-      if (z.object({ received: z.number() }).parse(result).received !== next) throw new Error("Unexpected upload acknowledgement");
-      this.offset = next;
-    } else {
-      await this.evaluator.eval(statements.join("\n"));
-    }
+    const result = await this.evaluator.directFileCall("UploadChunk", this.destination, {
+      id: this.uploadId,
+      offset: this.offset,
+      data: directData.toString("base64"),
+    });
+    const next = this.offset + totalSize;
+    if (z.object({ received: z.number() }).parse(result).received !== next) throw new Error("Unexpected upload acknowledgement");
+    this.offset = next;
     return totalSize;
   }
 
   /** Release uncommitted direct-upload bytes. Already published files are unaffected. */
   async cancel(): Promise<void> {
-    if (this.uploadId && this.evaluator.directFileCall) {
+    if (this.uploadId) {
       await this.evaluator.directFileCall("UploadCancel", this.destination, { id: this.uploadId });
       this.uploadId = undefined;
     }

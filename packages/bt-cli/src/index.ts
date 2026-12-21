@@ -76,7 +76,7 @@ program
   });
 
 function transportOption() {
-  return new Option("--transport <name>", "HCM transport (default: " + WshcmClient.defaultTransport + ")").choices(["soap", "kestrel"]);
+  return new Option("--transport <name>", "HCM transport (default: " + WshcmClient.defaultTransport + ")").choices(["kestrel"]);
 }
 
 function remoteOptions(command: Command) {
@@ -104,7 +104,9 @@ program
   .option("--no-push", "Disable auto-push to WSHCM server after linking")
   .action(devCommand);
 
-remoteOptions(program.command("push").description("Upload the full dist tree to HCM and run its module initializers.")).action(pushCommand);
+remoteOptions(program.command("push").description("Upload changed dist files to HCM and run module initializers."))
+  .option("--dry-run", "Compare SHA-256 and show planned changes without uploading or running initializers")
+  .action(pushCommand);
 
 remoteOptions(
   program.command("download <source> <destination>").description("Download a physical HCM file or directory tree to a new local path"),
@@ -120,7 +122,7 @@ remoteOptions(
   program.command("exec <file>").description("Run a local UTF-8 BorisScript file once as the authenticated administrator and print JSON."),
 ).action(execCommand);
 
-const files = remoteOptions(program.command("files").description("Manage HCM files and directories."));
+const files = remoteOptions(program.command("files").description("Manage HCM files and directories through Kestrel."));
 registerFileManagement(files, remoteOptions);
 registerLogs(program, remoteOptions);
 registerResources(program, remoteOptions);
@@ -159,6 +161,34 @@ for (const action of ["status", "install"] as const) {
   )
     .option("--json", "Print JSON")
     .action((options) => transportCommand(action, options));
+}
+
+for (const action of ["diagnostics", "generations"] as const) {
+  connectionOptions(
+    transport
+      .command(action)
+      .description(
+        action === "diagnostics"
+          ? "Inspect HCM transport queues, warmup, requests and generations"
+          : "List installed transport generations and their last use",
+      ),
+  )
+    .option("--json", "Print JSON")
+    .action((options) => transportCommand(action, options));
+}
+for (const action of ["disable", "enable", "prune"] as const) {
+  connectionOptions(
+    transport
+      .command(action + " <generation>")
+      .description(
+        action === "prune"
+          ? "Preview removing one generation disabled at startup"
+          : "Preview a generation marker change for the next restart",
+      ),
+  )
+    .option("--apply", "Apply the change on the answering node")
+    .option("--json", "Print JSON")
+    .action((generation, options) => transportCommand(action, { ...options, generation }));
 }
 
 const system = program.command("system").description("Inspect the answering HCM node");

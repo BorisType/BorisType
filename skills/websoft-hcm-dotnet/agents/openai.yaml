@@ -1,0 +1,4 @@
+interface:
+  display_name: "WebSoft HCM и .NET"
+  short_description: "Вызовы .NET, XLSX и диагностика XHTTP и Kestrel"
+  default_prompt: "Используй $websoft-hcm-dotnet, чтобы выяснить, почему Kestrel отвечает 401 после входа по SOAP."

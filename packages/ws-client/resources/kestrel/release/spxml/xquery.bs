@@ -1,13 +1,120 @@
+function BtInitialize() { return 'xquery.bs'; }
 function BtQueryJson(query, limit) {
     try {
         var result = BtQueryRows(query, limit);
-        BtQueryJsonValue(result.rows);
+        BtJsonValue(result.rows);
         return EncodeJson(result);
     }
     catch (err) { return EncodeJson({error:StrLeftCharRange(String(err), 2000)}); }
 }
-// Apply JSON-only type tags to the bounded projection after selecting the same rows as SOAP.
-function BtQueryJsonValue(value) {
+function BtExecuteJson(_execSource) {
+// Shared bounded native XML/date/ordinary-value projection.
+var _btValueValues = 0;
+function _btValueCheck(depth) {
+    if (depth > 32) throw 'Value projection exceeds depth limit (32)';
+    _btValueValues++;
+    if (_btValueValues > 10000) throw 'Value projection exceeds values limit (10000)';
+}
+function _btValueScalar(value) {
+    var kind = DataType(value);
+    // The decoder distinguishes quoted strings and ISO dates from tagged scalars.
+    if ((kind == 'string') || (kind == 'date')) return EncodeJson(value);
+    if ((kind == 'integer') || (kind == 'real') || (kind == 'bool') || (kind == 'null') || (kind == 'undefined')) return value;
+    throw 'Value projection encountered an unsupported scalar';
+}
+function _btValueProject(value, depth) {
+    _btValueCheck(depth);
+    if (DataType(value) != 'object') return _btValueScalar(value);
+    var kind = ObjectType(value);
+    var entries = [];
+    var repeated = [];
+    var result;
+    var child;
+    var name;
+    var key;
+    var projected;
+    var multi;
+    var index;
+    var slot;
+    var search;
+    if (kind == 'XmDoc' || kind == 'XmElem') {
+        if (kind == 'XmDoc') value = value.TopElem;
+        // Complex schema nodes have Type == '', including empty structures.
+        // Dynamic parents can have Type == 'string' with real children.
+        if ((value.ChildNum == 0) && (value.Type != '')) return _btValueScalar(value.Value);
+        if (value.ChildNum > 10000) throw 'Value projection exceeds values limit (10000)';
+        for (index = 0; index < value.ChildNum; index++) {
+            child = value[index];
+            name = child.Name;
+            key = EncodeJson(name);
+            multi = child.IsMultiElem;
+            // Indexed XmlElem instances are not XmlMultiElem collections.
+            // Name collisions with native XML properties must not prevent traversal.
+            try { multi = (multi || GetObjectProperty(value, name).IsMultiElem); } catch (err) { }
+            slot = -1;
+            for (search = 0; search < ArrayCount(entries); search++) {
+                if (entries[search][0] == key) { slot = search; break; }
+            }
+            projected = _btValueProject(child, depth + 1);
+            if (slot < 0) {
+                if (multi) {
+                    _btValueCheck(depth + 1);
+                    entries.push([key, [projected]]);
+                } else {
+                    entries.push([key, projected]);
+                }
+                repeated.push(multi);
+            } else {
+                if (!repeated[slot]) {
+                    _btValueCheck(depth + 1);
+                    entries[slot][1] = [entries[slot][1]];
+                    repeated[slot] = true;
+                }
+                entries[slot][1].push(projected);
+            }
+        }
+        return { entries: entries };
+    }
+    if (kind == 'JsArray') {
+        result = [];
+        if (ArrayCount(value) > 10000) throw 'Value projection exceeds values limit (10000)';
+        for (index = 0; index < ArrayCount(value); index++) result.push(_btValueProject(value[index], depth + 1));
+        return result;
+    }
+    if (kind == 'JsObject') {
+        for (name in value) entries.push([EncodeJson(name), _btValueProject(GetObjectProperty(value, name), depth + 1)]);
+        return { entries: entries };
+    }
+    // C-runtime boxes String() and Date(). Accept only native JSON strings.
+    if (kind == 'BmObject') {
+        result = EncodeJson(value);
+        if (StrLeftCharRange(result, 1) == '"') return result;
+    }
+    throw 'Value projection encountered an unsupported object: ' + kind;
+}
+
+function _execRun() {
+    return eval(_execSource);
+}
+var _execPhase = 'execution';
+try {
+    var _execValue = _execRun();
+    _execPhase = 'result';
+    var _execProjected = _btValueProject(_execValue, 0);
+    // Bounds the response after execution; it never stops or rolls back the script.
+    if (StrCharCount(EncodeJson(_execProjected)) > 48000) throw 'Execution result exceeds output limit (48000 carrier characters)';
+    return EncodeJson({ok:true,value:BtJsonValue(_execProjected)});
+} catch (_execError) {
+    var _execMessage;
+    try { _execMessage = String(_execError); }
+    catch (_execFormatError) { _execMessage = 'Unable to format native exception'; }
+    if (StrCharCount(_execMessage) > 2000) _execMessage = StrLeftCharRange(_execMessage, 2000);
+    return EncodeJson({ok:false,error:{phase:_execPhase,message:EncodeJson(_execMessage)}});
+}
+
+}
+// Tag integer, undefined and non-finite real values before JSON serialization.
+function BtJsonValue(value) {
     var kind = DataType(value);
     if (kind == 'integer') return {integer:StrSignedInt(value)};
     if (kind == 'undefined') return {special:'undefined'};
@@ -21,7 +128,7 @@ function BtQueryJsonValue(value) {
     if (kind == 'object') {
         var items = ObjectType(value) == 'JsArray' ? value : value.entries;
         var i;
-        for (i = 0; i < ArrayCount(items); i++) items[i] = BtQueryJsonValue(items[i]);
+        for (i = 0; i < ArrayCount(items); i++) items[i] = BtJsonValue(items[i]);
     }
     return value;
 }
@@ -35,8 +142,7 @@ function _btValueCheck(depth) {
 }
 function _btValueScalar(value) {
     var kind = DataType(value);
-    // JSON-string transport protects CR/LF from SOAP XML normalization.
-    // Dates are an explicit ISO-string projection, not generic SOAP date support.
+    // The decoder distinguishes quoted strings and ISO dates from tagged scalars.
     if ((kind == 'string') || (kind == 'date')) return EncodeJson(value);
     if ((kind == 'integer') || (kind == 'real') || (kind == 'bool') || (kind == 'null') || (kind == 'undefined')) return value;
     throw 'Value projection encountered an unsupported scalar';

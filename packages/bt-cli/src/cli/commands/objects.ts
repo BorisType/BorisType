@@ -2,7 +2,7 @@ import { readFileSync, statSync } from "node:fs";
 import { UnauthorizedError, WshcmClient, WshcmDispatchError } from "@boristype/ws-client";
 import { resolvePushConnectionOptions, warnTemporaryRegistration } from "../../core/pushing/config";
 import type { PushCommandOptions } from "../../core/pushing/types";
-import { startupObjectIdentity, startupObjectLibrary } from "../../core/startup-object-library";
+import { startupObjectIdentity } from "../../core/startup-object-library";
 
 const byteLimit = 256 * 1024;
 
@@ -11,11 +11,7 @@ function readXml(file: string) {
   if (!stat.isFile() || stat.size < 1 || stat.size > byteLimit) throw new Error("Expected a UTF-8 XML file of 1 byte to 256 KiB");
   const bytes = readFileSync(file);
   if (bytes.length > byteLimit) throw new Error("XML exceeds 256 KiB");
-  return { xml: new TextDecoder("utf-8", { fatal: true }).decode(bytes), bytes };
-}
-
-function stringLiteral(value: string): string {
-  return JSON.stringify(value).replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029");
+  return bytes;
 }
 
 function readReceipt(response: unknown, id: string, objectType: string, dryRun: boolean): Record<string, unknown> {
@@ -46,7 +42,7 @@ function readReceipt(response: unknown, id: string, objectType: string, dryRun: 
 
 export async function objectsApplyCommand(file: string, options: PushCommandOptions & { dryRun?: boolean }): Promise<void> {
   const { id, objectType } = startupObjectIdentity(file);
-  const { xml, bytes } = readXml(file);
+  const bytes = readXml(file);
   const dryRun = options.dryRun === true;
   const { https, ...connection } = resolvePushConnectionOptions(process.cwd(), options);
   const client = new WshcmClient({ overHttps: https, ...connection, onRestartRecommended: warnTemporaryRegistration });
@@ -55,31 +51,12 @@ export async function objectsApplyCommand(file: string, options: PushCommandOpti
     try {
       result = readReceipt(await apply(), id, objectType, dryRun);
     } catch (error) {
-      if (
-        connection.transport === "kestrel" &&
-        (error instanceof UnauthorizedError || (error instanceof WshcmDispatchError && !error.dispatched))
-      )
-        throw error;
+      if (error instanceof UnauthorizedError || (error instanceof WshcmDispatchError && !error.dispatched)) throw error;
       const message = dryRun ? "Preview failed" : "Apply outcome unknown. Check the object before retrying";
       throw new Error(message + ": " + (error as Error).message, { cause: error });
     }
     console.log(JSON.stringify(result));
     if (!result.ok) process.exitCode = 1;
   }
-  if (connection.transport === "kestrel") {
-    return report(() => client.applyProjectObject(objectType, id, bytes, dryRun));
-  }
-  const code =
-    startupObjectLibrary() +
-    "\nreturn EncodeJson(BtApplyStartupObject(" +
-    [stringLiteral(xml), stringLiteral(objectType), stringLiteral(id), String(dryRun)].join(", ") +
-    "));";
-  await client.initialize();
-  const evaluator = client.createEvaluator();
-  try {
-    await evaluator.initialize();
-    await report(() => evaluator.eval(code));
-  } finally {
-    if (!(await evaluator.close())) console.error("Temporary evaluator cleanup unconfirmed");
-  }
+  return report(() => client.applyProjectObject(objectType, id, bytes, dryRun));
 }

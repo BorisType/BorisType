@@ -1,7 +1,5 @@
-import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { WshcmDispatchError } from "../exceptions.js";
-import { buildScript } from "./load.js";
 import { objectIdSchema } from "./object-id.js";
 import type { WshcmEvaluator } from "./types.js";
 
@@ -83,8 +81,6 @@ export class WshcmRunAgentError extends Error {
   }
 }
 
-const template = readFileSync(new URL("../../resources/run-agent.bs", import.meta.url), "utf8");
-
 /** Launch an existing server agent through the evaluator once. */
 export async function runAgent(evaluator: WshcmEvaluator, input: RunAgentInput): Promise<RunAgentResult> {
   const { agentId, mode, waitTimeoutMs, params, objectId, objectIds } = runAgentInputSchema.parse(input);
@@ -99,11 +95,7 @@ export async function runAgent(evaluator: WshcmEvaluator, input: RunAgentInput):
 
   let response: unknown;
   try {
-    response = evaluator.directPlatformCall
-      ? await evaluator.directPlatformCall("agents/run", request)
-      : await evaluator.eval(
-          buildScript(template + "\nreturn EncodeJson(BtRunAgent(ParseJson('${request}')));", { request: JSON.stringify(request) }),
-        );
+    response = await evaluator.directPlatformCall("agents/run", request);
   } catch (cause) {
     const message = (cause instanceof Error ? cause.message : String(cause)).slice(0, 2000).toWellFormed();
     throw new WshcmRunAgentError(

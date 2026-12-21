@@ -24,53 +24,77 @@ test("real npm archive carries verified runtime assets and resolves them from th
     for (const entry of entries) assert.match(entry, /^package\/(?:build\/|resources\/|package\.json$|README\.md$|LICENSE(?:\.md)?$)/);
     execFileSync("tar", ["-xzf", archive, "-C", temporary]);
     const extracted = join(temporary, "package");
+    const resources = await readdir(join(extracted, "resources"));
+    assert.deepEqual(resources.sort(), ["dotnet", "kestrel", "kestrel-stage.bs", "runtime-bootstrap.bs"]);
+    for (const path of entries.filter((p) => p.startsWith("package/build/") && p.endsWith(".js"))) {
+      const code = await readFile(join(temporary, path), "utf8");
+      assert.doesNotMatch(code, /unsafe_eval_|application\/vnd\.boristype\.call/);
+      if (path !== "package/build/installer-soap.js")
+        assert.doesNotMatch(code, /\/api\/spxml\/CallMethod|\/spxml_web\/main\.htm|application\/soap\+xml/);
+      if (path !== "package/build/hcm/runtime/kestrel.js") assert.doesNotMatch(code, /\.callMethod\(/);
+    }
     const bundle = join(extracted, "resources/dotnet");
     const manifest = JSON.parse(await readFile(join(bundle, "manifest.json"), "utf8"));
     const packageManifest = JSON.parse(await readFile(join(extracted, "package.json"), "utf8"));
     const target = { name: packageManifest.name, version: packageManifest.version };
     await inspectArchive(archive, target);
     const altered = structuredClone(manifest);
-    altered.component.buildId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    altered.bootstrap.buildId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
     await writeFile(join(bundle, "manifest.json"), JSON.stringify(altered));
     execFileSync("tar", ["-czf", archive, "package"], { cwd: temporary });
     await assert.rejects(inspectArchive(archive, target, { verifyManagedIdentity: true }), /runtime assembly identity mismatch/i);
     await writeFile(join(bundle, "manifest.json"), JSON.stringify(manifest));
     execFileSync("tar", ["-czf", archive, "package"], { cwd: temporary });
     await inspectArchive(archive, target, { verifyManagedIdentity: true });
-    for (const kind of ["bootstrap", "component"]) {
-      const descriptor = manifest[kind];
-      assert.deepEqual((await readdir(join(bundle, kind))).sort(), descriptor.files.map((file) => file.path).sort());
-      for (const file of descriptor.files) {
-        assert.match(file.path, /\.(?:dll|deps\.json)$/);
-        const bytes = await readFile(join(bundle, kind, file.path));
-        assert.equal(bytes.length, file.bytes);
-        assert.equal(createHash("sha256").update(bytes).digest("hex"), file.sha256);
-      }
+    assert.ok(
+      !entries.some((path) =>
+        /BorisType\.FileSystem|dotnet\/component\/|\/(?:runtime-operation|file-operation|search-files)\.bs$/.test(path),
+      ),
+    );
+    for (const file of ["cache.bs", "resource-inspect.bs"]) {
+      assert.ok(!entries.includes("package/resources/" + file), file + " must only ship inside the Kestrel release");
+    }
+    const library = await readFile(join(extracted, "resources/kestrel/release/spxml/objects.bs"), "utf8");
+    assert.match(library, /function BtCache\(/);
+    assert.match(library, /function BtInspectResource\(/);
+    const descriptor = manifest.bootstrap;
+    assert.deepEqual((await readdir(join(bundle, "bootstrap"))).sort(), descriptor.files.map((file) => file.path).sort());
+    for (const file of descriptor.files) {
+      assert.match(file.path, /\.(?:dll|deps\.json)$/);
+      const bytes = await readFile(join(bundle, "bootstrap", file.path));
+      assert.equal(bytes.length, file.bytes);
+      assert.equal(createHash("sha256").update(bytes).digest("hex"), file.sha256);
     }
     const sdk = await import(pathToFileURL(join(extracted, "build/index.js")));
     const kestrel = JSON.parse(await readFile(join(extracted, "resources/kestrel/manifest.json"), "utf8"));
     assert.match(kestrel.transportId, /^[0-9a-f]{64}$/);
     assert.deepEqual(await sdk.getBundledKestrelIdentity(), { transportId: kestrel.transportId, buildId: kestrel.buildId });
     assert.ok(entries.includes(`package/resources/kestrel/release/BorisType.CliTransport.${kestrel.transportId}.dll`));
-    const carrier = { rows: [{ entries: [['"id"', 7349577710243911718n]] }], returnedRows: 1n, truncated: false, limitReason: null };
-    const api = new sdk.WshcmApi({ eval: async () => carrier });
+    assert.deepEqual(entries.filter((name) => /^package\/resources\/[^/]+\.bs$/.test(name)).sort(), [
+      "package/resources/kestrel-stage.bs",
+      "package/resources/runtime-bootstrap.bs",
+    ]);
+    assert.equal(sdk.InstallerSoap, undefined);
+    const carrier = {
+      rows: [{ entries: [['"id"', { integer: "7349577710243911718" }]] }],
+      returnedRows: 1,
+      truncated: false,
+      limitReason: null,
+    };
+    const api = new sdk.WshcmApi({ directPlatformCall: async () => JSON.stringify(carrier) });
     assert.deepEqual(await api.xquery({ query: "sql: SELECT id" }), {
       rows: [{ id: 7349577710243911718n }],
       returnedRows: 1,
       truncated: false,
       limitReason: null,
     });
-    const deps = manifest.component.files.find((file) => file.path.endsWith(".deps.json"));
+    const deps = descriptor.files.find((file) => file.path.endsWith(".deps.json"));
     const { appendFile } = await import("node:fs/promises");
-    await appendFile(join(bundle, "component", deps.path), " ");
+    await appendFile(join(bundle, "bootstrap", deps.path), " ");
     execFileSync("tar", ["-czf", archive, "package"], { cwd: temporary });
     await assert.rejects(inspectArchive(archive, target), /runtime artifact hash mismatch/i);
-    await rm(join(bundle, "component", manifest.component.entryAssembly));
-    const offlineApi = new sdk.WshcmApi({ eval: async () => assert.fail("Corrupt extracted bundle reached server") });
-    await assert.rejects(
-      offlineApi.runtime.ensure(),
-      (error) => error instanceof sdk.WshcmRuntimeError && error.status.reason === "ArtifactMismatch",
-    );
+    const { loadBundle } = await import(pathToFileURL(join(extracted, "build/hcm/runtime/bundle.js")));
+    await assert.rejects(loadBundle(bundle), (error) => error.reason === "ArtifactMismatch");
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }

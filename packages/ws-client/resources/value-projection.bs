@@ -7,8 +7,7 @@ function _btValueCheck(depth) {
 }
 function _btValueScalar(value) {
     var kind = DataType(value);
-    // JSON-string transport protects CR/LF from SOAP XML normalization.
-    // Dates are an explicit ISO-string projection, not generic SOAP date support.
+    // The decoder distinguishes quoted strings and ISO dates from tagged scalars.
     if ((kind == 'string') || (kind == 'date')) return EncodeJson(value);
     if ((kind == 'integer') || (kind == 'real') || (kind == 'bool') || (kind == 'null') || (kind == 'undefined')) return value;
     throw 'Value projection encountered an unsupported scalar';

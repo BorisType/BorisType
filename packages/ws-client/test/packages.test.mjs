@@ -5,7 +5,7 @@ import * as sdk from "../build/index.js";
 test("package SDK exports strict schemas and API", () => {
   assert.equal(typeof sdk.WshcmPackages, "function");
   assert.equal(typeof sdk.WshcmPackageError, "function");
-  assert.ok(new sdk.WshcmApi({ eval: async () => {} }).packages instanceof sdk.WshcmPackages);
+  assert.ok(new sdk.WshcmApi({ directPlatformCall: async () => {} }).packages instanceof sdk.WshcmPackages);
 });
 test("package schemas preserve exact IDs, defaults, XOR and revision requirements", () => {
   const s = sdk.packageSchemas;
@@ -131,8 +131,8 @@ test("lost native acknowledgement exposes durable receipt identity and never rep
   const p = platform();
   let lose = false;
   const service = new sdk.WshcmPackages({
-    eval: async (code) => {
-      const r = await p.evaluator.eval(code);
+    directPlatformCall: async (route, input) => {
+      const r = await p.evaluator.directPlatformCall(route, input);
       if (lose) {
         lose = false;
         throw Error("lost ack");
@@ -199,6 +199,7 @@ test("WshcmApi honors its package artifact directory and preserves the default",
     code: "ENOENT",
     path: join(configuredDirectory, artifactId + ".json"),
   });
+  assert.throws(() => new sdk.WshcmApi(evaluator, { artifactDirectory: "relative/path" }), /must be absolute/);
   assert.throws(() => new sdk.WshcmApi(evaluator, {}, { artifactDirectory: "relative/path" }), /must be absolute/);
 });
 
@@ -410,8 +411,16 @@ test("immutable inspection rejects outside selection, repeat/version/type confli
       return outcome;
     },
   };
+  const reportStatuses = [];
   p = platform({
     tools,
+    PutFileData(path, value) {
+      if (path.endsWith("/receipt.json.tmp")) {
+        const receipt = JSON.parse(value);
+        if (receipt.phase === "reports") reportStatuses.push(receipt.status);
+      }
+      p.files.set(path, value);
+    },
     CodeLiteral: JSON.stringify,
     FileSize: (path) => Buffer.byteLength(p.files.get(path)),
     Base64Encode: (b) => Buffer.from(b).toString("base64"),
@@ -476,6 +485,7 @@ test("immutable inspection rejects outside selection, repeat/version/type confli
     const partial = await service.importPackage({ inspectionId: preview.inspectionId, allowReimport: true });
     assert.equal(partial.status, "partial");
     assert.equal(partial.error, "one package failed");
+    assert.deepEqual(reportStatuses, ["running", "running", "running", "running"]);
     await writeFile(preview.artifact.localPath, "tampered immutable artifact");
     await assert.rejects(service.importPackage({ inspectionId: preview.inspectionId, allowReimport: true }), /integrity/);
     assert.equal(applied, 2);
@@ -536,14 +546,14 @@ test("import can reuse an inspection after preflight failure but guards a dispat
   let substituteReceipt;
   const service = new sdk.WshcmPackages(
     {
-      eval: async (code) => {
-        if (preflightDown && /\\"operation\\":\\"(import|status)\\"/.test(code)) throw unavailable;
-        const response = await p.evaluator.eval(code);
-        if (loseImportResponse && code.includes('\\"operation\\":\\"import\\"')) throw lostAck;
-        if (substituteReceipt && code.includes('\\"operation\\":\\"' + substituteReceipt.step + '\\"')) {
-          const envelope = JSON.parse(JSON.parse(response));
+      directPlatformCall: async (route, input) => {
+        if (preflightDown && ["import", "status"].includes(input.operation)) throw unavailable;
+        const response = await p.evaluator.directPlatformCall(route, input);
+        if (loseImportResponse && input.operation === "import") throw lostAck;
+        if (substituteReceipt && input.operation === substituteReceipt.step) {
+          const envelope = JSON.parse(response);
           Object.assign(envelope.body, substituteReceipt.fields);
-          return JSON.stringify(JSON.stringify(envelope));
+          return JSON.stringify(envelope);
         }
         return response;
       },
@@ -561,7 +571,7 @@ test("import can reuse an inspection after preflight failure but guards a dispat
     assert.equal(error.cause, unavailable);
     return true;
   });
-  assert.deepEqual(Buffer.concat(reads), bytes);
+  assert.deepEqual(reads, []);
   assert.equal(applied, 0);
   await assert.rejects(service.getOperation({ operationId }), (error) => {
     assert.equal(error.details.operationId, operationId);
@@ -700,19 +710,19 @@ test("a native finish rejection preserves the acknowledged export and its artifa
   let acknowledged;
   const service = new sdk.WshcmPackages(
     {
-      eval: async (code) => {
-        if (code.includes('\\"operation\\":\\"finish_export\\"')) {
+      directPlatformCall: async (route, input) => {
+        if (input.operation === "finish_export") {
           const receipt = p.files.get(receiptPath);
           // Simulate the native finish check seeing an already finalized receipt.
           p.files.set(receiptPath, JSON.stringify({ ...JSON.parse(receipt), phase: "downloaded" }));
           try {
-            return await p.evaluator.eval(code);
+            return await p.evaluator.directPlatformCall(route, input);
           } finally {
             p.files.set(receiptPath, receipt);
           }
         }
-        const response = await p.evaluator.eval(code);
-        if (code.includes('\\"operation\\":\\"export\\"')) acknowledged = JSON.parse(JSON.parse(response)).body.operation;
+        const response = await p.evaluator.directPlatformCall(route, input);
+        if (input.operation === "export") acknowledged = JSON.parse(response).body.operation;
         return response;
       },
     },
@@ -760,7 +770,7 @@ for (const wire of [null, {}, JSON.stringify({ ok: true }), JSON.stringify(JSON.
     let calls = 0;
     const operationId = randomUUID();
     const service = new sdk.WshcmPackages({
-      eval: async () => {
+      directPlatformCall: async () => {
         calls++;
         return wire;
       },
@@ -785,13 +795,13 @@ const validInputs = {
 };
 for (const [method, input] of Object.entries(validInputs))
   test(`${method} rejects extra input fields before dispatch`, async () => {
-    const service = new sdk.WshcmPackages({ eval: async () => assert.fail("Invalid input dispatched") });
+    const service = new sdk.WshcmPackages({ directPlatformCall: async () => assert.fail("Invalid input dispatched") });
     await assert.rejects(async () => service[method]({ ...input, unexpected: true }));
   });
 test("package carriers enforce byte budget before parsing native body", async () => {
   const operationId = randomUUID();
   const inner = "x".repeat(40 * 1024 * 1024 + 1);
-  const service = new sdk.WshcmPackages({ eval: async () => JSON.stringify(inner) });
+  const service = new sdk.WshcmPackages({ directPlatformCall: async () => JSON.stringify(inner) });
   await assert.rejects(
     service.saveSchema({ name: "own", operationId }),
     (error) => error.details.status === "unknown" && /envelope size/.test(error.message),
@@ -995,9 +1005,9 @@ for (const loseAck of [false, true])
       let restricted;
       const service = new sdk.WshcmPackages(
         {
-          eval: async (code) => {
-            const wire = await p.evaluator.eval(code);
-            const body = JSON.parse(JSON.parse(wire)).body;
+          directPlatformCall: async (route, input) => {
+            const wire = await p.evaluator.directPlatformCall(route, input);
+            const body = JSON.parse(wire).body;
             if (body?.phase === "downloaded" && restricted === undefined) {
               const [entry] = await readdir(taskTmp);
               restricted = join(taskTmp, entry);
@@ -1117,9 +1127,9 @@ test("preflight on schema readback retains the mutation receipt and cause", asyn
   const p = platform();
   const failure = new sdk.WshcmDispatchError("probe did not complete", false);
   const service = new sdk.WshcmPackages({
-    eval: async (code) => {
+    directPlatformCall: async (route, input) => {
       if (p.saves === 1) throw failure;
-      return p.evaluator.eval(code);
+      return p.evaluator.directPlatformCall(route, input);
     },
   });
   const operationId = randomUUID();
@@ -1163,29 +1173,31 @@ test("inspection failures retain the latest acknowledged native receipt", async 
       let acknowledged;
       const service = new sdk.WshcmPackages(
         {
-          eval: async (code) => {
-            const step = code.match(/\\"operation\\":\\"(\w+)\\"/)?.[1];
+          directPlatformCall: async (route, input) => {
+            const step = input.operation;
             assert.ok(step);
             if (step === failedStep) throw failure;
             if (step === "preview") {
               if (failedStep === "preview rejected") {
-                return JSON.stringify(
-                  JSON.stringify({ ok: false, code: "Conflict", message: "Context changed", phase: "validate", status: "not_attempted" }),
-                );
+                return JSON.stringify({
+                  ok: false,
+                  code: "Conflict",
+                  message: "Context changed",
+                  phase: "validate",
+                  status: "not_attempted",
+                });
               }
               const receipt = { ...acknowledged, operation: "preview", phase: "inspected", status: "completed", reportIds: ["77"] };
               if (failedStep === "wrong receipt") receipt.operationId = randomUUID();
               else acknowledged = receipt;
-              return JSON.stringify(
-                JSON.stringify({
-                  ok: true,
-                  body: { operation: receipt, serverVersion: "fixture", parts: failedStep === "malformed preview" ? null : [] },
-                }),
-              );
+              return JSON.stringify({
+                ok: true,
+                body: { operation: receipt, serverVersion: "fixture", parts: failedStep === "malformed preview" ? null : [] },
+              });
             }
-            const wire = await p.evaluator.eval(code);
+            const wire = await p.evaluator.directPlatformCall(route, input);
             if (step === "seal_upload" && failedStep === "lost seal response") throw failure;
-            if (step === "upload" || step === "seal_upload") acknowledged = JSON.parse(JSON.parse(wire)).body;
+            if (step === "upload" || step === "seal_upload") acknowledged = JSON.parse(wire).body;
             return wire;
           },
         },
@@ -1208,7 +1220,10 @@ test("inspection failures retain the latest acknowledged native receipt", async 
           assert.equal(error.cause.name, "ZodError");
         } else {
           assert.equal(error.details.code, "TransportError");
-          assert.equal(error.cause, failure);
+          if (!failure.dispatched) {
+            assert.equal(error.details.stepStatus, "not_attempted");
+            assert.equal(error.cause.cause, failure);
+          } else assert.equal(error.cause, failure);
         }
         return true;
       });
@@ -1265,12 +1280,12 @@ test("a destination claimed during export keeps its contents and the recoverable
   let first = true;
   const service = new sdk.WshcmPackages(
     {
-      eval: async (code) => {
+      directPlatformCall: async (route, input) => {
         if (first) {
           first = false;
           await writeFile(outputPath, "other publisher", { flag: "wx" });
         }
-        return platform.evaluator.eval(code);
+        return platform.evaluator.directPlatformCall(route, input);
       },
     },
     { projectDirectory: dir, artifactDirectory: join(dir, "private") },
@@ -1370,4 +1385,31 @@ test("ZIP dependencies distinguish missing pages, unreadable IDs and objects alr
   await comparePackagePage(probe, contents, items);
   assert.equal(items[0].comparison.missingMode, undefined);
   assert.deepEqual(items[1].comparison, { status: "unknown", incomplete: true });
+});
+
+test("status never initializes target storage and receipt readers see the last complete version", async () => {
+  const visiblePhases = [];
+  const p = platform({
+    LdsCurUserID: 42n,
+    PutFileData(path, value) {
+      assert.ok(!path.endsWith("/receipt.json"));
+      p.files.set(path, value);
+      if (path.endsWith("/receipt.json.tmp")) {
+        const previous = p.files.get(path.slice(0, -4));
+        visiblePhases.push(previous && JSON.parse(previous).phase);
+      }
+    },
+  });
+  const library = await readFile(new URL("../resources/package-operation.bs", import.meta.url), "utf8");
+  const operationId = randomUUID();
+  const call = (input) =>
+    p.evaluator.eval(library + "\nreturn BtDirectPackage(" + JSON.stringify(JSON.stringify({ operationId, ...input })) + ", false);");
+  const missing = JSON.parse(await call({ operation: "status" }));
+  assert.equal(missing.status, "unknown");
+  assert.equal(missing.code, "ReceiptUnavailable");
+  assert.equal(p.files.size, 0);
+  assert.equal(JSON.parse(await call({ operation: "save", name: "new" })).ok, true);
+  assert.equal(JSON.parse(await call({ operation: "status" })).body.status, "completed");
+  assert.deepEqual(visiblePhases, [undefined, "prepared", "recheck", "save"]);
+  assert.ok(!p.files.has(`x-local://trash/boristype_packages/${operationId}/receipt.json.tmp`));
 });

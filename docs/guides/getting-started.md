@@ -15,15 +15,21 @@ CLI требует Node.js 24 или новее. Для разработки с�
 
 [Все команды btc](../reference/cli/) · [Подключение к HCM](../reference/btconfig-properties.md)
 
-В каталоге своего проекта:
+Для нового проекта с `package.json` приведены версии этого примера.
+У npm метки `latest` и `next` для CLI могут указывать на разные версии.
 
 ```sh
-npm install -D @boristype/bt-cli @boristype/types typescript@^6.0.3
+npm install -D @boristype/bt-cli@0.2.0-alpha.0 @boristype/types@1.0.0-alpha.3 typescript@6.0.3
 npx btc init
 ```
 
 `init` создаёт только `tsconfig.json`, если его ещё нет. Он не создаёт
 `package.json`, исходники, runtime или настройки сервера.
+
+Для TypeScript 6.0.3 с `@boristype/types` 1.0.0-alpha.3 добавьте
+в `compilerOptions` созданного `tsconfig.json` поле `"types": ["*"]`.
+Сохраните оба пути `typeRoots`. Без этого в новом проекте компилятор
+может не найти глобальные типы и функцию `alert`.
 
 ## Структура проекта
 

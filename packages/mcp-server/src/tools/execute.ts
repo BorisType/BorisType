@@ -9,7 +9,7 @@ export function registerExecuteTool(server: McpServer, api: WshcmApi): void {
       description:
         "Run one server-side BorisScript fragment under the connected HCM account. Use return to supply the value. Platform alert and library logs stay in HCM. For an existing configured agent use wshcm_run_agent. " +
         "Returns ok and either value or error. Safe integers are JSON numbers, larger integers decimal strings, undefined becomes null. XML/date use the XQuery projection. Nonfinite real values fail presentation. " +
-        "Code up to 64 KiB UTF-8, result depth 32/10000 values/48000 carrier characters, final JSON 256 KiB. No file DLL needed. Code may modify data independently of readTokens. A timeout or failed result does not undo or stop it. Establish effects before retrying.",
+        "Code up to 64 KiB UTF-8, result depth 32/10000 values/48000 carrier characters, final JSON 256 KiB. Code may modify data independently of readTokens. A timeout or failed result does not undo or stop it. Establish effects before retrying.",
       inputSchema: wshcmSchemas.execute,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     },

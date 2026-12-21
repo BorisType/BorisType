@@ -30,7 +30,7 @@ features:
     link: /guides/kestrel
     linkText: Подключить Kestrel
   - title: .NET библиотеки
-    details: BorisType.FileSystem для физических файлов. Общий SDK автоматически доставляет DLL для девяти файловых инструментов MCP.
+    details: Настройка Kestrel для файловых операций в MCP, CLI и SDK на WebSoft HCM с .NET 9.
     link: /guides/dotnet
     linkText: Установка и совместимость
   - title: Agent skills
