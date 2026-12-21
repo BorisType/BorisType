@@ -1,4 +1,12 @@
 import {
+  diagnostics,
+  generationCall,
+  generationReceipt,
+  type GenerationAction,
+  type GenerationResult,
+  type TransportDiagnostics,
+} from "./hcm/runtime/diagnostics.js";
+import {
   getBundledKestrelIdentity,
   kestrelLibraries,
   stageKestrelComponent,
@@ -19,6 +27,8 @@ import type { DirectFileCall, DirectObjectRead, DirectPlatformCall } from "./hcm
 
 const transportRoot = "/api/boristype/builds/" + kestrelTransportId;
 const statusPath = transportRoot + "/status";
+const diagnosticsPath = transportRoot + "/diagnostics";
+const generationsPath = transportRoot + "/generations";
 /** HCM operations use the installed Kestrel generation. */
 export class WshcmClient extends HcmHttp {
   static readonly defaultTransport = "kestrel";
@@ -58,6 +68,53 @@ export class WshcmClient extends HcmHttp {
     const parsed = transportStatus.safeParse(current);
     if (!parsed.success) throw new Error("Invalid Kestrel loader status");
     return parsed.data;
+  }
+
+  /** Read the current process without installing or warming the transport. */
+  async getTransportDiagnostics(options: WshcmRequestOptions = {}): Promise<TransportDiagnostics> {
+    const expected = await getBundledKestrelIdentity();
+    const { status, headers, data } = await this.makeRequest(diagnosticsPath, "GET", options);
+    if (status !== 200 || headers["x-boristype-transport"] !== "1")
+      throw new WshcmRequestError("http", "Kestrel diagnostics unavailable (HTTP " + status + ")", status);
+    const result = diagnostics.parse(JSON.parse(data));
+    if (result.transportId !== expected.transportId || result.buildId !== expected.buildId)
+      throw new Error("Conflicting Kestrel diagnostics identity");
+    return result;
+  }
+
+  /** Only the explicitly selected generation on this HCM node can change. */
+  async manageTransportGeneration(
+    action: GenerationAction,
+    generation: string,
+    apply = false,
+    options: WshcmRequestOptions = {},
+  ): Promise<GenerationResult> {
+    const expected = await getBundledKestrelIdentity();
+    const command = generationCall.safeParse({ action, generation, apply, buildId: expected.buildId });
+    if (!command.success) throw new Error("Expected disable, enable or prune with a complete generation ID and a boolean apply flag");
+    const { status, headers, data } = await this.makeRequest(
+      generationsPath,
+      "POST",
+      options,
+      { "content-type": "application/json" },
+      JSON.stringify(command.data),
+    );
+    if (status !== 200 || headers["x-boristype-transport"] !== "1")
+      throw new WshcmRequestError("http", "Generation management unavailable (HTTP " + status + ")", status);
+    const receipt = generationReceipt.parse(JSON.parse(data));
+    const { result } = receipt;
+    if (
+      receipt.transportId !== expected.transportId ||
+      receipt.buildId !== expected.buildId ||
+      result.action !== action ||
+      result.generation !== generation
+    )
+      throw new Error("Unexpected Kestrel generation receipt");
+    if (result.error === "cleanup-incomplete")
+      throw new Error("Generation detached but cleanup-incomplete. Inspect the installer directory.");
+    if (result.error !== null) throw new Error("Kestrel generation request refused (" + result.error + ")");
+    if (result.applied !== apply) throw new Error("Unexpected Kestrel generation receipt");
+    return result;
   }
 
   /** Explicit installation always uses the administrative SOAP route, even in manual mode. */
@@ -206,7 +263,7 @@ export class WshcmClient extends HcmHttp {
     headers: Record<string, string> = {},
     body?: string,
   ) {
-    if (path !== statusPath) {
+    if (path !== statusPath && path !== diagnosticsPath && path !== generationsPath) {
       try {
         await this.ensureKestrel(request);
       } catch (cause) {
@@ -219,6 +276,17 @@ export class WshcmClient extends HcmHttp {
     const response = await this.request(path, method, request, headers, body);
     const failed = response.headers["x-boristype-warmup"];
     const rejected = response.headers["x-boristype-dispatch"] === "not-attempted";
+    const reason = response.headers["x-boristype-error"];
+    if (
+      rejected &&
+      response.status === 429 &&
+      typeof reason === "string" &&
+      ["queue-full", "queue-timeout", "request-limit"].includes(reason)
+    ) {
+      const cause = new WshcmRequestError("http", "Kestrel " + reason + " (HTTP 429). Operation did not start.", 429);
+      if (path === statusPath || path === diagnosticsPath) throw cause;
+      throw new WshcmDispatchError(cause.message, false, { cause });
+    }
     let message: string | undefined;
     if (rejected && response.status === 409 && response.headers["x-boristype-error"] === "incompatible-transport")
       message = "Kestrel incompatible-transport (HTTP 409). Update the CLI, MCP server or SDK to match this HCM loader.";

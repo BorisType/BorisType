@@ -57,14 +57,15 @@ internal static class FileEndpoint
                 string[] targets = call.Method switch
                 {
                     "MoveJson" => [call.Path, call.Destination!],
-                    "UploadFinish" => [Uploads.Target(call.Actor, call.Path, call.Options)],
+                    "UploadFinish" => Uploads.Targets(call.Actor, call.Path, call.Options),
                     _ => [call.Path]
                 };
                 // Short names and other Windows aliases can refer to the same entry.
                 // A staging name can also belong to a different mutation in this directory.
                 bool exclusive = !OperatingSystem.IsLinux() || targets.Any(path =>
                     path.Contains("/.boristype-", StringComparison.Ordinal));
-                using var held = await TransportRelease.Reserve("files", exclusive ? null : targets, context.RequestAborted);
+                using var held = await TransportRelease.Reserve("files", exclusive ? null : targets, context);
+                if (held == null) return;
                 context.RequestAborted.ThrowIfCancellationRequested();
                 result = Execute(call, context.RequestAborted);
             }
@@ -92,7 +93,7 @@ internal static class FileEndpoint
         var options = body.GetProperty("options");
         var root = ApplicationRoot(scope);
         var reserved = ReservedPaths(scope, root);
-        bool transfer = method is "DownloadInfo" or "DownloadChunk" or "UploadBegin" or "UploadChunk" or "UploadFinish" or "UploadCancel";
+        bool transfer = method is "DownloadInfo" or "DownloadChunk" or "UploadPlan" or "UploadBegin" or "UploadChunk" or "UploadFinish" or "UploadCancel";
         var path = ResolveDataPath(scope, root, body.GetProperty("path"), transfer);
         var destination = method == "MoveJson" ? ResolveDataPath(scope, root, options.GetProperty("destination")) : null;
         CheckAccess(path, reserved, recursive: method == "FindJson");
@@ -120,6 +121,7 @@ internal static class FileEndpoint
             "FindJson" => Search.FindJsonWithCancellation(path, json, cancellation),
             "DownloadInfo" => TransferFiles.Info(path, options),
             "DownloadChunk" => TransferFiles.Read(path, options),
+            "UploadPlan" => Uploads.Begin(actor, path, options, resolved => CheckAccess(resolved, reserved), plan: true, cancellation),
             "UploadBegin" => Uploads.Begin(actor, path, options, resolved => CheckAccess(resolved, reserved)),
             "UploadChunk" => Uploads.Append(actor, path, options),
             "UploadFinish" => Uploads.Finish(actor, path, options),

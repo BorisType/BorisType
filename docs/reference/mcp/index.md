@@ -1,6 +1,6 @@
 # Инструменты MCP
 
-[Подключите сервер](../../guides/mcp-server.md) и откройте `tools/list` в клиенте. Этот список доступен даже при выключенном HCM. Только в режиме Kestrel в нём есть [девять файловых инструментов](../mcp-files.md), `wshcm_runtime_status`, `wshcm_inspect_resource`, `wshcm_page_cache` и `wshcm_document_cache`. Для первого запроса к стенду вызовите [`wshcm_get_system_info`](./wshcm_get_system_info.md) с `{}`.
+[Подключите сервер](../../guides/mcp-server.md) и откройте `tools/list` в клиенте. Этот список доступен даже при выключенном HCM. Только в режиме Kestrel в нём есть [девять файловых инструментов](../mcp-files.md), `wshcm_runtime_status`, `wshcm_runtime_diagnostics`, `wshcm_inspect_resource`, `wshcm_page_cache` и `wshcm_document_cache`. Для первого запроса к стенду вызовите [`wshcm_get_system_info`](./wshcm_get_system_info.md) с `{}`.
 
 На странице каждого инструмента приведён объект `arguments` для `tools/call`. В ответе проверьте `isError` и прочитайте `content[0].text`. Обычно это JSON. У записи и удаления файла ответ текстовый. ID документов передавайте десятичными строками.
 
@@ -10,18 +10,19 @@
 
 ## [Стенд, запросы и выполнение кода](../mcp-execution.md)
 
-| Инструмент                                              | Задача                                                  | CLI                                                                       |
-| ------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------- |
-| [`wshcm_get_system_info`](./wshcm_get_system_info.md)   | Узнать версии HCM, ОС и СУБД                            | [`btc system info`](../cli/system-info.md)                                |
-| [`wshcm_runtime_status`](./wshcm_runtime_status.md)     | Проверить поколение Kestrel без установки               | [`btc transport status`](../cli/transport-status.md)                      |
-| [`wshcm_xquery`](./wshcm_xquery.md)                     | Получить строки каталога или результат SQL              | [`btc xquery`](../cli/xquery.md)                                          |
-| [`wshcm_execute`](./wshcm_execute.md)                   | Выполнить BorisScript и прочитать возвращённое значение | [`btc exec`](../cli/exec.md)                                              |
-| [`wshcm_run_agent`](./wshcm_run_agent.md)               | Запустить существующего серверного агента               | [`btc agents run`](../cli/agents-run.md)                                  |
-| [`wshcm_list_logs`](./wshcm_list_logs.md)               | Найти журналы ноды                                      | [`btc logs list`](../cli/logs-list.md)                                    |
-| [`wshcm_read_log`](./wshcm_read_log.md)                 | Прочитать последние строки или продолжить поиск         | [`btc logs tail`](../cli/logs-tail.md), [`search`](../cli/logs-search.md) |
-| [`wshcm_inspect_resource`](./wshcm_inspect_resource.md) | Сравнить ресурс HCM с файлом на ноде                    | [`btc resources inspect`](../cli/resources-inspect.md)                    |
-| [`wshcm_page_cache`](./wshcm_page_cache.md)             | Сверить кеш main и сбросить одну копию на ноде          | [`btc cache page`](../cli/cache-page.md)                                  |
-| [`wshcm_document_cache`](./wshcm_document_cache.md)     | Сверить и обновить кеш документа на ноде                | [`btc cache document`](../cli/cache-document.md)                          |
+| Инструмент                                                    | Задача                                                  | CLI                                                                       |
+| ------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------- |
+| [`wshcm_get_system_info`](./wshcm_get_system_info.md)         | Узнать версии HCM, ОС и СУБД                            | [`btc system info`](../cli/system-info.md)                                |
+| [`wshcm_runtime_status`](./wshcm_runtime_status.md)           | Проверить поколение Kestrel без установки               | [`btc transport status`](../cli/transport-status.md)                      |
+| [`wshcm_runtime_diagnostics`](./wshcm_runtime_diagnostics.md) | Проверить прогрев, очереди и поколения Kestrel          | [`btc transport diagnostics`](../cli/transport-diagnostics.md)            |
+| [`wshcm_xquery`](./wshcm_xquery.md)                           | Получить строки каталога или результат SQL              | [`btc xquery`](../cli/xquery.md)                                          |
+| [`wshcm_execute`](./wshcm_execute.md)                         | Выполнить BorisScript и прочитать возвращённое значение | [`btc exec`](../cli/exec.md)                                              |
+| [`wshcm_run_agent`](./wshcm_run_agent.md)                     | Запустить существующего серверного агента               | [`btc agents run`](../cli/agents-run.md)                                  |
+| [`wshcm_list_logs`](./wshcm_list_logs.md)                     | Найти журналы ноды                                      | [`btc logs list`](../cli/logs-list.md)                                    |
+| [`wshcm_read_log`](./wshcm_read_log.md)                       | Прочитать последние строки или продолжить поиск         | [`btc logs tail`](../cli/logs-tail.md), [`search`](../cli/logs-search.md) |
+| [`wshcm_inspect_resource`](./wshcm_inspect_resource.md)       | Сравнить ресурс HCM с файлом на ноде                    | [`btc resources inspect`](../cli/resources-inspect.md)                    |
+| [`wshcm_page_cache`](./wshcm_page_cache.md)                   | Сверить кеш main и сбросить одну копию на ноде          | [`btc cache page`](../cli/cache-page.md)                                  |
+| [`wshcm_document_cache`](./wshcm_document_cache.md)           | Сверить и обновить кеш документа на ноде                | [`btc cache document`](../cli/cache-document.md)                          |
 
 ## [Каталоги, формы и документы](../mcp-objects.md)
 

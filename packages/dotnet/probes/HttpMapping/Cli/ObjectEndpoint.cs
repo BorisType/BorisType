@@ -51,7 +51,8 @@ internal static class ObjectEndpoint
         string? receipt = null;
         try
         {
-            using var held = await TransportRelease.Reserve(Writes, [call.Id], http.RequestAborted);
+            using var held = await TransportRelease.Reserve(Writes, [call.Id], http);
+            if (held == null) return;
             int status = await AdminAccess.CheckAsync(request, (scope, actor) =>
             {
                 AdminAccess.BindAuthor(scope, actor);

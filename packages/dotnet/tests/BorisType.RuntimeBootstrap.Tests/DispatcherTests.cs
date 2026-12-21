@@ -116,7 +116,7 @@ public sealed class DispatcherTests
     {
         var dispatcher = new Dispatcher();
         var id = new string('a', 64);
-        dispatcher.Add(id, Guid.NewGuid(), () => dispatcher.Bind(typeof(PreviousMapping), () => new object()));
+        dispatcher.Add(id, Guid.NewGuid(), () => dispatcher.Bind(typeof(PreviousMapping), (_, _, _) => new object()));
         Assert.Equal("incompatible-transport", dispatcher.Activate(id));
         dispatcher.Add("v11", Guid.NewGuid(), () => null);
         var legacy = Request("/api/boristype/v11/status");
@@ -135,15 +135,15 @@ public sealed class DispatcherTests
 
     private sealed class Mapping
     {
-        public static Func<HttpContext, RequestDelegate, Task> CreateHandlerV3(
-            Func<string, string[]?, CancellationToken, Task<IDisposable>> reserve,
-            SemaphoreSlim warmup, SemaphoreSlim uploads, Func<object> diagnostics) => async (ctx, next) =>
+        public static Func<HttpContext, RequestDelegate, Task> CreateHandlerV4(
+            Func<string, string[]?, HttpContext, Task<IDisposable?>> reserve,
+            SemaphoreSlim warmup, SemaphoreSlim uploads, Func<string, string, bool, object> diagnostics) => async (ctx, next) =>
         {
             ctx.Items["warmup"] = warmup;
             ctx.Items["uploads"] = uploads;
-            ctx.Items["generation"] = diagnostics();
-            using var held = await reserve("objects", [(string)ctx.Items["id"]!], ctx.RequestAborted);
-            await next(ctx);
+            ctx.Items["generation"] = diagnostics("status", "", false);
+            using var held = await reserve("objects", [(string)ctx.Items["id"]!], ctx);
+            if (held != null) await next(ctx);
         };
     }
 
@@ -154,7 +154,7 @@ public sealed class DispatcherTests
         var a = new string('a', 64);
         var b = new string('b', 64);
         foreach (var id in new[] { a, b })
-            dispatcher.Add(id, Guid.NewGuid(), () => dispatcher.Bind(typeof(Mapping), () => id));
+            dispatcher.Add(id, Guid.NewGuid(), () => dispatcher.Bind(typeof(Mapping), (_, _, _) => id));
         DefaultHttpContext Call(string generation, string id)
         {
             var ctx = Request($"/api/boristype/builds/{generation}/objects/apply");

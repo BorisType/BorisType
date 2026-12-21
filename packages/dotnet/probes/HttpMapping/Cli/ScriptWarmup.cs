@@ -10,6 +10,9 @@ internal sealed class ScriptWarmup(SemaphoreSlim gate)
         "object-data-types.bs", "custom-field-definitions.bs", "run-agent.bs", "package-operation.bs"
     ];
     private volatile bool ready;
+    private volatile string? lastFailure;
+    internal string State => ready ? "ready" : lastFailure != null ? "failed" : "cold";
+    internal string? FailedLibrary => lastFailure;
 
     internal async ValueTask<Attempt?> EnterAsync(CancellationToken cancellation)
     {
@@ -33,10 +36,11 @@ internal sealed class ScriptWarmup(SemaphoreSlim gate)
             {
                 try
                 {
-                    if (probe(file) != file) return file;
+                    if (probe(file) != file) return owner.lastFailure = file;
                 }
-                catch (Exception) { return file; }
+                catch (Exception) { return owner.lastFailure = file; }
             }
+            owner.lastFailure = null;
             owner.ready = true;
             Dispose();
             return null;

@@ -27,7 +27,9 @@ TypeScript CLI: версия 7 использует новый native compiler �
 
 Для работы с HCM нужны Kestrel и полный администратор. Удалите `--transport soap` или `WSHCM_TRANSPORT=soap` из конфигурации MCP. Для второй ноды также проверьте `WSHCM_COMPARE_TRANSPORT`. От клиента MCP до сервера используется stdio. При `auto` первый вызов может установить недостающее поколение. Для общей ноды выберите `--transport-install manual` и выполните `btc transport install` с соответствующим SDK.
 
-При обновлении работающего загрузчика v1 или v2 до v3 обновите MCP и другие клиенты этой ноды. После перезапуска HCM старые комплекты возвращают HTTP 409 (`incompatible-transport`). [Порядок обновления](https://boristype.github.io/BorisType/guides/kestrel#restart).
+При обновлении работающего загрузчика v1, v2 или v3 до v4 обновите MCP и другие клиенты этой ноды. После перезапуска HCM старые комплекты возвращают HTTP 409 (`incompatible-transport`). [Порядок обновления](https://boristype.github.io/BorisType/guides/kestrel#restart).
+
+`wshcm_runtime_diagnostics({})` показывает состояние прогрева, очереди и последнее использование поколений в этом процессе. Инструмент доступен без установки. При отказе из-за перегрузки проверьте загруженность и предыдущие шаги до повтора. [Поля диагностики](https://boristype.github.io/BorisType/reference/cli/transport-diagnostics).
 
 В режиме Kestrel `wshcm_runtime_status({})` только проверяет поколение. Возможны `active`, `missing` и `conflict`. При `active` проверьте `runtime.registration` и `runtime.restart`. Предупреждения идут в stderr. [Подробная настройка](https://boristype.github.io/BorisType/guides/mcp-server#kestrel).
 
@@ -131,46 +133,47 @@ instructions и skill не добавляют гарантий чтения, и�
 [Справочник на GitHub Pages](https://boristype.github.io/BorisType/guides/mcp-server#справочник-инструментов)
 содержит примеры аргументов, описание результатов и порядок вызовов для каждого инструмента.
 
-| Tool                                   | Назначение                                                |
-| -------------------------------------- | --------------------------------------------------------- |
-| `wshcm_read_file`                      | UTF-8 текст или диапазон строк, hash и readToken          |
-| `wshcm_write_file`                     | Create-only либо перезапись после полного чтения          |
-| `wshcm_edit_file`                      | Точные замены внутри прочитанных диапазонов               |
-| `wshcm_list_directory`                 | Immediate entries, без recursion                          |
-| `wshcm_search_files`                   | Поиск по именам и UTF-8 содержимому                       |
-| `wshcm_delete_file`                    | Удаление отдельного файла                                 |
-| `wshcm_create_directory`               | Создание каталога и missing parents                       |
-| `wshcm_move_file`                      | Rename без overwrite и copy/delete fallback               |
-| `wshcm_get_file_info`                  | Metadata файла/каталога без чтения содержимого            |
-| `wshcm_runtime_status`                 | Проверка поколения Kestrel без установки                  |
-| `wshcm_inspect_resource`               | Сравнить ресурс HCM с файлом на ноде                      |
-| `wshcm_page_cache`                     | Сверить кеш main и сбросить одну копию на ноде            |
-| `wshcm_document_cache`                 | Сверить и обновить кеш документа на ноде                  |
-| `wshcm_xquery`                         | Серверный XQuery, включая прямой SQL через `sql:`         |
-| `wshcm_get_system_info`                | Сводка стенда и опциональный штатный системный отчёт      |
-| `wshcm_execute`                        | Выполнить BorisScript и получить значение или ошибку      |
-| `wshcm_run_agent`                      | Запуск серверного агента с опциональным ожиданием         |
-| `wshcm_list_object_types`              | Типы объектов и отдельно зарегистрированные каталоги      |
-| `wshcm_list_object_data_types`         | Типы данных объектов и стороны их связей                  |
-| `wshcm_get_custom_field_definitions`   | Поля и страницы одного общего или индивидуального шаблона |
-| `wshcm_patch_custom_field_definitions` | Точечная правка полей и страниц с проверкой ревизии       |
-| `wshcm_get_form`                       | XML раскрытого root загруженной XMD                       |
-| `wshcm_get_object`                     | Полный экспортируемый XML объекта и readToken             |
-| `wshcm_copy_object`                    | Копирование документа по ID с возвратом нового ID         |
-| `wshcm_copy_page_type`                 | Копирование типа страницы LPE с элементами шаблонов       |
-| `wshcm_save_object`                    | Create либо полная замена объекта из XML                  |
-| `wshcm_patch_object`                   | Частичная правка существующего объекта из XML             |
-| `wshcm_delete_object`                  | Перемещение одного объекта в корзину после полного чтения |
-| `wshcm_list_package_schemas`           | Страница сохранённых схем и общая revision                |
-| `wshcm_get_package_schema`             | Схема по id, настройки и страница объектов                |
-| `wshcm_save_package_schema`            | Создание схемы или изменение имени/settings/editable      |
-| `wshcm_delete_package_schema`          | Удаление одной схемы, без удаления объектов               |
-| `wshcm_add_package_objects`            | Добавление IDs и явно выбранных зависимостей в схему      |
-| `wshcm_remove_package_objects`         | Исключение IDs из схемы, без удаления объектов            |
-| `wshcm_export_package`                 | ZIP из одной схемы либо точных IDs                        |
-| `wshcm_inspect_package`                | Неизменяемая копия ZIP, native preview и страницы состава |
-| `wshcm_import_package`                 | Применение просмотренного пакета с явными опциями         |
-| `wshcm_get_package_operation`          | Сохранённое серверное состояние операции                  |
+| Tool                                   | Назначение                                                   |
+| -------------------------------------- | ------------------------------------------------------------ |
+| `wshcm_read_file`                      | UTF-8 текст или диапазон строк, hash и readToken             |
+| `wshcm_write_file`                     | Create-only либо перезапись после полного чтения             |
+| `wshcm_edit_file`                      | Точные замены внутри прочитанных диапазонов                  |
+| `wshcm_list_directory`                 | Immediate entries, без recursion                             |
+| `wshcm_search_files`                   | Поиск по именам и UTF-8 содержимому                          |
+| `wshcm_delete_file`                    | Удаление отдельного файла                                    |
+| `wshcm_create_directory`               | Создание каталога и missing parents                          |
+| `wshcm_move_file`                      | Rename без overwrite и copy/delete fallback                  |
+| `wshcm_get_file_info`                  | Metadata файла/каталога без чтения содержимого               |
+| `wshcm_runtime_status`                 | Проверка поколения Kestrel без установки                     |
+| `wshcm_runtime_diagnostics`            | Прогрев, очереди, поколения, ошибки и время запросов Kestrel |
+| `wshcm_inspect_resource`               | Сравнить ресурс HCM с файлом на ноде                         |
+| `wshcm_page_cache`                     | Сверить кеш main и сбросить одну копию на ноде               |
+| `wshcm_document_cache`                 | Сверить и обновить кеш документа на ноде                     |
+| `wshcm_xquery`                         | Серверный XQuery, включая прямой SQL через `sql:`            |
+| `wshcm_get_system_info`                | Сводка стенда и опциональный штатный системный отчёт         |
+| `wshcm_execute`                        | Выполнить BorisScript и получить значение или ошибку         |
+| `wshcm_run_agent`                      | Запуск серверного агента с опциональным ожиданием            |
+| `wshcm_list_object_types`              | Типы объектов и отдельно зарегистрированные каталоги         |
+| `wshcm_list_object_data_types`         | Типы данных объектов и стороны их связей                     |
+| `wshcm_get_custom_field_definitions`   | Поля и страницы одного общего или индивидуального шаблона    |
+| `wshcm_patch_custom_field_definitions` | Точечная правка полей и страниц с проверкой ревизии          |
+| `wshcm_get_form`                       | XML раскрытого root загруженной XMD                          |
+| `wshcm_get_object`                     | Полный экспортируемый XML объекта и readToken                |
+| `wshcm_copy_object`                    | Копирование документа по ID с возвратом нового ID            |
+| `wshcm_copy_page_type`                 | Копирование типа страницы LPE с элементами шаблонов          |
+| `wshcm_save_object`                    | Create либо полная замена объекта из XML                     |
+| `wshcm_patch_object`                   | Частичная правка существующего объекта из XML                |
+| `wshcm_delete_object`                  | Перемещение одного объекта в корзину после полного чтения    |
+| `wshcm_list_package_schemas`           | Страница сохранённых схем и общая revision                   |
+| `wshcm_get_package_schema`             | Схема по id, настройки и страница объектов                   |
+| `wshcm_save_package_schema`            | Создание схемы или изменение имени/settings/editable         |
+| `wshcm_delete_package_schema`          | Удаление одной схемы, без удаления объектов                  |
+| `wshcm_add_package_objects`            | Добавление IDs и явно выбранных зависимостей в схему         |
+| `wshcm_remove_package_objects`         | Исключение IDs из схемы, без удаления объектов               |
+| `wshcm_export_package`                 | ZIP из одной схемы либо точных IDs                           |
+| `wshcm_inspect_package`                | Неизменяемая копия ZIP, native preview и страницы состава    |
+| `wshcm_import_package`                 | Применение просмотренного пакета с явными опциями            |
+| `wshcm_get_package_operation`          | Сохранённое серверное состояние операции                     |
 
 Read/list/search/info помечены readOnlyHint. Write/edit/delete/move имеют
 `destructiveHint: true`, `idempotentHint: false`; create_directory —

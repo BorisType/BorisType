@@ -49,6 +49,7 @@ export interface InitScript {
  * Приоритет: CLI параметры > btconfig.properties > дефолтные значения
  */
 export type PushCommandOptions = {
+  dryRun?: boolean;
   transport?: "kestrel";
   transportInstall?: "auto" | "manual";
   /** Использовать HTTPS вместо HTTP */

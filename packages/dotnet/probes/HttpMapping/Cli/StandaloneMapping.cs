@@ -18,7 +18,7 @@ public sealed partial class Mapping : IDatexHttpMapping
 
     public (bool, Exception?) Initialize(IApplicationBuilder app, IEndpointRouteBuilder endpoints, Dictionary<string, object> settings, clog log)
     {
-        var handler = CreateHandlerV3(Resources.EnterAsync, Resources.Warmup, Resources.Uploads, null);
+        var handler = CreateHandlerV4(Resources.ReserveAsync, Resources.Warmup, Resources.Uploads, null);
         app.Use((HttpContext context, RequestDelegate next) => handler(context, next));
         return (true, null);
     }

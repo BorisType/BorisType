@@ -14,7 +14,7 @@ export { renderRequest, parseResponse } from "./soap-utils.js";
 export { WshcmUploader } from "./uploader.js";
 export { WshcmDownloader, type WshcmDownloaderOptions, type DownloadProgressCallback, type DownloadResult } from "./downloader.js";
 export type { WshcmClientOptions, WshcmRequestOptions, WshcmValue } from "./types.js";
-export type { WshcmUploaderOptions, UploadProgressCallback } from "./uploader.js";
+export type { WshcmUploaderOptions, UploadProgressCallback, UploadPlan } from "./uploader.js";
 
 export { cleanExpiredSharedFiles } from "./hcm/shared-file-cleanup.js";
 export type { TransferFile, TransferFileOptions } from "./hcm/transfer-files.js";
@@ -53,3 +53,4 @@ export type * from "./hcm/packages/service.js";
 export { getBundledKestrelIdentity } from "./hcm/runtime/kestrel.js";
 
 export type { TransportStatus } from "./hcm/runtime/kestrel.js";
+export type { GenerationAction, GenerationResult, TransportDiagnostics } from "./hcm/runtime/diagnostics.js";

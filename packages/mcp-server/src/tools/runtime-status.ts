@@ -26,4 +26,14 @@ export function registerRuntimeStatusTool(server: McpServer, kestrel: WshcmClien
         }
       }),
   );
+  server.registerTool(
+    "wshcm_runtime_diagnostics",
+    {
+      description:
+        "Inspect this HCM node's Kestrel uptime, BorisScript warmup, generation usage, queues, request durations, errors and uploads. No installation or changes. Counters reset on process restart.",
+      inputSchema: wshcmSchemas.runtimeStatus,
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    () => toolResult(async () => JSON.stringify(await kestrel.getTransportDiagnostics({ timeoutMs }))),
+  );
 }

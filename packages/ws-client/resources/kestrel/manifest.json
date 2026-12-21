@@ -1,13 +1,13 @@
 {
-  "transportId": "ba13bb4f5d55f8a5a515de8b6d70a78048817d2b653ff559b392ca4041c93681",
-  "buildId": "c8234981-ab4e-414b-becb-831ea585ab89",
-  "loaderRevision": 3,
-  "loaderBuildId": "e6d6bb41-a20e-41c2-a884-48d003d42b10",
+  "transportId": "c87473f7fc957fd471e7a26d13fbbe1de10164433d216e91b62785390529db3b",
+  "buildId": "795136f0-23d5-4e9f-942c-89cba42bb4b7",
+  "loaderRevision": 4,
+  "loaderBuildId": "9f923cb0-cd38-42b3-be2a-aed6c27b3543",
   "files": [
     {
-      "path": "BorisType.CliLoader.V3.dll",
-      "bytes": 40960,
-      "sha256": "8a234d098f898bfdf832d8cb1422bb95f1daa45b5bfb0b165b563e0c12b4cdd3"
+      "path": "BorisType.CliLoader.V4.dll",
+      "bytes": 66560,
+      "sha256": "4d12eb9b7e6005fa0923fca0d04f7ff3915f08b29764659cd5eb3f8b5d8308bb"
     },
     {
       "path": "package.json",
@@ -15,9 +15,9 @@
       "sha256": "35527e5a2a9ba2f63f0ae69c92c36b50479bdde183a016e919d29adf46af2a0a"
     },
     {
-      "path": "release/BorisType.CliTransport.ba13bb4f5d55f8a5a515de8b6d70a78048817d2b653ff559b392ca4041c93681.dll",
-      "bytes": 218112,
-      "sha256": "a7abb552d11ba8723856c71bea2ccb87b8e9bf07d542a784baa1e97de4c35684"
+      "path": "release/BorisType.CliTransport.c87473f7fc957fd471e7a26d13fbbe1de10164433d216e91b62785390529db3b.dll",
+      "bytes": 228352,
+      "sha256": "623620ad01c95b553ffe7c61aaa5718cdbe104b9461928794287019a70369eb7"
     },
     {
       "path": "release/spxml/access.bs",

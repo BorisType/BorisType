@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Collections.Concurrent;
 using System.Text.Json;
 
@@ -5,7 +6,8 @@ namespace BorisType.CliTransport;
 
 internal static class Uploads
 {
-    private sealed record Entry(string Path, long Size);
+    private sealed record Entry(string Path, long Size, string? Sha256, string? PreviousSha256);
+    private sealed class PublishFailure(string code) : IOException(code);
     private sealed record Upload(long Owner, string Destination, string? Directory, Entry[] Files, string[] Urls, long Size, FileStream Spool)
     {
         internal DateTime LastUse = DateTime.UtcNow;
@@ -18,10 +20,11 @@ internal static class Uploads
     private static readonly SemaphoreSlim Slots = TransportRelease.Uploads;
     static Uploads() { }
 
-    internal static string Begin(long owner, string destination, JsonElement options, Action<string> checkAccess)
+    internal static string Begin(long owner, string destination, JsonElement options, Action<string> checkAccess,
+        bool plan = false, CancellationToken cancellation = default)
     {
         string mode = options.GetProperty("kind").GetString() ?? "";
-        if (mode is not ("file" or "directory" or "contents")) throw new InvalidDataException();
+        if (plan && mode != "contents" || mode is not ("file" or "directory" or "contents")) throw new InvalidDataException();
         var name = mode == "contents" ? "" : TransferFiles.Segment(options.GetProperty("name").GetString());
         TransferFiles.CheckAncestors(destination);
         var directory = System.IO.Directory.Exists(destination);
@@ -50,7 +53,12 @@ internal static class Uploads
             var bytes = item.GetProperty("size").GetInt64();
             if (bytes < 0 || bytes > 8L * 1024 * 1024 * 1024 - size) throw new InvalidDataException("Upload size limit");
             size += bytes;
-            files.Add(new Entry(path, bytes));
+            bool hashed = item.TryGetProperty("sha256", out var hash);
+            if (hashed != item.TryGetProperty("previousSha256", out var previous) ||
+                hashed && (mode != "contents" || plan) || files.Count > 0 && hashed != (files[0].Sha256 != null))
+                throw new InvalidDataException("Invalid conditional upload");
+            files.Add(new Entry(path, bytes, hashed ? Digest(hash) : null,
+                hashed && previous.ValueKind != JsonValueKind.Null ? Digest(previous) : null));
         }
         foreach (var file in files)
         {
@@ -63,6 +71,11 @@ internal static class Uploads
 
         string[] urls = mode == "contents" ? files.Select(f => new Uri(f.Path).AbsoluteUri).ToArray() : [new Uri(target).AbsoluteUri];
         if (JsonSerializer.SerializeToUtf8Bytes(urls).Length > 8 * 1024 * 1024) throw new InvalidDataException("Upload result size limit");
+        if (plan)
+        {
+            byte[] buffer = new byte[81920];
+            return JsonSerializer.Serialize(files.Select(file => Current(file.Path, buffer, cancellation)).ToArray());
+        }
         var id = Guid.NewGuid();
         if (!Slots.Wait(0)) throw new IOException("Too many active uploads");
         try
@@ -93,10 +106,11 @@ internal static class Uploads
 
     // Begin resolves the actual target once, including a filename appended to
     // an existing directory. Use() checks ownership and liveness again after waiting.
-    internal static string Target(long owner, string path, JsonElement options)
+    internal static string[] Targets(long owner, string path, JsonElement options)
     {
         var (_, upload) = Lookup(owner, path, options);
-        return upload.Directory ?? upload.Files[0].Path;
+        return upload.Directory != null && !Paths.Equals(upload.Directory, upload.Destination)
+            ? [upload.Directory] : upload.Files.Select(f => f.Path).ToArray();
     }
 
     private static string Use(long owner, string path, JsonElement options, Func<Guid, Upload, string> action)
@@ -121,20 +135,74 @@ internal static class Uploads
         return JsonSerializer.Serialize(new { received = offset + data.Length });
     });
 
+    private static string Digest(JsonElement element)
+    {
+        var value = element.GetString();
+        if (value?.Length != 64 || !value.All(char.IsAsciiHexDigitLower)) throw new InvalidDataException("Invalid SHA-256");
+        return value;
+    }
+
+    private static string? Current(string path, byte[] buffer, CancellationToken cancellation = default)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        TransferFiles.CheckAncestors(path);
+        if (TransferFiles.Attributes(path) == null) return null;
+        using var input = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        if (!input.CanSeek || input.Length > 8L * 1024 * 1024 * 1024) throw new IOException("Invalid upload target");
+        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        long length = input.Length;
+        while (length > 0)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            int count = (int)Math.Min(length, buffer.Length);
+            input.ReadExactly(buffer, 0, count);
+            digest.AppendData(buffer, 0, count);
+            length -= count;
+        }
+        if (input.ReadByte() != -1) throw new IOException("Target changed while reading");
+        return Convert.ToHexStringLower(digest.GetHashAndReset());
+    }
+
+    private static void CheckPrevious(Entry file, byte[] buffer)
+    {
+        if (file.Sha256 != null && Current(file.Path, buffer) != file.PreviousSha256)
+            throw new PublishFailure("Conflict");
+    }
+
     internal static string Finish(long owner, string path, JsonElement options) => Use(owner, path, options, (id, upload) =>
     {
         if (upload.Spool.Length != upload.Size) throw new IOException("Incomplete upload");
+        int published = 0, failedIndex = 0;
+        bool conditional = upload.Files.FirstOrDefault()?.Sha256 != null;
         try
         {
+            byte[] buffer = new byte[81920];
+            // Check the entire plan under the shared reservation before changing anything.
+            if (conditional)
+                for (int i = 0; i < upload.Files.Length; i++)
+                {
+                    failedIndex = i;
+                    CheckPrevious(upload.Files[i], buffer);
+                }
+            failedIndex = 0;
             if (upload.Directory != null)
             {
                 TransferFiles.CheckAncestors(upload.Directory);
-                System.IO.Directory.CreateDirectory(upload.Directory);
+                Directory.CreateDirectory(upload.Directory);
             }
             upload.Spool.Position = 0;
-            byte[] buffer = new byte[81920];
-            foreach (var file in upload.Files) Publish(upload.Spool, file, buffer);
+            foreach (var file in upload.Files)
+            {
+                failedIndex = published;
+                Publish(upload.Spool, file, buffer);
+                published++;
+            }
             return JsonSerializer.Serialize(upload.Urls);
+        }
+        catch (Exception e) when (conditional && e is IOException or UnauthorizedAccessException)
+        {
+            var error = e switch { PublishFailure failure => failure.Message, UnauthorizedAccessException => "AccessDenied", _ => "IoError" };
+            return JsonSerializer.Serialize(new { error, published, failedIndex });
         }
         finally { Close(id, upload); }
     });
@@ -147,33 +215,35 @@ internal static class Uploads
         string staged = Path.Combine(parent, ".boristype-upload-" + Guid.NewGuid().ToString("N"));
         var opts = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
         if (!OperatingSystem.IsWindows()) opts.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        using (var output = new FileStream(staged, opts))
+        using var digest = file.Sha256 == null ? null : IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var output = new FileStream(staged, opts);
+        try
         {
-            try
+            using (output)
             {
                 long remaining = file.Size;
                 while (remaining > 0)
                 {
                     int count = (int)Math.Min(remaining, buffer.Length);
                     source.ReadExactly(buffer, 0, count);
+                    digest?.AppendData(buffer, 0, count);
                     output.Write(buffer, 0, count);
                     remaining -= count;
                 }
                 output.Flush(true);
             }
-            catch { output.Close(); File.Delete(staged); throw; }
-        }
-        try
-        {
+            if (digest != null && Convert.ToHexStringLower(digest.GetHashAndReset()) != file.Sha256)
+                throw new PublishFailure("ContentChanged");
             TransferFiles.CheckAncestors(file.Path);
+            CheckPrevious(file, buffer);
             if (!OperatingSystem.IsWindows() && File.Exists(file.Path))
             {
                 var mode = File.GetUnixFileMode(file.Path) & ~(UnixFileMode.SetUser | UnixFileMode.SetGroup | UnixFileMode.StickyBit);
                 File.SetUnixFileMode(staged, mode);
             }
-            File.Move(staged, file.Path, overwrite: true);
+            File.Move(staged, file.Path, overwrite: file.Sha256 == null || file.PreviousSha256 != null);
         }
-        finally { File.Delete(staged); }
+        catch { File.Delete(staged); throw; }
     }
 
     internal static string Cancel(long owner, string path, JsonElement options) =>

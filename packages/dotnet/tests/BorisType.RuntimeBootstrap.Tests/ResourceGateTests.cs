@@ -191,4 +191,55 @@ public sealed class ResourceGateTests
         foreach (var lease in active) lease.Dispose();
         (await gate.EnterAsync(null, Token).WaitAsync(Timeout, Token)).Dispose();
     }
+
+    [Fact]
+    public async Task Full_queue_rejects_conflicts_but_preserves_independent_capacity_and_recovers_after_cancel()
+    {
+        var gate = new ResourceGate(waitLimit: 1);
+        using var held = await gate.EnterAsync(["a"], Token);
+        using var stop = new CancellationTokenSource();
+        var waiting = gate.EnterAsync(["a"], stop.Token);
+        await Assert.ThrowsAsync<QueueRejected>(() => gate.EnterAsync(["a"], Token));
+        using var other = await gate.EnterAsync(["b"], Token);
+        var snapshot = gate.Snapshot();
+        Assert.Equal(2, snapshot.Active);
+        Assert.Equal(1, snapshot.Waiting);
+        Assert.Equal(1, snapshot.Rejected);
+        stop.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        Assert.Equal(0, gate.Snapshot().Waiting);
+        Assert.Equal(1, gate.Snapshot().Cancelled);
+        held.Dispose();
+        using var retry = await gate.EnterAsync(["a"], Token);
+    }
+
+    [Fact]
+    public async Task Timeout_releases_all_keys_before_a_later_request_is_admitted()
+    {
+        var gate = new ResourceGate(waitTimeoutMs: 50);
+        using var held = await gate.EnterAsync(["a"], Token);
+        var expiring = gate.EnterAsync(["a", "b"], Token);
+        var error = await Assert.ThrowsAsync<QueueRejected>(() => expiring.WaitAsync(Timeout, Token));
+        Assert.Equal("queue-timeout", error.Reason);
+        Assert.Equal(1, gate.Snapshot().TimedOut);
+        Assert.Equal(0, gate.Snapshot().Waiting);
+        using var other = await gate.EnterAsync(["b"], Token);
+        Assert.Equal(2, gate.Snapshot().Active);
+    }
+
+    [Fact]
+    public async Task Large_publications_conflict_with_ancestors_and_children_but_not_siblings()
+    {
+        var gate = new ResourceGate(paths: true);
+        var files = Enumerable.Range(0,10000).Select(i => $"deploy/sub/{i}").ToArray();
+        using var held = await gate.EnterAsync(files, Token);
+        using var other = await gate.EnterAsync(["deploy/sibling"], Token);
+        var parent = gate.EnterAsync(["deploy/sub"], Token);
+        var child = gate.EnterAsync(["deploy/sub/42/child"], Token);
+        Assert.False(parent.IsCompleted);
+        Assert.False(child.IsCompleted);
+        held.Dispose();
+        (await parent.WaitAsync(Timeout, Token)).Dispose();
+        (await child.WaitAsync(Timeout, Token)).Dispose();
+    }
 }

@@ -94,12 +94,17 @@ public sealed class Loader : IDatexHttpMapping
             serving.Add(key, manifest.BuildId, () =>
             {
                 if (manifest.Version.HasValue) return null;
-                manifest.Verify(directory);
+                manifest.Verify(directory, allowPendingDisable: true);
                 var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(directory, manifest.AssemblyName + ".dll"));
                 if (assembly.GetName().Name != manifest.AssemblyName || assembly.ManifestModule.ModuleVersionId != manifest.BuildId)
                     throw new InvalidDataException("CLI release identity mismatch");
                 var type = assembly.GetType("BorisType.CliTransport.Mapping", throwOnError: true)!;
-                return serving.Bind(type, () => Diagnostics(component, serving));
+                return serving.Bind(type, (operation, target, apply) => operation switch
+                {
+                    "status" => Diagnostics(component, serving),
+                    "diagnostics" => serving.Diagnostics(component, Installed(component)),
+                    _ => GenerationStore.Manage(component, serving, key, operation, target, apply)
+                });
             });
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)

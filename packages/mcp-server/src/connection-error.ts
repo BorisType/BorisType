@@ -13,8 +13,9 @@ export class HcmConnectionError extends WshcmDispatchError {
       ? "The HCM connection is closed"
       : (request?.message ?? preparation?.message ?? "The HCM transport could not be verified");
     super(message, dispatched, { cause });
+    const busy = !dispatched && request?.statusCode === 429;
     this.diagnostic = {
-      error: { code: state === "authentication" ? "HcmAuthenticationFailed" : "HcmUnavailable", message },
+      error: { code: busy ? "HcmBusy" : state === "authentication" ? "HcmAuthenticationFailed" : "HcmUnavailable", message },
       connection: {
         state,
         target,

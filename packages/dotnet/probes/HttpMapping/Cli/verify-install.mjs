@@ -50,14 +50,14 @@ if (phase === "--stage" || phase === "--legacy") {
   });
   console.log(phase, "Status and idempotent installation verified", live, runtime);
 } else if (phase === "--upgraded") {
-  assert.ok(process.argv[3], "Pass a built checkout for the previously installed v2 generation");
+  assert.ok(process.argv[3], "Pass a built checkout for the previously installed v3 generation");
   const old = await import(pathToFileURL(resolve(process.argv[3], "packages/ws-client/build/index.js")).href);
   const { transportId } = await old.getBundledKestrelIdentity();
   assert.match(transportId, /^[0-9a-f]{64}$/);
   assert.notEqual(transportId, expected.transportId);
   async function checkLoader() {
     const { runtime } = await client.getTransportStatus();
-    assert.deepEqual(runtime.loader, { active: 3, installed: 3 });
+    assert.deepEqual(runtime.loader, { active: 4, installed: 4 });
     assert.equal(runtime.registration, "startup");
     assert.equal(runtime.restart, "none");
     assert.ok(runtime.installed.includes(transportId));
@@ -90,11 +90,11 @@ if (phase === "--stage" || phase === "--legacy") {
   await rpc.body?.cancel();
   assert.equal(rpc.status, 404);
   const previous = new old.WshcmClient(connection);
-  // The v2 SDK only accepts active and restart_required receipts.
+  // The v3 SDK only accepts active and restart_required receipts.
   await assert.rejects(previous.installKestrel(), (error) => error.issues?.some((issue) => issue.path[0] === "status"));
   await assert.rejects(previous.initialize(), { statusCode: 409 });
   await checkLoader();
-  console.log("Loader v3 rejected the installed v2 generation and its reactivation");
+  console.log("Loader v4 rejected the installed v3 generation and its reactivation");
 } else if (phase === "--alongside") {
   assert.ok(process.argv[3], "Pass a second checkout with a different SDK generation and the same loader");
   const other = await import(pathToFileURL(resolve(process.argv[3], "packages/ws-client/build/index.js")).href);
@@ -125,4 +125,4 @@ if (phase === "--stage" || phase === "--legacy") {
     await upload("UploadCancel", path, { id });
   }
   console.log("Two generations served during a single isolated upload", expected, target);
-} else throw new Error("Use --hot, --stage, --legacy, --ready, --upgraded <v2 checkout> or --alongside <checkout>");
+} else throw new Error("Use --hot, --stage, --legacy, --ready, --upgraded <v3 checkout> or --alongside <checkout>");

@@ -99,6 +99,13 @@ export function localStand() {
       );
       assert.equal(status.transportId, transportId);
       assert.equal(status.buildId, buildId);
+      const diagnostic = await client.callTool({ name: "wshcm_runtime_diagnostics", arguments: {} }, { timeout: 35000 });
+      assert.notEqual(diagnostic.isError, true);
+      const report = JSON.parse(diagnostic.content[0].text);
+      assert.equal(report.transportId, transportId);
+      assert.equal(report.buildId, buildId);
+      assert.equal(report.warmup, "ready");
+      assert.ok(report.metrics.generations.some((g) => g.generation === transportId && g.state === "loaded"));
       const assembly = `BorisType.CliTransport.${transportId}.dll`;
       const file = files.find((item) => item.path === `release/${assembly}`);
       const installed = `/WebsoftServer/components/bt_cli_transport_v1/transports/${transportId}/${assembly}`;

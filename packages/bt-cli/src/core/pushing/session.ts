@@ -78,12 +78,13 @@ export class DeploySession {
    *
    * @param distPath - путь к папке dist
    */
-  async push(distPath: string): Promise<void> {
+  async push(distPath: string, dryRun = false): Promise<void> {
     if (!this.initialized || !this.evaluator) {
       throw new Error("DeploySession is not initialized. Call initialize() first.");
     }
 
-    await uploadDist(this.evaluator, distPath);
+    await uploadDist(this.evaluator, distPath, undefined, dryRun);
+    if (dryRun) return;
     try {
       await reinitModules(this.evaluator, distPath);
     } catch (cause) {

@@ -18,14 +18,28 @@ import { logger } from "../logger";
  * @param onProgress - callback для отслеживания прогресса загрузки
  * @returns массив URL загруженных файлов
  */
-export async function uploadDist(evaluator: Evaluator, distPath: string, onProgress?: UploadProgressCallback): Promise<string[]> {
+export async function uploadDist(
+  evaluator: Evaluator,
+  distPath: string,
+  onProgress?: UploadProgressCallback,
+  dryRun = false,
+): Promise<string[]> {
   const uploader = new WshcmUploader({
     evaluator,
     path: distPath + "/*",
     destination: "x-local://",
     rejectSpecialEntries: true,
   });
-  await uploader.prepare();
+  const plan = await uploader.prepareIncremental(dryRun);
+  const { changed, files, bytes } = plan;
+  logger.info(`Changed ${changed}/${files.length} files (${bytes} bytes), unchanged ${files.length - changed}`);
+  if (dryRun) {
+    for (const file of files) {
+      if (file.action !== "unchanged") logger.info(`${file.action} ${JSON.stringify(file.relative)} (${file.size} bytes)`);
+    }
+    return [];
+  }
+  if (!changed) return [];
   try {
     await uploader.upload(onProgress ?? ((uploaded, total) => logger.info(`📦 Progress: ${((uploaded / total) * 100).toFixed(2)}%`)));
     const urls = await uploader.finish();

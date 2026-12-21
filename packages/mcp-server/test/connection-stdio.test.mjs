@@ -267,6 +267,7 @@ test(
     t.after(() => http.close());
     const { client, call, stderr } = await openSession(t, http.address().port, "--transport-install", "manual");
     const tools = await client.listTools();
+    assert.equal(tools.tools.find((t) => t.name === "wshcm_runtime_diagnostics").annotations.readOnlyHint, true);
     assert.equal(tools.tools.find((t) => t.name === "wshcm_runtime_status").annotations.readOnlyHint, true);
     assert.deepEqual(paths, []);
     assert.equal((await call("wshcm_runtime_status", {})).status, "missing");

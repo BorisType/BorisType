@@ -9,6 +9,7 @@
 - [Инструменты MCP и команды btc](mcp-parity.md) — что доступно сейчас и какие команды предложены для CLI.
 - [Эксперимент CLI через Kestrel](../research/dotnet/17-cli-transport.md) — границы транспорта, права и проверка на стенде.
 - [Загрузчик Kestrel v3](../research/dotnet/22-loader-v3.md) — переход с v2 и блокировки между поколениями.
+- [Kestrel v4](../research/dotnet/23-kestrel-v4.md) — инкрементальная публикация, диагностика, очереди и управление поколениями.
 - [Push и ZIP](push-and-artifacts.md): upload/reinit, retry, ошибки, отличие от artifact.
 - [Monorepo, release и maintenance](release-and-maintenance.md): текущий граф, fixed group, supply-chain policy.
 - [npm-релизы](npm-releases.md): общий release PR, пакетные теги, CI и настройка npm trust.

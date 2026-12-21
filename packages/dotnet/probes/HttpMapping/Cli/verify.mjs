@@ -34,7 +34,7 @@ const unexpectedPaths = [];
 const proxy = createServer((req, res) => {
   const allowed =
     req.method === "GET"
-      ? [transportPath + "/status", transportPath + "/system/info"].includes(req.url)
+      ? [transportPath + "/status", transportPath + "/system/info", transportPath + "/diagnostics"].includes(req.url)
       : req.method === "POST" &&
         (req.url === transportPath + "/files" ||
           req.url === transportPath + "/objects/read" ||
@@ -538,10 +538,30 @@ try {
       init,
       `<SPXML-INLINE-FORM><OnInit PROPERTY="1" EXPR="PutUrlText('${activationFile}', 'init ran')"/></SPXML-INLINE-FORM>`,
     );
+    const preview = await runDirect("push", "--dry-run");
+    assert.match(preview.stdout, /Changed 5\/5 files/);
+    assert.ok(preview.stdout.includes("data_local/" + artifact));
+    for (const path of [activationFile, registry, initUrl, "x-local://data_local/" + artifact])
+      assert.match((await activationControl.directFileCall("InfoJson", path, {})).error.code, /^(File|Directory)NotFound$/);
     await runDirect("push");
     assert.equal((await file("read", activationFile)).content, "init ran");
+    await file("delete", activationFile);
+    const info = () => activationControl.directFileCall("DownloadInfo", "x-local://data_local/" + artifact, { parts: [] });
+    const before = await info();
+    assert.ok(before.modified);
+    assert.match((await runDirect("push")).stdout, /Changed 0\/5 files \(0 bytes\)/);
+    assert.equal((await file("read", activationFile)).content, "init ran");
+    assert.deepEqual(await info(), before);
+    const diag = JSON.parse((await runDirect("transport", "diagnostics", "--json")).stdout);
+    assert.equal(diag.warmup, "ready");
+    assert.equal(diag.metrics.uploads.active, 0);
+    assert.ok(diag.metrics.generations.some((g) => g.generation === diag.transportId && g.lastUsed));
     await writeFile(init, `<SPXML-INLINE-FORM><OnInit PROPERTY="1" EXPR="throw 'expected activation failure'"/></SPXML-INLINE-FORM>`);
+    assert.match((await runDirect("push", "--dry-run")).stdout, /Changed 1\/5 files/);
     await assert.rejects(runDirect("push"), /expected activation failure/);
+    assert.deepEqual(await info(), before);
+    await assert.rejects(runDirect("push"), /expected activation failure/);
+    console.log("Push preview, unchanged mtime, one changed file, zero-byte activation retry and diagnostics: OK");
     for (const path of [activationFile, registry, initUrl, "x-local://components/" + artifact]) await file("delete", path);
   } finally {
     await activationControl.close();

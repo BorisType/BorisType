@@ -92,6 +92,7 @@ test("MCP CLI → stdio → Kestrel → local HCM filesystem", { timeout: 180_00
         "wshcm_delete_object",
         "wshcm_run_agent",
         "wshcm_save_object",
+        "wshcm_runtime_diagnostics",
         "wshcm_runtime_status",
         "wshcm_execute",
         "wshcm_get_system_info",

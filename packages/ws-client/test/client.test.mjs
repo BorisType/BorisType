@@ -464,7 +464,7 @@ test("a newer loader can extend diagnostics while the current generation keeps s
   const identity = await getBundledKestrelIdentity();
   const expected = liveTransport(identity);
   expected.runtime.installed.push("v11", "a".repeat(64));
-  expected.runtime.loader.installed = 4;
+  expected.runtime.loader.installed = 5;
   expected.runtime.restart = "required";
   const client = await fixture(
     t,
@@ -587,4 +587,67 @@ test("incompatible transports stop before execution, including after a loader ch
     paths,
     ["/status", "/status", "/execute", "/status"].map((route) => transportPath + route),
   );
+});
+
+test("control routes check identity, preview by default and never call the installer", async (t) => {
+  const expected = await getBundledKestrelIdentity();
+  const calls = [];
+  let mismatch = false;
+  const client = await fixture(
+    t,
+    (req, res) => {
+      calls.push(req.url);
+      if (req.url.endsWith("/diagnostics")) return res.writeHead(404).end();
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        const { action, generation, apply, buildId } = JSON.parse(body);
+        assert.equal(buildId, expected.buildId);
+        res.writeHead(200, { "x-boristype-transport": "1" }).end(
+          JSON.stringify({
+            ...expected,
+            result: {
+              action,
+              generation: mismatch ? "v2" : generation,
+              applied: apply,
+              changed: true,
+              restartRequired: true,
+              error: null,
+            },
+          }),
+        );
+      });
+    },
+    "kestrel",
+  );
+  await assert.rejects(client.getTransportDiagnostics(), { statusCode: 404 });
+  await assert.rejects(client.manageTransportGeneration("disable", "abc"));
+  assert.equal((await client.manageTransportGeneration("disable", "v1")).applied, false);
+  mismatch = true;
+  await assert.rejects(client.manageTransportGeneration("enable", "v1", true), /receipt/);
+  assert.deepEqual(
+    calls,
+    ["/diagnostics", "/generations", "/generations"].map((p) => transportPath + p),
+  );
+});
+
+test("verified queue refusals report no dispatch without replaying a file write", async (t) => {
+  const live = liveTransport(await getBundledKestrelIdentity());
+  let attempts = 0;
+  let reason = "queue-timeout";
+  const client = await fixture(
+    t,
+    (req, res) => {
+      if (req.url.endsWith("/status")) return res.writeHead(200, { "x-boristype-transport": "1" }).end(JSON.stringify(live));
+      attempts++;
+      res.writeHead(429, { "x-boristype-error": reason, "x-boristype-dispatch": "not-attempted" }).end("private");
+    },
+    "kestrel",
+  );
+  const write = () => client.createEvaluator().directFileCall("DeleteJson", "x-local://test", {});
+  for (reason of ["queue-timeout", "queue-full", "request-limit"])
+    await assert.rejects(write(), (e) => e.dispatched === false && e.cause.statusCode === 429 && e.message.includes(reason));
+  reason = "other";
+  await assert.rejects(write(), { statusCode: 429 });
+  assert.equal(attempts, 4);
 });

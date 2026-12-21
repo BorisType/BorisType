@@ -5,10 +5,10 @@ import { createServer } from "../build/index.js";
 import { getBundledKestrelIdentity } from "@boristype/ws-client";
 import { liveTransport } from "../../ws-client/test/helpers/kestrel.mjs";
 
-async function connect(t, getTransportStatus) {
+async function connect(t, getTransportStatus, getTransportDiagnostics) {
   const server = createServer({
     evaluator: { directFileCall: () => assert.fail("Status reached file endpoint") },
-    client: { getTransportStatus },
+    client: { getTransportStatus, getTransportDiagnostics },
   });
   const client = new Client({ name: "runtime-test", version: "1" });
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -34,4 +34,17 @@ test("status reports a conflicting Kestrel build and rechecks the next request",
   assert.equal(conflict.expected.buildId, expected.buildId);
   assert.deepEqual(await status(), { status: "active", ...live });
   assert.equal(calls, 2);
+});
+
+test("diagnostics bypasses status and forwards a bounded request", async (t) => {
+  const report = { warmup: "failed", failedLibrary: "xquery.bs" };
+  const client = await connect(
+    t,
+    () => assert.fail("unexpected status"),
+    async ({ timeoutMs }) => {
+      assert.ok(timeoutMs > 0);
+      return report;
+    },
+  );
+  assert.deepEqual(body(await client.callTool({ name: "wshcm_runtime_diagnostics", arguments: {} })), report);
 });

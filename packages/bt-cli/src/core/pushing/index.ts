@@ -25,10 +25,12 @@ import type { PartialPushConnectionOptions } from "./types";
  * @param cwd - директория проекта
  * @param cliOptions - опции подключения из CLI (опциональные)
  */
-export async function processPush(cwd: string, cliOptions: PartialPushConnectionOptions = {}): Promise<void> {
-  const options = resolvePushConnectionOptions(cwd, cliOptions);
+export async function processPush(cwd: string, cliOptions: PartialPushConnectionOptions & { dryRun?: boolean } = {}): Promise<void> {
+  const { dryRun = false, ...connection } = cliOptions;
+  const options = resolvePushConnectionOptions(cwd, connection);
+  if (dryRun) options.transportInstall = "manual";
 
-  logger.info(`🚀 Pushing dist to WSHCM server...`);
+  logger.info(dryRun ? "Checking dist against HCM (dry run)" : "🚀 Pushing dist to WSHCM server...");
   logger.info(`📡 Server: ${options.https ? "https" : "http"}://${options.host}:${options.port}`);
   logger.info(`👤 User: ${options.username}`);
 
@@ -40,7 +42,8 @@ export async function processPush(cwd: string, cliOptions: PartialPushConnection
   const session = new DeploySession(options);
   try {
     await session.initialize();
-    await session.push(distPath);
+    await session.push(distPath, dryRun);
+    if (dryRun) return;
     logger.info("🎉 Push completed successfully!");
   } finally {
     await session.close();

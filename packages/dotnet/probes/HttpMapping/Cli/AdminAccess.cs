@@ -12,10 +12,10 @@ internal static class AdminAccess
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private static readonly string Policy = TransportRelease.LibraryRoot + "access.bs";
 
-    private static readonly ScriptWarmup Warmup = new(TransportRelease.Warmup);
+    internal static readonly ScriptWarmup Warmup = new(TransportRelease.Warmup);
     static AdminAccess() { }
 
-    internal static async ValueTask<int> CheckAsync(HttpRequest request, Action<DatexGlobal, long>? onAdmitted = null)
+    internal static async ValueTask<int> CheckAsync(HttpRequest request, Action<DatexGlobal, long>? onAdmitted = null, bool diagnosticsOnly = false)
     {
         if (request.Headers.ContainsKey("Cookie") || request.Headers.Authorization.Count != 1 ||
             !AuthenticationHeaderValue.TryParse(request.Headers.Authorization, out var header) ||
@@ -32,7 +32,7 @@ internal static class AdminAccess
 
         // Serialize the first use of access.bs too. Never await with a live native scope.
         using var attempt = await Warmup.EnterAsync(request.HttpContext.RequestAborted);
-        return CheckNative(request, credentials, split, attempt, onAdmitted);
+        return CheckNative(request, credentials, split, diagnosticsOnly ? null : attempt, onAdmitted);
     }
 
     private static int CheckNative(HttpRequest request, string credentials, int split, ScriptWarmup.Attempt? attempt,

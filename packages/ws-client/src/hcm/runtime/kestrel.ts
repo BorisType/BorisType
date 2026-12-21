@@ -25,7 +25,7 @@ const releaseDirectory = new URL("kestrel/", resources);
 const mvid = z.string().regex(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
 const revision = z.number().int().positive().max(2147483647);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
-const transportKey = z.union([digest, z.string().regex(/^v[1-9][0-9]*$/)]);
+export const transportKey = z.union([digest, z.string().regex(/^v[1-9][0-9]*$/)]);
 export const transportStatus = z
   .strictObject({
     filesRoot: z.literal("x-local://"),

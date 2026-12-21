@@ -95,6 +95,7 @@ test("MCP advertises its implemented tools", async (t) => {
     "wshcm_read_log",
     "wshcm_remove_package_objects",
     "wshcm_run_agent",
+    "wshcm_runtime_diagnostics",
     "wshcm_runtime_status",
     "wshcm_save_object",
     "wshcm_save_package_schema",
@@ -106,7 +107,7 @@ test("MCP advertises its implemented tools", async (t) => {
   assert.equal(tools.find(({ name }) => name === "wshcm_patch_custom_field_definitions").annotations.destructiveHint, true);
   for (const tool of tools) {
     assert.equal(tool.inputSchema.type, "object");
-    if (tool.name === "wshcm_runtime_status") {
+    if (tool.name === "wshcm_runtime_status" || tool.name === "wshcm_runtime_diagnostics") {
       assert.equal(tool.annotations.readOnlyHint, true);
       continue;
     }

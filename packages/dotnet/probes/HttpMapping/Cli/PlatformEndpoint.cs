@@ -52,7 +52,8 @@ internal static class PlatformEndpoint
             if (body.RootElement.ValueKind != JsonValueKind.Object || !UniqueProperties(body.RootElement))
             { response.StatusCode = 400; return; }
             using var held = operation.Family == null ? null :
-                await TransportRelease.Reserve(operation.Family, operation.Keys?.Invoke(body.RootElement), context.RequestAborted);
+                await TransportRelease.Reserve(operation.Family, operation.Keys?.Invoke(body.RootElement), context);
+            if (operation.Family != null && held == null) return;
             var status = await AdminAccess.CheckAsync(request, (scope, actor) =>
             {
                 AdminAccess.BindAuthor(scope, actor);

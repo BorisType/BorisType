@@ -11,7 +11,7 @@ export type FileMethod =
   | "InfoJson"
   | "MoveJson"
   | "FindJson";
-type TransferMethod = "DownloadInfo" | "DownloadChunk" | "UploadBegin" | "UploadChunk" | "UploadFinish" | "UploadCancel";
+type TransferMethod = "DownloadInfo" | "DownloadChunk" | "UploadPlan" | "UploadBegin" | "UploadChunk" | "UploadFinish" | "UploadCancel";
 export type DirectFileCall = (method: FileMethod | TransferMethod, path: string, options: object) => Promise<unknown>;
 
 export type ObjectReadOperation =

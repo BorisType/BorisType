@@ -1,11 +1,13 @@
+using System.Diagnostics;
+using Microsoft.AspNetCore.Http;
+
 namespace BorisType.CliLoader;
 
-// One instance per dispatcher. The transport provides the keys, the loader
-// owns all waiting and running reservations across the installed generations.
 internal sealed class ResourceGates
 {
     internal readonly SemaphoreSlim Warmup = new(1, 1);
-    internal readonly SemaphoreSlim Uploads = new(16, 16);
+    internal const int UploadLimit = 16;
+    internal readonly SemaphoreSlim Uploads = new(UploadLimit, UploadLimit);
     private readonly Dictionary<string, ResourceGate> gates = new(StringComparer.Ordinal)
     {
         ["files"] = new(paths: true),
@@ -15,68 +17,144 @@ internal sealed class ResourceGates
         ["custom-fields"] = new()
     };
 
-    internal Task<IDisposable> EnterAsync(string family, string[]? keys, CancellationToken cancellation) =>
-        gates[family].EnterAsync(keys, cancellation);
-}
+    internal Dictionary<string, QueueSnapshot> Snapshot() => gates.ToDictionary(pair => pair.Key, pair => pair.Value.Snapshot());
 
-internal sealed class ResourceGate(bool paths = false)
-{
-    private readonly LinkedList<Reservation> reservations = new();
-    private readonly SemaphoreSlim running = new(32, 32);
-
-    // null reserves the entire family. Reserve all keys together so a move
-    // cannot hold one path while waiting to acquire its other path.
-    internal async Task<IDisposable> EnterAsync(string[]? keys, CancellationToken cancellation)
+    internal async Task<IDisposable?> ReserveAsync(string family, string[]? keys, HttpContext context)
     {
-        cancellation.ThrowIfCancellationRequested();
-        if (paths && keys != null)
-            keys = Array.ConvertAll(keys, path => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)));
-
-        var current = new Reservation(this, keys);
-        lock (reservations) reservations.AddLast(current.Node);
-        try
+        try { return await gates[family].EnterAsync(keys, context.RequestAborted); }
+        catch (QueueRejected e)
         {
-            // Recheck after each wake-up. If a queued move (A,B) is cancelled,
-            // the next B must still wait for any earlier owner of B.
-            while (PreviousConflict(current) is { } blocker) await blocker.WaitAsync(cancellation);
-            // Only runnable work consumes capacity. Waiters for a busy ID
-            // cannot fill the worker slots or impose a batch boundary.
-            await running.WaitAsync(cancellation);
-            current.Running = true;
-            return current;
-        }
-        catch { current.Dispose(); throw; }
-    }
-
-    private Task? PreviousConflict(Reservation current)
-    {
-        lock (reservations)
-        {
-            for (var node = current.Node.Previous; node != null; node = node.Previous)
-                if (Conflicts(node.Value.Keys, current.Keys)) return node.Value.Done.Task;
+            Reject(context.Response, e.Reason);
             return null;
         }
     }
 
+    internal static void Reject(HttpResponse response, string reason)
+    {
+        response.StatusCode = StatusCodes.Status429TooManyRequests;
+        response.Headers.CacheControl = "no-store";
+        response.Headers["X-BorisType-Error"] = reason;
+        response.Headers["X-BorisType-Dispatch"] = "not-attempted";
+    }
+}
+
+internal sealed class QueueRejected(string reason) : Exception(reason)
+{
+    internal string Reason => Message;
+}
+
+internal sealed record QueueSnapshot(int Active, int Waiting, int ActiveLimit, int WaitLimit, int WaitTimeoutMs,
+    long LongestWaitMs, long Completed, long Rejected, long TimedOut, long Cancelled);
+
+internal sealed class ResourceGate(bool paths = false, int waitLimit = 128, int waitTimeoutMs = 5000)
+{
+    private const int ActiveLimit = 32;
+    private readonly LinkedList<Reservation> reservations = new();
+    private readonly SemaphoreSlim running = new(ActiveLimit, ActiveLimit);
+    private int waiting;
+    private long completed, rejected, timedOut, cancelled;
+
+    internal QueueSnapshot Snapshot()
+    {
+        lock (reservations)
+        {
+            var oldest = reservations.FirstOrDefault(r => !r.Running);
+            return new(reservations.Count - waiting, waiting, ActiveLimit, waitLimit, waitTimeoutMs,
+                oldest == null ? 0 : (long)Stopwatch.GetElapsedTime(oldest.Start).TotalMilliseconds,
+                completed, rejected, timedOut, cancelled);
+        }
+    }
+
+    // null reserves the whole family, [] is compatible with every non-exclusive operation.
+    internal async Task<IDisposable> EnterAsync(string[]? keys, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        if (paths && keys != null)
+        {
+            // The trailing separator makes ancestry a prefix test, even for a root.
+            // Sorting once avoids a quadratic comparison of two large push manifests.
+            keys = Array.ConvertAll(keys, path => {
+                var full = Path.GetFullPath(path);
+                return Path.EndsInDirectorySeparator(full) ? full : full + Path.DirectorySeparatorChar;
+            });
+            Array.Sort(keys, PathOrder);
+        }
+        var current = new Reservation(this, keys);
+        Task? blocker;
+        lock (reservations)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            blocker = PreviousConflict(reservations.Last, keys);
+            if (blocker == null && running.Wait(0))
+            {
+                current.Running = true;
+                reservations.AddLast(current.Node);
+                return current;
+            }
+            if (waiting >= waitLimit)
+            {
+                rejected++;
+                throw new QueueRejected("queue-full");
+            }
+            reservations.AddLast(current.Node);
+            waiting++;
+        }
+        try
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            deadline.CancelAfter(waitTimeoutMs);
+            // After a queued move (A,B) is cancelled, still wait for earlier owners.
+            while (blocker != null)
+            {
+                await blocker.WaitAsync(deadline.Token);
+                lock (reservations) blocker = PreviousConflict(current.Node.Previous, keys);
+            }
+            await running.WaitAsync(deadline.Token);
+            lock (reservations)
+            {
+                waiting--;
+                current.Running = true;
+            }
+            return current;
+        }
+        catch (OperationCanceledException)
+        {
+            bool aborted = cancellation.IsCancellationRequested;
+            lock (reservations) { if (aborted) cancelled++; else timedOut++; }
+            current.Dispose();
+            if (aborted) throw;
+            throw new QueueRejected("queue-timeout");
+        }
+        catch { current.Dispose(); throw; }
+    }
+
+    private Task? PreviousConflict(LinkedListNode<Reservation>? node, string[]? keys)
+    {
+        for (; node != null; node = node.Previous)
+            if (Conflicts(node.Value.Keys, keys)) return node.Value.Done.Task;
+        return null;
+    }
+
+    private static readonly StringComparer PathOrder = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
     private bool Conflicts(string[]? a, string[]? b)
     {
         if (a == null || b == null) return true;
-        foreach (var x in a)
-            foreach (var y in b)
-                if (paths ? Contains(x, y) || Contains(y, x) : x == y) return true;
-        return false;
-    }
-
-    private static bool Contains(string parent, string child)
-    {
+        if (!paths) return a.Any(x => Array.IndexOf(b, x) >= 0);
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        return child.StartsWith(parent, comparison) && (child.Length == parent.Length ||
-            Path.EndsInDirectorySeparator(parent) || child[parent.Length] == Path.DirectorySeparatorChar);
+        for (int i = 0, j = 0; i < a.Length && j < b.Length;)
+        {
+            if (a[i].StartsWith(b[j], comparison) || b[j].StartsWith(a[i], comparison)) return true;
+            if (PathOrder.Compare(a[i], b[j]) < 0) i++;
+            else j++;
+        }
+        return false;
     }
 
     private sealed class Reservation : IDisposable
     {
         private readonly ResourceGate owner;
+        internal readonly long Start = Stopwatch.GetTimestamp();
         internal readonly LinkedListNode<Reservation> Node;
         internal readonly string[]? Keys;
         internal readonly TaskCompletionSource Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -95,8 +173,13 @@ internal sealed class ResourceGate(bool paths = false)
             {
                 if (Node.List == null) return;
                 owner.reservations.Remove(Node);
+                if (Running)
+                {
+                    owner.completed++;
+                    owner.running.Release();
+                }
+                else owner.waiting--;
             }
-            if (Running) owner.running.Release();
             Done.SetResult();
         }
     }

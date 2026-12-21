@@ -5,9 +5,15 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/BorisType.RuntimeBootstrap/ArtifactStore.cs" Link="ArtifactStore.cs" />
+    <Compile Include="../../src/BorisType.RuntimeBootstrap/Contracts.cs" Link="Contracts.cs" />
+    <Compile Include="../../probes/HttpMapping/Loader/GenerationStore.cs" Link="GenerationStore.cs" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Compile Include="../../probes/HttpMapping/Loader/Dispatcher.cs" Link="Dispatcher.cs" />
     <Compile Include="../../probes/HttpMapping/Cli/ScriptWarmup.cs" Link="ScriptWarmup.cs" />
+    <Compile Include="../../probes/HttpMapping/Cli/Uploads.cs" Link="Uploads.cs" />
+    <Compile Include="../../probes/HttpMapping/Cli/TransferFiles.cs" Link="TransferFiles.cs" />
+    <Compile Include="../../probes/HttpMapping/Cli/TransportRelease.cs" Link="TransportRelease.cs" />
     <Compile Include="../../probes/HttpMapping/Loader/ResourceGate.cs" Link="ResourceGate.cs" />
     <Compile Include="../../probes/HttpMapping/Cli/RequestKeys.cs" Link="RequestKeys.cs" />
     <Compile Include="../../probes/HttpMapping/Cli/PackageArguments.cs" Link="PackageArguments.cs" />
