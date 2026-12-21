@@ -57,6 +57,8 @@ try {
 
 ## Подключение и совместимость
 
+Обновите все клиенты при переходе с работающего загрузчика v1 или v2 на v3. После установки перезапустите ноду. Старые комплекты останутся в `runtime.installed`, но их маршруты вернут HTTP 409 (`incompatible-transport`). [Порядок обновления](https://boristype.github.io/BorisType/guides/kestrel#restart).
+
 Удалите `transport: "soap"`. При первом обращении SDK проверяет поколение, а в режиме `auto` при его отсутствии запускает установку. `client.initialize()` позволяет сделать это заранее. После установки все рабочие вызовы идут по маршрутам `/api/boristype/builds/<transportId>/`.
 
 Метод `client.callMethod` удалён. Для типовых задач используйте методы `WshcmApi`, для доверенного серверного кода — `api.execute({ code })`. Методы `evaluator.eval`, `evalExpr` и `evalCode` используют тот же `POST execute`. Клиент не публикует временный модуль. `initialize` и `probe` проверяют готовность, `close` сохранён для совместимости и не отправляет запросов. Для собственного `WshcmEvaluator` реализуйте `directFileCall`, `directSystemReport`, `directObjectRead` и `directPlatformCall`.
@@ -348,7 +350,7 @@ const { report } = await api.systemInfo({ includeReport: true });
 `/api/boristype/builds/<transportId>/system/info` и может работать сразу после `createEvaluator()`.
 Компонент проверяет полный административный доступ на каждом запросе.
 
-Маршрут `/api/boristype/builds/<transportId>/` выбирает весь комплект серверных инструментов. `getBundledKestrelIdentity()` возвращает ожидаемые `transportId` и `buildId`. Первый вычисляется при сборке, второй соответствует MVID DLL. SDK уже содержит оба значения. Клиенты с разными комплектами работают на одной ноде независимо. Вызов `client.getTransportStatus()` проверяет свой маршрут без установки. При отсутствии поколения он возвращает ошибку с HTTP 404, при отключении администратором — 410.
+Маршрут `/api/boristype/builds/<transportId>/` выбирает весь комплект серверных инструментов. `getBundledKestrelIdentity()` возвращает ожидаемые `transportId` и `buildId`. Первый вычисляется при сборке, второй соответствует MVID DLL. SDK уже содержит оба значения. Загрузчик v3 обслуживает разные совместимые комплекты в одном процессе. Для записи одного документа или файла они используют общую очередь. Вызов `client.getTransportStatus()` проверяет свой маршрут без установки. При отсутствии поколения он возвращает ошибку с HTTP 404, при отключении администратором — 410.
 
 `initialize()` и первая операция SDK при необходимости устанавливают своё поколение через административный SOAP. При `transportInstall: "manual"` автоматическая установка отключена. Перед отправкой операции SDK сверяет живой статус с поставляемой сборкой. Метод `client.installKestrel()` (также доступен как `provisionKestrelComponent(client)`) возвращает квитанцию установки с `installedTransportId`, `installedBuildId` и статусом `active` или `restart_required`. После установки проверьте доступность маршрута.
 

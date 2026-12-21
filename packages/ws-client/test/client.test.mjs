@@ -464,7 +464,7 @@ test("a newer loader can extend diagnostics while the current generation keeps s
   const identity = await getBundledKestrelIdentity();
   const expected = liveTransport(identity);
   expected.runtime.installed.push("v11", "a".repeat(64));
-  expected.runtime.loader.installed = 3;
+  expected.runtime.loader.installed = 4;
   expected.runtime.restart = "required";
   const client = await fixture(
     t,
@@ -562,4 +562,29 @@ test("a failed BS warmup is reported before dispatch and never triggers installa
   ready = true;
   await assert.rejects(execute, notStarted);
   assert.deepEqual(paths, [transportPath + "/status", transportPath + "/status", transportPath + "/execute"]);
+});
+
+test("incompatible transports stop before execution, including after a loader change", async (t) => {
+  const paths = [];
+  const live = liveTransport(await getBundledKestrelIdentity());
+  const client = await fixture(
+    t,
+    (req, res) => {
+      paths.push(req.url);
+      if (paths.length === 2) {
+        res.setHeader("x-boristype-transport", "1");
+        return res.end(JSON.stringify(live));
+      }
+      res.writeHead(409, { "x-boristype-error": "incompatible-transport", "x-boristype-dispatch": "not-attempted" }).end();
+    },
+    "kestrel",
+  );
+  await assert.rejects(client.getTransportStatus(), { statusCode: 409, message: /incompatible-transport.*update/i });
+  const execute = () => client.createEvaluator().eval("return 1;");
+  for (let i = 0; i < 2; i++)
+    await assert.rejects(execute, (e) => e.details.executionStatus === "not_started" && /incompatible-transport/.test(e.message));
+  assert.deepEqual(
+    paths,
+    ["/status", "/status", "/execute", "/status"].map((route) => transportPath + route),
+  );
 });

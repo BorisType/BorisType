@@ -9,13 +9,13 @@ internal static class PlatformEndpoint
 {
     static PlatformEndpoint() { }
     internal sealed record Operation(int MaxBytes, Func<DatexGlobal, JsonElement, string> Run,
-        ResourceGate? Gate = null, Func<JsonElement, string[]?>? Keys = null);
+        string? Family = null, Func<JsonElement, string[]?>? Keys = null);
     private static readonly Dictionary<string, Operation> Operations = new(StringComparer.Ordinal)
     {
         ["/objects/mutate"] = new(4 * 1024 * 1024, ObjectMutationEndpoint.Run, ObjectEndpoint.Writes, RequestKeys.Object),
-        ["/custom-fields"] = new(2 * 1024 * 1024, CustomFieldsEndpoint.Run, new(TransportRelease.Gate("custom-fields", 1)), RequestKeys.CustomFields),
-        ["/packages"] = new(40 * 1024 * 1024, PackagesEndpoint.Run, new(TransportRelease.Gate("packages", 1)), RequestKeys.Package),
-        ["/cache"] = new(4096, CacheEndpoint.Run, new(TransportRelease.Gate("cache", 1)), RequestKeys.ById),
+        ["/custom-fields"] = new(2 * 1024 * 1024, CustomFieldsEndpoint.Run, "custom-fields", RequestKeys.CustomFields),
+        ["/packages"] = new(40 * 1024 * 1024, PackagesEndpoint.Run, "packages", RequestKeys.Package),
+        ["/cache"] = new(4096, CacheEndpoint.Run, "cache", RequestKeys.ById),
         ["/resources/inspect"] = new(16 * 1024, ResourceEndpoint.Run),
         ["/execute"] = new(8 * 1024 * 1024, ExecuteEndpoint.Run),
         ["/xquery"] = new(512 * 1024, QueryEndpoint.Run),
@@ -51,8 +51,8 @@ internal static class PlatformEndpoint
             using var body = await JsonDocument.ParseAsync(request.Body, cancellationToken: context.RequestAborted);
             if (body.RootElement.ValueKind != JsonValueKind.Object || !UniqueProperties(body.RootElement))
             { response.StatusCode = 400; return; }
-            using var held = operation.Gate == null ? null :
-                await operation.Gate.EnterAsync(operation.Keys?.Invoke(body.RootElement), context.RequestAborted);
+            using var held = operation.Family == null ? null :
+                await TransportRelease.Reserve(operation.Family, operation.Keys?.Invoke(body.RootElement), context.RequestAborted);
             var status = await AdminAccess.CheckAsync(request, (scope, actor) =>
             {
                 AdminAccess.BindAuthor(scope, actor);

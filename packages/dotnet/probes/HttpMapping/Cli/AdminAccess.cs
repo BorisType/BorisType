@@ -12,7 +12,7 @@ internal static class AdminAccess
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private static readonly string Policy = TransportRelease.LibraryRoot + "access.bs";
 
-    private static readonly ScriptWarmup Warmup = new(TransportRelease.Gate("bs-warmup", 1));
+    private static readonly ScriptWarmup Warmup = new(TransportRelease.Warmup);
     static AdminAccess() { }
 
     internal static async ValueTask<int> CheckAsync(HttpRequest request, Action<DatexGlobal, long>? onAdmitted = null)

@@ -29,14 +29,16 @@ EOF, SIGINT и SIGTERM завершают локальную сессию. Те�
 без установленного транспорта, с доступным Docker IPv4 и портом 80.
 Укажите `WSHCM_E2E_CONTAINER`, `WSHCM_E2E_USERNAME` и `WSHCM_E2E_PASSWORD`.
 
-В двух копиях репозитория соберите SDK и MCP с разными `transportId` и совместимым загрузчиком.
+В двух копиях репозитория соберите SDK и MCP с разными `transportId` и одинаковым загрузчиком v3.
 Запускайте из корня первой копии.
 
 ```sh
 node packages/mcp-server/test/e2e/kestrel-stdio.mjs --restart-container /path/to/second-checkout
 ```
 
-2026-12-20 на Linux HCM 2025.2.1333 первой копией был текущий SDK
+[Проверка на загрузчике v3](../research/dotnet/22-loader-v3.md). Данные ниже относятся к прежнему загрузчику.
+
+2026-12-20 на Linux HCM 2025.2.1333 первой копией был SDK
 (`transportId` начинается с `a098106d`), второй — SDK из `33dcfdbd`
 (`d291255c`). Оба процесса stdio отдали `tools/list` при остановленном HCM.
 После старта `wshcm_runtime_status` вернул `missing` для обоих поколений.
@@ -46,7 +48,7 @@ node packages/mcp-server/test/e2e/kestrel-stdio.mjs --restart-container /path/to
 `abcdef` и удалил файл.
 
 На обоих соединениях до и после перезапуска прошли `wshcm_xquery` и
-`wshcm_execute`. Текущее поколение выполняет код через `POST execute`.
+`wshcm_execute`. Поколение `a098106d` выполняло код через `POST execute`.
 Регистрация сменилась с `hot` на `startup`. Передача завершилась до
 перезапуска ноды. Сохранность незаконченных загрузок при перезапуске
 здесь не проверялась.

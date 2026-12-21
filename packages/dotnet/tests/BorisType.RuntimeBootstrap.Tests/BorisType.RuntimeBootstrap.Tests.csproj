@@ -8,7 +8,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Compile Include="../../probes/HttpMapping/Loader/Dispatcher.cs" Link="Dispatcher.cs" />
     <Compile Include="../../probes/HttpMapping/Cli/ScriptWarmup.cs" Link="ScriptWarmup.cs" />
-    <Compile Include="../../probes/HttpMapping/Cli/ResourceGate.cs" Link="ResourceGate.cs" />
+    <Compile Include="../../probes/HttpMapping/Loader/ResourceGate.cs" Link="ResourceGate.cs" />
     <Compile Include="../../probes/HttpMapping/Cli/RequestKeys.cs" Link="RequestKeys.cs" />
     <Compile Include="../../probes/HttpMapping/Cli/PackageArguments.cs" Link="PackageArguments.cs" />
     <Compile Include="../../src/BorisType.RuntimeBootstrap/TransportManifest.cs" Link="TransportManifest.cs" />

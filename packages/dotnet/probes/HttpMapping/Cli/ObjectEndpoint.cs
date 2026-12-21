@@ -17,7 +17,7 @@ internal static class ObjectEndpoint
     private const int XmlLimit = 256 * 1024;
     private static readonly UTF8Encoding Utf8 = new(false, true);
     // Apply and mutate both prepare a whole document and save it after checking its snapshot.
-    internal static readonly ResourceGate Writes = new(TransportRelease.Gate("objects", 1));
+    internal const string Writes = "objects";
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     private sealed record ApplyCall(
@@ -51,7 +51,7 @@ internal static class ObjectEndpoint
         string? receipt = null;
         try
         {
-            using var held = await Writes.EnterAsync([call.Id], http.RequestAborted);
+            using var held = await TransportRelease.Reserve(Writes, [call.Id], http.RequestAborted);
             int status = await AdminAccess.CheckAsync(request, (scope, actor) =>
             {
                 AdminAccess.BindAuthor(scope, actor);

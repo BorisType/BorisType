@@ -8,7 +8,7 @@
 - [Служебные объекты при старте](startup-objects.md) — регистрация, fixed ID, холодная приёмка и границы хранилищ.
 - [Инструменты MCP и команды btc](mcp-parity.md) — что доступно сейчас и какие команды предложены для CLI.
 - [Эксперимент CLI через Kestrel](../research/dotnet/17-cli-transport.md) — границы транспорта, права и проверка на стенде.
-- [Загрузчик Kestrel](../research/dotnet/19-kestrel-loader.md) — установка, параллельные поколения и обновление загрузчика.
+- [Загрузчик Kestrel v3](../research/dotnet/22-loader-v3.md) — переход с v2 и блокировки между поколениями.
 - [Push и ZIP](push-and-artifacts.md): upload/reinit, retry, ошибки, отличие от artifact.
 - [Monorepo, release и maintenance](release-and-maintenance.md): текущий граф, fixed group, supply-chain policy.
 - [npm-релизы](npm-releases.md): общий release PR, пакетные теги, CI и настройка npm trust.

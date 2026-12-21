@@ -10,7 +10,6 @@ internal static class FileEndpoint
 {
     static FileEndpoint() { }
     private const int MaxRequestBytes = 9 * 1024 * 1024;
-    private static readonly ResourceGate Mutations = new(TransportRelease.Gate("files", 1), paths: true);
     internal const string RootUrl = "x-local://";
     private static readonly Lazy<bool> FileApiReady = new(() =>
     {
@@ -65,7 +64,7 @@ internal static class FileEndpoint
                 // A staging name can also belong to a different mutation in this directory.
                 bool exclusive = !OperatingSystem.IsLinux() || targets.Any(path =>
                     path.Contains("/.boristype-", StringComparison.Ordinal));
-                using var held = await Mutations.EnterAsync(exclusive ? null : targets, context.RequestAborted);
+                using var held = await TransportRelease.Reserve("files", exclusive ? null : targets, context.RequestAborted);
                 context.RequestAborted.ThrowIfCancellationRequested();
                 result = Execute(call, context.RequestAborted);
             }

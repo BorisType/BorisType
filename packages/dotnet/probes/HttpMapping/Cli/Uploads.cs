@@ -15,7 +15,7 @@ internal static class Uploads
     private static readonly Timer Expiry = new(_ => Expire(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
     private static readonly StringComparer Paths = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
-    private static readonly SemaphoreSlim Slots = TransportRelease.Gate("uploads", 16);
+    private static readonly SemaphoreSlim Slots = TransportRelease.Uploads;
     static Uploads() { }
 
     internal static string Begin(long owner, string destination, JsonElement options, Action<string> checkAccess)

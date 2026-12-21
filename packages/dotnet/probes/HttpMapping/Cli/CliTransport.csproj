@@ -10,6 +10,8 @@
   <ItemGroup>
     <AssemblyMetadata Condition="'$(KestrelTransportId)' != ''" Include="BorisType.TransportId" Value="$(KestrelTransportId)" />
     <AssemblyMetadata Include="BorisType.ApiVersion" Value="2" />
+    <Compile Condition="'$(KestrelTransportId)' == ''" Include="../Loader/ResourceGate.cs" Link="ResourceGate.cs" />
+    <Compile Condition="'$(KestrelTransportId)' != ''" Remove="StandaloneMapping.cs" />
     <Compile Condition="'$(KestrelTransportId)' != ''" Include="../../../src/BorisType.FileSystem/*.cs" />
     <ProjectReference Condition="'$(KestrelTransportId)' == ''" Include="../../../src/BorisType.FileSystem/BorisType.FileSystem.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />

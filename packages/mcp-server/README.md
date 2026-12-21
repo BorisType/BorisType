@@ -27,6 +27,8 @@ TypeScript CLI: версия 7 использует новый native compiler �
 
 Для работы с HCM нужны Kestrel и полный администратор. Удалите `--transport soap` или `WSHCM_TRANSPORT=soap` из конфигурации MCP. Для второй ноды также проверьте `WSHCM_COMPARE_TRANSPORT`. От клиента MCP до сервера используется stdio. При `auto` первый вызов может установить недостающее поколение. Для общей ноды выберите `--transport-install manual` и выполните `btc transport install` с соответствующим SDK.
 
+При обновлении работающего загрузчика v1 или v2 до v3 обновите MCP и другие клиенты этой ноды. После перезапуска HCM старые комплекты возвращают HTTP 409 (`incompatible-transport`). [Порядок обновления](https://boristype.github.io/BorisType/guides/kestrel#restart).
+
 В режиме Kestrel `wshcm_runtime_status({})` только проверяет поколение. Возможны `active`, `missing` и `conflict`. При `active` проверьте `runtime.registration` и `runtime.restart`. Предупреждения идут в stderr. [Подробная настройка](https://boristype.github.io/BorisType/guides/mcp-server#kestrel).
 
 ## Установка

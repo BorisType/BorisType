@@ -18,9 +18,9 @@
 - `missing` — SDK не нашёл ожидаемый маршрут. Сравните `expected` с версией устанавливаемого SDK и проверьте, требуется ли перезапуск.
 - `conflict` — под тем же `transportId` установлена другая сборка. Сравните `expected.buildId` и `buildId` до работы с нодой.
 
-При `runtime.restart` со значением `recommended` или `required` следуйте [инструкции по перезапуску](../../guides/kestrel.md#restart).
+При HTTP 409 с `incompatible-transport` обновите MCP до версии с совместимым комплектом Kestrel. При `runtime.restart` со значением `recommended` или `required` следуйте [инструкции по перезапуску](../../guides/kestrel.md#restart).
 
-За балансировщиком два запроса могут попасть в разные процессы. Для сведений о версии самой HCM используйте [`wshcm_get_system_info`](./wshcm_get_system_info.md) на любом транспорте.
+За балансировщиком два запроса могут попасть в разные процессы. Для сведений о версии самой HCM используйте [`wshcm_get_system_info`](./wshcm_get_system_info.md).
 
 ## Связанные страницы
 

@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Websoft.Commons;
-using Handler = System.Func<Microsoft.AspNetCore.Http.HttpContext, Microsoft.AspNetCore.Http.RequestDelegate, System.Threading.Tasks.Task>;
 
 namespace BorisType.CliLoader;
 
@@ -36,18 +35,16 @@ public sealed class Loader : IDatexHttpMapping
         app.Use((HttpContext context, RequestDelegate next) =>
         {
             var path = context.Request.Path;
-            if (path.StartsWithSegments("/api/boristype") || IsRpc(context.Request) ||
+            if (path.StartsWithSegments("/api/boristype")) return serving.Dispatch(context, next);
+            if (IsRpc(context.Request) ||
                 path == "/spxml_web/main.htm" && context.Request.Headers.Accept == "application/vnd.boristype.call.v1+json")
-                return serving.Dispatch(context, next);
+                return NotFound(context);
             return next(context);
         });
         return (true, null);
     }
 
     // Called only under the component installation lock, after publication of the immutable directory.
-    // Numeric SDKs resolve Activate by name via reflection. Keep its signature unambiguous.
-    public static string Activate(string component, int version) => ActivateBuild(component, "v" + version);
-
     public static string ActivateBuild(string component, string key)
     {
         if (!TransportManifest.IsId(key) && !TransportManifest.IsLegacy(key))
@@ -57,12 +54,11 @@ public sealed class Loader : IDatexHttpMapping
             if (AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name?.StartsWith("BorisType.CliTransport.V", StringComparison.Ordinal) == true))
                 return "restart_required";
             var serving = Discover(component, "hot");
-            HotRegistration.Install(context => serving.Dispatch(context, NotFound),
-                context => serving.Dispatch(context, HotRegistration.NativeCall));
+            HotRegistration.Install(context => serving.Dispatch(context, NotFound), NotFound);
             dispatcher = serving;
         }
         else Add(dispatcher, component, key);
-        return "active";
+        return dispatcher.Activate(key);
     }
 
     private static Task NotFound(HttpContext context)
@@ -97,13 +93,13 @@ public sealed class Loader : IDatexHttpMapping
             var manifest = TransportManifest.Read(directory, key);
             serving.Add(key, manifest.BuildId, () =>
             {
+                if (manifest.Version.HasValue) return null;
                 manifest.Verify(directory);
                 var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(directory, manifest.AssemblyName + ".dll"));
                 if (assembly.GetName().Name != manifest.AssemblyName || assembly.ManifestModule.ModuleVersionId != manifest.BuildId)
                     throw new InvalidDataException("CLI release identity mismatch");
                 var type = assembly.GetType("BorisType.CliTransport.Mapping", throwOnError: true)!;
-                var create = type.GetMethod("CreateHandler")!.CreateDelegate<Func<Func<string, int, SemaphoreSlim>, Func<object>, Handler>>();
-                return create(serving.Gate, () => Diagnostics(component, serving, manifest.Version.HasValue));
+                return serving.Bind(type, () => Diagnostics(component, serving));
             });
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
@@ -113,12 +109,9 @@ public sealed class Loader : IDatexHttpMapping
         }
     }
 
-    private static object Diagnostics(string component, Dispatcher serving, bool legacy)
+    private static object Diagnostics(string component, Dispatcher serving)
     {
-        // v1–v11 parse these fields as arrays of positive integers.
-        object ListKeys(IEnumerable<string> keys) => legacy
-            ? keys.Where(TransportManifest.IsLegacy).Select(key => int.Parse(key.AsSpan(1))).Order().ToArray()
-            : keys.Order(StringComparer.Ordinal).ToArray();
+        static string[] ListKeys(IEnumerable<string> keys) => keys.Order(StringComparer.Ordinal).ToArray();
 
         var selected = LoaderSelection.Read(component);
         var restart = selected.BuildId != typeof(Loader).Module.ModuleVersionId

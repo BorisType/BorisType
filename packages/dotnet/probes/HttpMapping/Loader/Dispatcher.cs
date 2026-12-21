@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Http;
+using Reserve = System.Func<string, string[]?, System.Threading.CancellationToken, System.Threading.Tasks.Task<System.IDisposable>>;
 using Handler = System.Func<Microsoft.AspNetCore.Http.HttpContext, Microsoft.AspNetCore.Http.RequestDelegate, System.Threading.Tasks.Task>;
 
 namespace BorisType.CliLoader;
@@ -11,16 +12,21 @@ internal sealed class Dispatcher
     private readonly ConcurrentDictionary<string, byte> disabled = new();
     internal string[] Disabled => disabled.Keys.ToArray();
     internal void Disable(string generation) => disabled.TryAdd(generation, 0);
-    private sealed record Entry(Guid BuildId, Lazy<Handler> Handler)
-    {
-        internal volatile bool QueryReady;
-    }
-    private readonly SemaphoreSlim firstQuery = new(1, 1);
+    private sealed record Entry(Guid BuildId, Lazy<Handler?> Handler);
     private readonly ConcurrentDictionary<string, Entry> entries = new();
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> gates = new();
-    internal SemaphoreSlim Gate(string name, int count) => gates.GetOrAdd(name, _ => new(count, count));
+    private readonly ResourceGates resources = new();
 
-    internal void Add(string version, Guid buildId, Func<Handler> load)
+    // Cross-assembly contract uses only framework types. Previous handlers
+    // cannot participate in these reservations and must never dispatch.
+    internal Handler? Bind(Type mapping, Func<object> diagnostics)
+    {
+        var factory = mapping.GetMethod("CreateHandlerV3");
+        if (factory == null) return null;
+        var create = factory.CreateDelegate<Func<Reserve, SemaphoreSlim, SemaphoreSlim, Func<object>, Handler>>();
+        return create(resources.EnterAsync, resources.Warmup, resources.Uploads, diagnostics);
+    }
+
+    internal void Add(string version, Guid buildId, Func<Handler?> load)
     {
         // Removing the marker on disk only takes effect at the next startup.
         if (disabled.ContainsKey(version)) throw new InvalidOperationException("Disabled generation requires restart");
@@ -28,34 +34,30 @@ internal sealed class Dispatcher
             throw new InvalidDataException("Transport generation already registered with another build");
     }
 
-    internal string[] Loaded => entries.Where(pair => pair.Value.Handler.IsValueCreated).Select(pair => pair.Key).ToArray();
+    // Explicit installation must not acknowledge an old handler as active.
+    // Startup discovery still leaves every generation lazy.
+    internal string Activate(string key) =>
+        entries[key].Handler.Value == null ? "incompatible-transport" : "active";
+
+    internal string[] Loaded => entries.Where(pair => pair.Value.Handler.IsValueCreated && pair.Value.Handler.Value != null).Select(pair => pair.Key).ToArray();
 
     internal Task Dispatch(HttpContext context, RequestDelegate next)
     {
-        var request = context.Request;
-        string key;
-        bool query = false;
-        if (request.Path.StartsWithSegments("/api/boristype", out var suffix))
+        string key = "";
+        if (context.Request.Path.StartsWithSegments("/api/boristype", out var suffix))
         {
             bool build = suffix.StartsWithSegments("/builds", StringComparison.Ordinal, out var rest);
             var path = (build ? rest : suffix).Value ?? "";
             int end = path.Length > 1 ? path.IndexOf('/', 1) : -1;
             key = end > 1 ? path[1..end] : "";
-            query = end > 1 && path.AsSpan(end).SequenceEqual("/xquery") && HttpMethods.IsPost(request.Method);
             if (!(build ? TransportManifest.IsId(key) : TransportManifest.IsLegacy(key))) key = "";
-        }
-        else
-        {
-            // Old RPC clients send a number, or omit the header for v1. Never fall back on a bad header.
-            var value = request.Headers.TryGetValue("X-BorisType-Generation", out var header) ? header.ToString() : "1";
-            key = TransportManifest.IsId(value) ? value : "v" + value;
         }
         if (!entries.TryGetValue(key, out var entry))
         {
             context.Response.StatusCode = disabled.ContainsKey(key) ? 410 : 404;
             return Task.CompletedTask;
         }
-        Handler selected;
+        Handler? selected;
         try { selected = entry.Handler.Value; }
         catch (Exception)
         {
@@ -63,25 +65,13 @@ internal sealed class Dispatcher
             context.Response.StatusCode = 503;
             return Task.CompletedTask;
         }
-        return query && !entry.QueryReady ? FirstQuery(entry, selected, context, next) : selected(context, next);
-    }
-
-    // HCM 2025.2 can cache a missing BtQueryJson when xquery.bs is first loaded concurrently.
-    // Protect the first successful call across old and new handlers. Never replay an operation.
-    private async Task FirstQuery(Entry entry, Handler selected, HttpContext context, RequestDelegate next)
-    {
-        await firstQuery.WaitAsync(context.RequestAborted);
-        if (entry.QueryReady)
+        if (selected == null)
         {
-            firstQuery.Release();
-            await selected(context, next);
-            return;
+            context.Response.StatusCode = StatusCodes.Status409Conflict;
+            context.Response.Headers["X-BorisType-Dispatch"] = "not-attempted";
+            context.Response.Headers["X-BorisType-Error"] = "incompatible-transport";
+            return Task.CompletedTask;
         }
-        try
-        {
-            await selected(context, next);
-            entry.QueryReady = context.Response.StatusCode == StatusCodes.Status200OK;
-        }
-        finally { firstQuery.Release(); }
+        return selected(context, next);
     }
 }

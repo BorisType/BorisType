@@ -218,18 +218,15 @@ export class WshcmClient extends HcmHttp {
     }
     const response = await this.request(path, method, request, headers, body);
     const failed = response.headers["x-boristype-warmup"];
-    if (
-      response.status === 503 &&
-      response.headers["x-boristype-dispatch"] === "not-attempted" &&
-      typeof failed === "string" &&
-      kestrelLibraries.includes(failed)
-    ) {
+    const rejected = response.headers["x-boristype-dispatch"] === "not-attempted";
+    let message: string | undefined;
+    if (rejected && response.status === 409 && response.headers["x-boristype-error"] === "incompatible-transport")
+      message = "Kestrel incompatible-transport (HTTP 409). Update the CLI, MCP server or SDK to match this HCM loader.";
+    if (rejected && response.status === 503 && typeof failed === "string" && kestrelLibraries.includes(failed))
+      message = `Kestrel BorisScript warmup failed for ${failed} (HTTP 503). Check the HCM node logs.`;
+    if (message) {
       this.ready = false;
-      const cause = new WshcmRequestError(
-        "http",
-        `Kestrel BorisScript warmup failed for ${failed} (HTTP 503). Check the HCM node logs.`,
-        503,
-      );
+      const cause = new WshcmRequestError("http", message, response.status);
       if (path === statusPath) throw cause;
       throw new WshcmDispatchError(cause.message, false, { cause });
     }

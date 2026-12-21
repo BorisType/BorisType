@@ -1,31 +1,18 @@
-using Datex.XHTTP;
-using logging;
-using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Routing;
-using Websoft.Commons;
 
 namespace BorisType.CliTransport;
 
-public sealed class Mapping : IDatexHttpMapping
+public sealed partial class Mapping
 {
     private const string VersionHeader = "X-BorisType-Transport";
 
-    public static bool Register() => Middleware.RegisterAspNetMapping(typeof(Mapping).Assembly.FullName!, typeof(Mapping).FullName!);
-
-    public static bool RegisterCompiled(string expectedBuildId) =>
-        Guid.TryParse(expectedBuildId, out var expected) && expected == typeof(Mapping).Module.ModuleVersionId && Register();
-
-    public (bool, Exception?) Initialize(IApplicationBuilder app, IEndpointRouteBuilder endpoints, Dictionary<string, object> settings, clog log)
+    public static Func<HttpContext, RequestDelegate, Task> CreateHandlerV3(
+        Func<string, string[]?, CancellationToken, Task<IDisposable>> reserve,
+        SemaphoreSlim warmup, SemaphoreSlim uploads, Func<object>? diagnostics)
     {
-        app.Use((HttpContext context, RequestDelegate next) => Handle(context, next, null));
-        return (true, null);
-    }
-
-    public static Func<HttpContext, RequestDelegate, Task> CreateHandler(
-        Func<string, int, SemaphoreSlim> gate, Func<object> diagnostics)
-    {
-        TransportRelease.Gate = gate;
+        TransportRelease.Reserve = reserve;
+        TransportRelease.Warmup = warmup;
+        TransportRelease.Uploads = uploads;
         return (context, next) => Handle(context, next, diagnostics);
     }
 
@@ -78,15 +65,6 @@ public sealed class Mapping : IDatexHttpMapping
         if (PlatformEndpoint.Find(route) is { } operation)
         {
             await PlatformEndpoint.Handle(context, operation);
-            return;
-        }
-        // The shared loader still recognizes RPC for older generations. Never
-        // forward a request for this generation to the native SP-XML handler.
-        const string legacy = "application/vnd.boristype.call.v1+json";
-        if ((request.Path == "/api/spxml/CallMethod" && request.ContentType == legacy) ||
-            (request.Path == "/spxml_web/main.htm" && request.Headers.Accept == legacy))
-        {
-            response.StatusCode = StatusCodes.Status404NotFound;
             return;
         }
         await next(context);

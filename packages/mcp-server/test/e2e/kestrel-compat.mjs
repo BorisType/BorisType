@@ -1,4 +1,4 @@
-// Optional on a disposable node. Pass the roots of trusted, already built older checkouts.
+// Optional on a disposable node. Pass the roots of trusted, already built checkouts using loader v3.
 // This supplies an SDK evaluator to createServer. The stdio launcher is exercised separately.
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 
-test("old and current MCP tools share one Kestrel node", async (t) => {
+test("MCP clients with different v3 transports share one Kestrel node", async (t) => {
   const { WSHCM_HOST: host, WSHCM_USERNAME: username, WSHCM_PASSWORD: password } = process.env;
   assert.ok(host && username && password, "Set WSHCM_HOST, WSHCM_USERNAME and WSHCM_PASSWORD");
   const options = {
@@ -18,7 +18,7 @@ test("old and current MCP tools share one Kestrel node", async (t) => {
     transport: "kestrel",
   };
   const roots = [fileURLToPath(new URL("../../../../", import.meta.url)), ...process.argv.slice(2)];
-  assert.ok(roots.length > 1, "Pass at least one older checkout");
+  assert.ok(roots.length > 1, "Pass at least one other checkout using loader v3");
   const clients = [];
   for (const root of roots) {
     const entry = (pkg) => pathToFileURL(resolve(root, "packages", pkg, "build/index.js")).href;
@@ -38,7 +38,9 @@ test("old and current MCP tools share one Kestrel node", async (t) => {
     await server.connect(b);
     await mcp.connect(a);
     const identity = await getBundledKestrelIdentity();
-    const version = identity.transportId ?? "v" + identity.version;
+    assert.equal((await client.getTransportStatus()).runtime.loader.active, 3);
+    const version = identity.transportId;
+    assert.match(version, /^[a-f0-9]{64}$/);
     clients.push({ mcp, version });
   }
   assert.ok(new Set(clients.map((c) => c.version)).size > 1, "Expected distinct transport releases");
