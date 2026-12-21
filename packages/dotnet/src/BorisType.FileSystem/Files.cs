@@ -20,27 +20,34 @@ public static partial class Files
     /// <param name="physicalPath">Absolute physical path; parent must exist.</param>
     /// <param name="requestJson">JSON content and mode. Overwrite requires the original byte hash.</param>
     /// <returns>JSON byte count and hash, or an error.</returns>
-    public static string WriteJson(string physicalPath, string requestJson) => Write(physicalPath, requestJson, requireOverwriteHash: true);
+    public static string WriteJson(string physicalPath, string requestJson)
+    {
+        lock (FileIo.MutationLock) return WriteJsonLocked(physicalPath, requestJson);
+    }
+
+    internal static string WriteJsonLocked(string physicalPath, string requestJson) => Write(physicalPath, requestJson, requireOverwriteHash: true);
 
     /// <summary>Creates or overwrites UTF-8 text with BOM. Overwrite accepts an optional original byte hash.</summary>
-    public static string WriteTextJson(string physicalPath, string requestJson) => Write(physicalPath, requestJson, requireOverwriteHash: false);
+    public static string WriteTextJson(string physicalPath, string requestJson)
+    {
+        lock (FileIo.MutationLock) return WriteTextJsonLocked(physicalPath, requestJson);
+    }
+
+    internal static string WriteTextJsonLocked(string physicalPath, string requestJson) => Write(physicalPath, requestJson, requireOverwriteHash: false);
 
     private static string Write(string physicalPath, string requestJson, bool requireOverwriteHash) => FileJson.Execute(() =>
     {
         var request = FileJson.Parse<WriteFileRequest>(requestJson);
         request.Validate(requireOverwriteHash);
         byte[] bytes = FileIo.Encode(request.Content, bom: true);
-        lock (FileIo.MutationLock)
-        {
-            string path = FileIo.PathFor(physicalPath, allowMissing: request.Mode == "create");
-            FileIo.Writable(path);
-            if (request.Mode == "create" && File.Exists(path)) throw new FileProblem("AlreadyExists", "Create does not overwrite an existing file.");
-            var original = request.Mode == "overwrite" ? FileIo.Read(path) : null;
-            original?.CheckExpectedHash(request.ExpectedSha256);
-            string result = FileJson.Serialize(new { apiVersion = 2, bytesWritten = bytes.Length, sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes)) });
-            FileIo.Replace(path, bytes, original);
-            return result;
-        }
+        string path = FileIo.PathFor(physicalPath, allowMissing: request.Mode == "create");
+        FileIo.Writable(path);
+        if (request.Mode == "create" && File.Exists(path)) throw new FileProblem("AlreadyExists", "Create does not overwrite an existing file.");
+        var original = request.Mode == "overwrite" ? FileIo.Read(path) : null;
+        original?.CheckExpectedHash(request.ExpectedSha256);
+        string result = FileJson.Serialize(new { apiVersion = 2, bytesWritten = bytes.Length, sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes)) });
+        FileIo.Replace(path, bytes, original);
+        return result;
     });
 
     /// <summary>Lists at most 10000 immediate entries in ordinal order; marks links without traversing them.</summary>
@@ -68,24 +75,31 @@ public static partial class Files
     /// <param name="physicalPath">Absolute physical file path.</param>
     /// <param name="requestJson">Empty JSON options object.</param>
     /// <returns>JSON confirmation, or an error.</returns>
-    public static string DeleteJson(string physicalPath, string requestJson) => FileJson.Execute(() =>
+    public static string DeleteJson(string physicalPath, string requestJson)
+    {
+        lock (FileIo.MutationLock) return DeleteJsonLocked(physicalPath, requestJson);
+    }
+
+    internal static string DeleteJsonLocked(string physicalPath, string requestJson) => FileJson.Execute(() =>
     {
         FileJson.Parse<EmptyFileRequest>(requestJson);
-        lock (FileIo.MutationLock)
-        {
-            string path = FileIo.PathFor(physicalPath);
-            FileIo.Writable(path);
-            string result = FileJson.Serialize(new { apiVersion = 2, deleted = true });
-            File.Delete(path);
-            return result;
-        }
+        string path = FileIo.PathFor(physicalPath);
+        FileIo.Writable(path);
+        string result = FileJson.Serialize(new { apiVersion = 2, deleted = true });
+        File.Delete(path);
+        return result;
     });
 
     /// <summary>Applies unique exact replacements within previously read ranges and a required byte-hash precondition.</summary>
     /// <param name="physicalPath">Absolute physical file path.</param>
     /// <param name="requestJson">JSON edits, expectedSha256, allowedRanges and optional dryRun.</param>
     /// <returns>JSON status/hashes and preview content when requested, or an error with optional editIndex.</returns>
-    public static string EditJson(string physicalPath, string requestJson) => FileJson.Execute(() =>
+    public static string EditJson(string physicalPath, string requestJson)
+    {
+        lock (FileIo.MutationLock) return EditJsonLocked(physicalPath, requestJson);
+    }
+
+    internal static string EditJsonLocked(string physicalPath, string requestJson) => FileJson.Execute(() =>
     {
         var request = FileJson.Parse<EditFileRequest>(requestJson);
         request.ValidateReadPreconditions();
@@ -93,7 +107,12 @@ public static partial class Files
     });
 
     /// <summary>Applies unique exact replacements to text with optional dryRun and expectedSha256.</summary>
-    public static string EditTextJson(string physicalPath, string requestJson) => FileJson.Execute(() =>
+    public static string EditTextJson(string physicalPath, string requestJson)
+    {
+        lock (FileIo.MutationLock) return EditTextJsonLocked(physicalPath, requestJson);
+    }
+
+    internal static string EditTextJsonLocked(string physicalPath, string requestJson) => FileJson.Execute(() =>
     {
         var request = FileJson.Parse<EditTextRequest>(requestJson);
         request.Validate(requireHash: false);
@@ -102,35 +121,32 @@ public static partial class Files
 
     private static string Edit(string physicalPath, EditTextRequest request, TextRange[]? allowedRanges)
     {
-        lock (FileIo.MutationLock)
+        string path = FileIo.PathFor(physicalPath);
+        var original = FileIo.Read(path);
+        original.CheckExpectedHash(request.ExpectedSha256);
+        var ranges = allowedRanges is null ? null : TextCoverage.Validate(allowedRanges, original.Content.Length);
+        string content = original.Content;
+        int index = 0;
+        foreach (var edit in request.Edits!)
         {
-            string path = FileIo.PathFor(physicalPath);
-            var original = FileIo.Read(path);
-            original.CheckExpectedHash(request.ExpectedSha256);
-            var ranges = allowedRanges is null ? null : TextCoverage.Validate(allowedRanges, original.Content.Length);
-            string content = original.Content;
-            int index = 0;
-            foreach (var edit in request.Edits!)
-            {
-                index++;
-                int first = content.IndexOf(edit.OldText!, StringComparison.Ordinal);
-                if (first < 0) throw new FileProblem("EditNotFound", "oldText was not found.", index);
-                if (content.IndexOf(edit.OldText!, first + 1, StringComparison.Ordinal) >= 0)
-                    throw new FileProblem("EditAmbiguous", "oldText occurs more than once.", index);
-                if (ranges is not null) TextCoverage.Apply(ranges, first, first + edit.OldText!.Length, edit.NewText!.Length, index);
-                content = string.Concat(content.AsSpan(0, first), edit.NewText, content.AsSpan(first + edit.OldText!.Length));
-                // Bound intermediate results too; later edits must not inflate memory without limit.
-                FileIo.Encode(content, original.Bom);
-            }
-            byte[] updated = FileIo.Encode(content, original.Bom);
-            bool unchanged = original.Bytes.AsSpan().SequenceEqual(updated);
-            string result = FileJson.Serialize(new { apiVersion = 2, status = request.DryRun ? "dry_run" : unchanged ? "unchanged" : "applied",
-                editsCount = request.Edits!.Length, previousSha256 = original.Sha256, sha256 = Convert.ToHexStringLower(SHA256.HashData(updated)),
-                content = request.DryRun ? content : null });
-            if (!request.DryRun && !unchanged)
-                FileIo.Replace(path, updated, original);
-            return result;
+            index++;
+            int first = content.IndexOf(edit.OldText!, StringComparison.Ordinal);
+            if (first < 0) throw new FileProblem("EditNotFound", "oldText was not found.", index);
+            if (content.IndexOf(edit.OldText!, first + 1, StringComparison.Ordinal) >= 0)
+                throw new FileProblem("EditAmbiguous", "oldText occurs more than once.", index);
+            if (ranges is not null) TextCoverage.Apply(ranges, first, first + edit.OldText!.Length, edit.NewText!.Length, index);
+            content = string.Concat(content.AsSpan(0, first), edit.NewText, content.AsSpan(first + edit.OldText!.Length));
+            // Bound intermediate results too; later edits must not inflate memory without limit.
+            FileIo.Encode(content, original.Bom);
         }
+        byte[] updated = FileIo.Encode(content, original.Bom);
+        bool unchanged = original.Bytes.AsSpan().SequenceEqual(updated);
+        string result = FileJson.Serialize(new { apiVersion = 2, status = request.DryRun ? "dry_run" : unchanged ? "unchanged" : "applied",
+            editsCount = request.Edits!.Length, previousSha256 = original.Sha256, sha256 = Convert.ToHexStringLower(SHA256.HashData(updated)),
+            content = request.DryRun ? content : null });
+        if (!request.DryRun && !unchanged)
+            FileIo.Replace(path, updated, original);
+        return result;
     }
 }
 

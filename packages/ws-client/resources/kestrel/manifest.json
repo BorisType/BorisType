@@ -1,6 +1,6 @@
 {
-  "transportId": "de4cf3ebb210e21e0d7998991e53c41bed62394fdf557688bdeaf2e30a49ba9d",
-  "buildId": "9694d2eb-2afb-4d5a-943c-0d42e2c3d6db",
+  "transportId": "58713165972b35b7c5cd42a78534b910a9b8b68802f288fce95e356c5cd3b089",
+  "buildId": "31e58957-5c13-418c-8214-7d4053ebbedd",
   "loaderRevision": 2,
   "loaderBuildId": "2e714e7b-085f-4c33-9f54-a3e6b2f34fea",
   "files": [
@@ -15,9 +15,9 @@
       "sha256": "35527e5a2a9ba2f63f0ae69c92c36b50479bdde183a016e919d29adf46af2a0a"
     },
     {
-      "path": "release/BorisType.CliTransport.de4cf3ebb210e21e0d7998991e53c41bed62394fdf557688bdeaf2e30a49ba9d.dll",
-      "bytes": 217088,
-      "sha256": "bf2c33d434aa11e8880c9ce03a807ce9d9e576f4a81b7e7089e8e1aeedb5a476"
+      "path": "release/BorisType.CliTransport.58713165972b35b7c5cd42a78534b910a9b8b68802f288fce95e356c5cd3b089.dll",
+      "bytes": 223232,
+      "sha256": "8aa015abe15d8a9e45de70cd53245a4b3743cbd949910bdfdc5156f1efe21852"
     },
     {
       "path": "release/spxml/access.bs",
@@ -46,8 +46,8 @@
     },
     {
       "path": "release/spxml/package-operation.bs",
-      "bytes": 24677,
-      "sha256": "c3dd3037d7364a5edf6c6c8265dc30471296495492593e06c29cafa92db6a7a6"
+      "bytes": 25245,
+      "sha256": "41e21782fd7dad7f9a48fb18ba24c9311b51c4163e881bf90f06954d5be53b0c"
     },
     {
       "path": "release/spxml/read-form.bs",

@@ -84,10 +84,24 @@ internal static class Uploads
         return JsonSerializer.Serialize(new { id });
     }
 
-    private static string Use(long owner, string path, JsonElement options, Func<Guid, Upload, string> action)
+    private static (Guid, Upload) Lookup(long owner, string path, JsonElement options)
     {
         if (!options.GetProperty("id").TryGetGuid(out var id) || !Active.TryGetValue(id, out var upload) ||
             upload.Owner != owner || !Paths.Equals(path, upload.Destination)) throw new FileNotFoundException();
+        return (id, upload);
+    }
+
+    // Begin resolves the actual target once, including a filename appended to
+    // an existing directory. Use() checks ownership and liveness again after waiting.
+    internal static string Target(long owner, string path, JsonElement options)
+    {
+        var (_, upload) = Lookup(owner, path, options);
+        return upload.Directory ?? upload.Files[0].Path;
+    }
+
+    private static string Use(long owner, string path, JsonElement options, Func<Guid, Upload, string> action)
+    {
+        var (id, upload) = Lookup(owner, path, options);
         lock (upload)
         {
             if (!Active.ContainsKey(id)) throw new FileNotFoundException();

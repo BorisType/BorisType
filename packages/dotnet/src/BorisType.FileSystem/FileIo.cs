@@ -16,6 +16,8 @@ internal sealed record TextSnapshot(byte[] Bytes, string Content, bool Bom)
 
 internal static class FileIo
 {
+    // Standalone callers use this lock. The embedded Kestrel handler calls
+    // *JsonLocked only while it holds the corresponding physical paths.
     internal static readonly object MutationLock = new();
     private static readonly UTF8Encoding Utf8 = new(false, true);
 

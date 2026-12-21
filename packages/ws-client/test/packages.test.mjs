@@ -411,8 +411,16 @@ test("immutable inspection rejects outside selection, repeat/version/type confli
       return outcome;
     },
   };
+  const reportStatuses = [];
   p = platform({
     tools,
+    PutFileData(path, value) {
+      if (path.endsWith("/receipt.json.tmp")) {
+        const receipt = JSON.parse(value);
+        if (receipt.phase === "reports") reportStatuses.push(receipt.status);
+      }
+      p.files.set(path, value);
+    },
     CodeLiteral: JSON.stringify,
     FileSize: (path) => Buffer.byteLength(p.files.get(path)),
     Base64Encode: (b) => Buffer.from(b).toString("base64"),
@@ -477,6 +485,7 @@ test("immutable inspection rejects outside selection, repeat/version/type confli
     const partial = await service.importPackage({ inspectionId: preview.inspectionId, allowReimport: true });
     assert.equal(partial.status, "partial");
     assert.equal(partial.error, "one package failed");
+    assert.deepEqual(reportStatuses, ["running", "running", "running", "running"]);
     await writeFile(preview.artifact.localPath, "tampered immutable artifact");
     await assert.rejects(service.importPackage({ inspectionId: preview.inspectionId, allowReimport: true }), /integrity/);
     assert.equal(applied, 2);
@@ -1376,4 +1385,31 @@ test("ZIP dependencies distinguish missing pages, unreadable IDs and objects alr
   await comparePackagePage(probe, contents, items);
   assert.equal(items[0].comparison.missingMode, undefined);
   assert.deepEqual(items[1].comparison, { status: "unknown", incomplete: true });
+});
+
+test("status never initializes target storage and receipt readers see the last complete version", async () => {
+  const visiblePhases = [];
+  const p = platform({
+    LdsCurUserID: 42n,
+    PutFileData(path, value) {
+      assert.ok(!path.endsWith("/receipt.json"));
+      p.files.set(path, value);
+      if (path.endsWith("/receipt.json.tmp")) {
+        const previous = p.files.get(path.slice(0, -4));
+        visiblePhases.push(previous && JSON.parse(previous).phase);
+      }
+    },
+  });
+  const library = await readFile(new URL("../resources/package-operation.bs", import.meta.url), "utf8");
+  const operationId = randomUUID();
+  const call = (input) =>
+    p.evaluator.eval(library + "\nreturn BtDirectPackage(" + JSON.stringify(JSON.stringify({ operationId, ...input })) + ", false);");
+  const missing = JSON.parse(await call({ operation: "status" }));
+  assert.equal(missing.status, "unknown");
+  assert.equal(missing.code, "ReceiptUnavailable");
+  assert.equal(p.files.size, 0);
+  assert.equal(JSON.parse(await call({ operation: "save", name: "new" })).ok, true);
+  assert.equal(JSON.parse(await call({ operation: "status" })).body.status, "completed");
+  assert.deepEqual(visiblePhases, [undefined, "prepared", "recheck", "save"]);
+  assert.ok(!p.files.has(`x-local://trash/boristype_packages/${operationId}/receipt.json.tmp`));
 });

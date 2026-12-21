@@ -8,6 +8,15 @@ function BtPackageUuid(v) {
         return true;
     }
 
+// Only the package writer uses the staging file. Publish a complete receipt
+// before a concurrent status reader can observe the next phase.
+function BtPublishReceipt(path, receipt) {
+    var temporary = path + '.tmp';
+    PutFileData(temporary, EncodeJson(receipt));
+    var core = tools.dotnet_host.Object.GetAssembly('mscorlib');
+    core.CallClassStaticMethod('System.IO.File', 'Move', [temporary, path, true]);
+}
+
 // Native package operations: physical owned transfer/receipt files, logical schema document.
 function BtPackageOperationCore(r, exportFilesChecked) {
     var phase = 'validate';
@@ -21,7 +30,7 @@ function BtPackageOperationCore(r, exportFilesChecked) {
     var i; var j; var p; var o; var d; var result; var snapshot; var items; var settings;
     function opt(obj, key) { try { return obj[key]; } catch(missing) { return undefined; } }
     function fail(c, m) { code = c; throw m; }
-    function persist() { PutFileData(receiptPath, EncodeJson(receipt)); }
+    function persist() { BtPublishReceipt(receiptPath, receipt); }
     function advance(v) { phase = v; receipt.phase = v; persist(); }
     function xml(doc) {
         var s = doc.TopElem.GetXml();
@@ -67,9 +76,11 @@ function BtPackageOperationCore(r, exportFilesChecked) {
         if (r.operation == 'status') {phase = 'receipt';status = 'unknown';code = 'ReceiptUnavailable';}
         accountId = StrInt(LdsCurUserID);
         if(accountId == '' || accountId == '0') fail('ContextUnavailable','Authenticated account identity required');
-        if (!IsDirectory('x-local://trash/boristype_packages')) CreateDirectory('x-local://trash/boristype_packages');
         var identityPath = UrlToFilePath('x-local://trash/boristype_packages/identity.txt');
-        if (!FilePathExists(identityPath)) PutFileData(identityPath,tools.random_string(32));
+        if (r.operation != 'status') {
+            if (!IsDirectory('x-local://trash/boristype_packages')) CreateDirectory('x-local://trash/boristype_packages');
+            if (!FilePathExists(identityPath)) PutFileData(identityPath,tools.random_string(32));
+        }
         targetId = String(LoadFileData(identityPath));
         root = 'x-local://trash/boristype_packages/' + r.operationId;
         receiptPath = UrlToFilePath(root + '/receipt.json');
@@ -218,7 +229,7 @@ function BtReadOrImportPackage(r,root,receipt,receiptPath) {
     var form = null; var paths = []; var i; var j; var k; var p; var o; var known; var current;
     var code = 'PlatformError'; var phase = 'preview'; var applied = false;
     var parts = []; var before = []; var selectedCount = 0; var reportUrls = [];
-    function persist() { PutFileData(receiptPath,EncodeJson(receipt)); }
+    function persist() { BtPublishReceipt(receiptPath, receipt); }
     function fail(c,m) { code = c; throw m; }
     function has(values,key) { try { return values[key] == true; } catch(missing) {return false;} }
     function cleanup() {
@@ -312,7 +323,8 @@ function BtReadOrImportPackage(r,root,receipt,receiptPath) {
         }
         phase = 'import';receipt.phase = phase;persist();applied = true;
         var outcome = tools.uni_process_package(url,form);
-        receipt.status = outcome.error == 0 && outcome.progress_count >= selectedCount ? 'completed' : 'partial';
+        // Status can be read while report IDs are still being collected.
+        var finalStatus = outcome.error == 0 && outcome.progress_count >= selectedCount ? 'completed' : 'partial';
         receipt.error = StrLeftRange(String(outcome.error_text),2000);
         phase = 'reports';receipt.phase = phase;persist();
         var id; var wasBefore; var doc; var rowsReports; var report;
@@ -335,7 +347,7 @@ function BtReadOrImportPackage(r,root,receipt,receiptPath) {
                 receipt.reportIds.push(StrInt(rowsReports[j].id));
             }
         }
-        cleanup();receipt.phase = 'finished';persist();return receipt;
+        cleanup();receipt.phase = 'finished';receipt.status = finalStatus;persist();return receipt;
     } catch(error) {
         try {cleanup();} catch(cleanupError) {}
         receipt.phase = phase;receipt.error = StrLeftRange(String(error),2000);receipt.status = applied ? 'unknown' : 'failed';

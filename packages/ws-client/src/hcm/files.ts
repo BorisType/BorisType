@@ -28,24 +28,24 @@ export class WshcmFiles {
   /** Read the text and byte metadata without creating or updating a read grant. */
   async readText(input: TextInput<"read">) {
     const { path, ...options } = fileTextSchemas.read.parse(input);
-    return this.reads.run(() => callManagedFile(this.evaluator, "ReadJson", path, options, readResponse));
+    return this.reads.run([path], () => callManagedFile(this.evaluator, "ReadJson", path, options, readResponse));
   }
 
   /** Create or overwrite UTF-8 text with an optional byte-hash check on overwrite. */
   async writeText(input: TextInput<"write">) {
     const { path, ...options } = fileTextSchemas.write.parse(input);
-    return this.reads.run(() => this.mutate("WriteTextJson", path, options, writeResponse));
+    return this.reads.run([path], () => this.mutate("WriteTextJson", path, options, writeResponse));
   }
 
   /** Apply exact replacements to the file, optionally previewing or checking its hash. */
   async editText(input: TextInput<"edit">) {
     const { path, ...options } = fileTextSchemas.edit.parse(input);
-    return this.reads.run(() => this.mutate("EditTextJson", path, options, editResponse, options.dryRun));
+    return this.reads.run([path], () => this.mutate("EditTextJson", path, options, editResponse, options.dryRun));
   }
 
   async read(input: Input<"read">) {
     const { path, startLine, endLine, readToken } = wshcmSchemas.files.read.parse(input);
-    return this.reads.run(async () => {
+    return this.reads.run([path], async () => {
       if (readToken !== undefined) this.reads.require(path, readToken);
       const data = await callManagedFile(this.evaluator, "ReadJson", path, { startLine, endLine }, readResponse);
       return { ...data, readToken: this.reads.record(path, data, readToken) };
@@ -54,7 +54,7 @@ export class WshcmFiles {
 
   async write(input: Input<"write">) {
     const { path, content, mode, readToken } = wshcmSchemas.files.write.parse(input);
-    return this.reads.run(async () => {
+    return this.reads.run([path], async () => {
       const snapshot = mode === "overwrite" ? this.reads.require(path, readToken!, undefined, true) : undefined;
       return this.mutate("WriteJson", path, { content, mode, expectedSha256: snapshot?.sha256 }, writeResponse);
     });
@@ -62,7 +62,7 @@ export class WshcmFiles {
 
   async edit(input: Input<"edit">) {
     const { path, readToken, edits, dryRun, expectedSha256 } = wshcmSchemas.files.edit.parse(input);
-    return this.reads.run(async () => {
+    return this.reads.run([path], async () => {
       const snapshot = this.reads.require(path, readToken, expectedSha256);
       return this.mutate(
         "EditJson",
@@ -90,17 +90,17 @@ export class WshcmFiles {
 
   async delete(input: Input<"delete">) {
     const { path } = wshcmSchemas.files.delete.parse(input);
-    return this.reads.run(() => this.mutate("DeleteJson", path, {}, deleteResponse));
+    return this.reads.run([path], () => this.mutate("DeleteJson", path, {}, deleteResponse));
   }
 
   async mkdir(input: Input<"mkdir">) {
     const { path } = wshcmSchemas.files.mkdir.parse(input);
-    return this.reads.run(() => callManagedFile(this.evaluator, "CreateDirectoryJson", path, {}, mkdirResponse));
+    return this.reads.run(null, () => callManagedFile(this.evaluator, "CreateDirectoryJson", path, {}, mkdirResponse));
   }
 
   async move(input: Input<"move">) {
     const { source, destination } = wshcmSchemas.files.move.parse(input);
-    return this.reads.run(async () => {
+    return this.reads.run([source, destination], async () => {
       try {
         return await callManagedFile(this.evaluator, "MoveJson", source, { destination }, moveResponse);
       } finally {

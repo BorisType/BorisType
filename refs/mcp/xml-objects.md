@@ -46,8 +46,10 @@ Replace ID в XML может отсутствовать либо совпада�
 actual form URL и раскрытый schema root. Oversized/partial result отклоняется
 целиком без grant. Попытка patch, replace или delete, дошедшая до handler после schema validation,
 расходует token, включая rejected XML/conflict/transport loss. Не прошедший schema
-validation запрос handler не вызывает. Локальная object queue сериализует операции;
-это отдельная очередь от file reads, не lock всех HCM writers/чатов.
+validation запрос handler не вызывает. В очереди SDK операции со снимком одного ID ждут друг друга.
+Создание и запросы с явным локальным путём XML занимают очередь целиком.
+На сервере [очередь записи документов](../dotnet/managed-runtime.md#resource-gates)
+охватывает `apply` и `mutate` одной ноды.
 
 ## Реестр типов и каталогов
 

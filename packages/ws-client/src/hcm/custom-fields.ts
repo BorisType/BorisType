@@ -1,3 +1,4 @@
+import { ResourceQueue } from "./resource-queue.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { WshcmDispatchError } from "../exceptions.js";
@@ -241,16 +242,10 @@ function snapshotKey(scope: CustomFieldScope, revision: string) {
 
 /** Configured definitions live in one shared native document. Object values use WshcmObjects. */
 export class WshcmCustomFieldDefinitions {
-  private tail: Promise<unknown> = Promise.resolve();
+  private readonly queue = new ResourceQueue();
   private readonly snapshots = new Map<string, Snapshot>();
 
   constructor(private readonly evaluator: WshcmEvaluator) {}
-
-  private run<T>(work: () => Promise<T>): Promise<T> {
-    const next = this.tail.then(work, work);
-    this.tail = next;
-    return next;
-  }
 
   private record(scope: CustomFieldScope, snapshot: Snapshot): string {
     const revision = createHash("sha256").update(snapshot.url).update("\0").update(snapshot.xml).digest("hex");
@@ -323,7 +318,7 @@ export class WshcmCustomFieldDefinitions {
 
   async list(input: ListCustomFieldTemplatesInput): Promise<CustomFieldTemplateList> {
     const { objectType, offset = 0, limit = 50 } = listInput.parse(input);
-    return this.run(() =>
+    return this.queue.run([objectType], () =>
       this.invoke({ operation: "list", objectType, offset, limit }, (value) => {
         const { listing } = listResponse.parse(value);
         const expectedSize = Math.min(limit, Math.max(0, listing.total - offset));
@@ -342,7 +337,7 @@ export class WshcmCustomFieldDefinitions {
 
   async get(input: GetCustomFieldDefinitionsInput): Promise<CustomFieldDefinitions> {
     const { scope } = getInput.parse(input);
-    return this.run(async () => {
+    return this.queue.run([scope.objectType], async () => {
       const { snapshot, definition } = await this.invokeDefinition({ operation: "get", scope });
       return { ...definition, scope, revision: this.record(scope, snapshot) };
     });
@@ -350,7 +345,7 @@ export class WshcmCustomFieldDefinitions {
 
   async patch(input: PatchCustomFieldDefinitionsInput): Promise<CustomFieldPatchResult> {
     const { revision, ...args } = customFieldSchemas.patch.parse(input);
-    return this.run(async () => {
+    return this.queue.run(null, async () => {
       const key = snapshotKey(args.scope, revision);
       const expected = this.snapshots.get(key);
       if (!expected) throw failure("ReadRequired", "Read this custom field scope in this SDK instance first", "input", "not_attempted");

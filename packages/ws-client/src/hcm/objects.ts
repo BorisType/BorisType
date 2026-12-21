@@ -15,6 +15,11 @@ import { WshcmObjectDeleteError, WshcmObjectError } from "./object-error.js";
 import { listObjectDataTypes, listObjectTypes, type ObjectDataTypesResult, type ObjectTypesResult } from "./object-types.js";
 const { id: objectId } = wshcmSchemas.objects.get.shape;
 const { formUrl } = wshcmSchemas.objects.getForm.shape;
+// Explicit local paths may alias across different IDs. Preserve their ordering
+// and serialize creates until the server has assigned an identity.
+function objectKeys(input: { id?: string; inputPath?: string; outputPath?: string }): [string] | null {
+  return input?.id && !input.inputPath && !input.outputPath ? [input.id] : null;
+}
 const boundedXml = z
   .string()
   .max(objectXmlBytes)
@@ -209,7 +214,7 @@ export class WshcmObjects {
   async getForm<I extends Input<"getForm">>(input: I) {
     const args = wshcmSchemas.objects.getForm.parse(input);
     const { formUrl } = args;
-    return this.reads.run(async () => {
+    return this.reads.run(args.outputPath ? null : [formUrl], async () => {
       try {
         const destination = await this.destination(args);
         const result = await execute(this.evaluator, { operation: "get_form", formUrl });
@@ -231,7 +236,7 @@ export class WshcmObjects {
 
   async get<I extends Input<"get">>(input: I) {
     const args = wshcmSchemas.objects.get.parse(input);
-    return this.reads.run(async () => {
+    return this.reads.run(objectKeys(args), async () => {
       const { snapshot, output } = await this.readObject(input, args);
       return { ...output, readToken: this.reads.record(snapshot) };
     });
@@ -262,7 +267,7 @@ export class WshcmObjects {
 
   async getById(input: ByIdInput<"get">) {
     const args = objectByIdSchemas.get.parse(input);
-    return this.reads.run(async () => (await this.readObject(input, args)).output);
+    return this.reads.run(objectKeys(args), async () => (await this.readObject(input, args)).output);
   }
 
   private async readObject<I>(input: I, args: XmlOptions & { id: string }) {
@@ -299,7 +304,9 @@ export class WshcmObjects {
   }
 
   private async patchObject<I extends Input<"patch"> | ByIdInput<"patch">>(input: I, byId: boolean) {
-    return this.reads.run(async () => {
+    // Keep the queued ID and the later validation tied to the same request.
+    input = { ...input };
+    return this.reads.run(objectKeys(input), async () => {
       let phase: "input" | "transport" | "readback" = "input";
       let writeStatus: "not_attempted" | "unknown" | "saved" = "not_attempted";
       let knownId: string | undefined;
@@ -387,7 +394,7 @@ export class WshcmObjects {
   }
 
   private async trashObject(id: string, target: { readToken: string } | { byId: true; ifMatch?: string }) {
-    return this.reads.run(async () => {
+    return this.reads.run([id], async () => {
       let phase: "input" | "transport" | "response" = "input";
       try {
         const snapshot = "readToken" in target ? snapshotFields(this.reads.consume(id, target.readToken)) : undefined;
@@ -442,7 +449,7 @@ export class WshcmObjects {
   }
 
   private async saveObject<I>(input: I, args: z.output<typeof wshcmSchemas.objects.save> & { byId?: true; ifMatch?: string }) {
-    return this.reads.run(async () => {
+    return this.reads.run(objectKeys(args), async () => {
       let phase: "input" | "transport" | "readback" = "input";
       let writeStatus: "not_attempted" | "unknown" | "saved" = "not_attempted";
       let knownId = args.id;

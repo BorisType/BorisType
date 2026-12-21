@@ -1,3 +1,4 @@
+import { ResourceQueue } from "./resource-queue.js";
 import { randomUUID } from "node:crypto";
 import type { z } from "zod";
 import type { readResponse } from "./file-contract.js";
@@ -17,16 +18,10 @@ export interface ReadSnapshot {
 }
 
 /** Per-API read grants; unrelated to a client's conversation lifecycle. */
-export class ReadState {
+export class ReadState extends ResourceQueue {
   private readonly snapshots = new Map<string, ReadSnapshot>();
-  private tail: Promise<unknown> = Promise.resolve();
-  constructor(private readonly now: () => number = () => performance.now()) {}
-
-  /** Serialize reads and mutations so concurrent requests cannot consume one grant twice. */
-  run<T>(action: () => Promise<T>): Promise<T> {
-    const result = this.tail.then(action);
-    this.tail = result.catch(() => {});
-    return result;
+  constructor(private readonly now: () => number = () => performance.now()) {
+    super();
   }
 
   /** Record the returned interval, merging only the same URL and original byte version. */

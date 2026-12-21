@@ -172,7 +172,7 @@ internal static class PackagesEndpoint
     private static void CheckFiles(string root, string id)
     {
         TransferFiles.CheckAncestors(Path.Combine(root, "identity.txt"));
-        foreach (var file in new[] { "archive.zip", "receipt.json", "binding.json", "owned-paths.json", "source.json", "download-urls.json" })
+        foreach (var file in new[] { "archive.zip", "receipt.json", "receipt.json.tmp", "binding.json", "owned-paths.json", "source.json", "download-urls.json" })
             TransferFiles.CheckAncestors(Path.Combine(root, id, file));
     }
 }

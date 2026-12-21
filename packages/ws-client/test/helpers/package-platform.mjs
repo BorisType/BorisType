@@ -101,6 +101,19 @@ export function packagePlatform(extra = {}) {
     StrLowerCase: (s) => s.toLowerCase(),
     StrLeftRange: (s, n) => s.slice(0, n),
     tools: {
+      dotnet_host: {
+        Object: {
+          GetAssembly: () => ({
+            CallClassStaticMethod(type, method, [source, target, overwrite]) {
+              assert.deepEqual([type, method, overwrite], ["System.IO.File", "Move", true]);
+              assert.equal(source, target + ".tmp");
+              assert.ok(files.has(source));
+              files.set(target, files.get(source));
+              files.delete(source);
+            },
+          }),
+        },
+      },
       get_cur_user_id: () => 1n,
       random_string: () => "target-identity-123456789",
       add_object_to_package: (_a, id, _b, p, opts) => {
