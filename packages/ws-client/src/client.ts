@@ -1,4 +1,10 @@
-import { getBundledKestrelIdentity, stageKestrelComponent, transportStatus, type TransportStatus } from "./hcm/runtime/kestrel.js";
+import {
+  getBundledKestrelIdentity,
+  kestrelLibraries,
+  stageKestrelComponent,
+  transportStatus,
+  type TransportStatus,
+} from "./hcm/runtime/kestrel.js";
 import { kestrelTransportId } from "./hcm/runtime/kestrel-pin.js";
 import { HcmHttp } from "./http.js";
 import { InstallerSoap } from "./installer-soap.js";
@@ -210,7 +216,24 @@ export class WshcmClient extends HcmHttp {
         });
       }
     }
-    return this.request(path, method, request, headers, body);
+    const response = await this.request(path, method, request, headers, body);
+    const failed = response.headers["x-boristype-warmup"];
+    if (
+      response.status === 503 &&
+      response.headers["x-boristype-dispatch"] === "not-attempted" &&
+      typeof failed === "string" &&
+      kestrelLibraries.includes(failed)
+    ) {
+      this.ready = false;
+      const cause = new WshcmRequestError(
+        "http",
+        `Kestrel BorisScript warmup failed for ${failed} (HTTP 503). Check the HCM node logs.`,
+        503,
+      );
+      if (path === statusPath) throw cause;
+      throw new WshcmDispatchError(cause.message, false, { cause });
+    }
+    return response;
   }
 }
 

@@ -29,3 +29,15 @@ JS-реализации для ручного BorisScript нужен `catch (err
 
 [Матрица наблюдений и версии JS-реализации](https://github.com/BorisType/BorisType/blob/25f41da3/docs/reference/borisscript-constraints.md) ·
 [Исходные проверки потока управления](https://github.com/BorisType/BorisType/blob/25f41da3/refs/research/compiler-control-flow/2026-10-07-results.md)
+
+## No such function
+
+Если та же функция недавно вызывалась, зафиксируй ноду, время, способ
+вызова, точный URL, версию файла и журнал. Встречались случаи даже при
+вызове из BS без .NET и без замеченной гонки. По сообщению пользователя,
+тогда помогал только перезапуск HCM. Причина неизвестна.
+
+Для безопасной проверки сравни другие функции этого файла и соседнего файла
+на той же ноде. После параллельного старта проверь также последующие запросы.
+Не повторяй запись с неизвестным исходом. Перезапуск согласуй с владельцем
+стенда. [Наблюдение и границы проверки](https://github.com/BorisType/BorisType/blob/main/refs/platform/borisscript-function-lookup.md).

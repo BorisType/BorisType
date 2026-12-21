@@ -378,3 +378,5 @@ function BtCustomFieldsCore(req) {
 function BtReadOrPatchCustomFields(json) {
     return EncodeJson(BtCustomFieldsCore(ParseJson(json)));
 }
+
+function BtInitialize() { return 'custom-field-definitions.bs'; }

@@ -31,7 +31,7 @@ internal static class ObjectReadEndpoint
             using var body = await JsonDocument.ParseAsync(request.Body, cancellationToken: context.RequestAborted);
             var input = body.RootElement;
             if (!ValidRequest(input, out var operation)) { response.StatusCode = 400; return; }
-            var status = AdminAccess.Check(request, (scope, actor) =>
+            var status = await AdminAccess.CheckAsync(request, (scope, actor) =>
             {
                 AdminAccess.BindAuthor(scope, actor);
                 json = operation switch

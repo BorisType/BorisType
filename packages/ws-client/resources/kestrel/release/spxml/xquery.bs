@@ -1,3 +1,4 @@
+function BtInitialize() { return 'xquery.bs'; }
 function BtQueryJson(query, limit) {
     try {
         var result = BtQueryRows(query, limit);

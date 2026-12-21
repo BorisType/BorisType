@@ -8,6 +8,18 @@ import { buildScript } from "../load.js";
 import { matchesArtifact } from "./bundle.js";
 import { parseCarrier, verifyBootstrap } from "./runtime.js";
 
+export const kestrelLibraries: readonly string[] = [
+  "access.bs",
+  "read-form.bs",
+  "object-types.bs",
+  "object-data-types.bs",
+  "custom-field-definitions.bs",
+  "run-agent.bs",
+  "package-operation.bs",
+  "objects.bs",
+  "xquery.bs",
+];
+
 const resources = new URL("../../../resources/", import.meta.url);
 const releaseDirectory = new URL("kestrel/", resources);
 const mvid = z.string().regex(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
@@ -68,17 +80,7 @@ async function loadManifest() {
     "spxml/component.js",
     "BorisType.CliLoader.V" + manifest.loaderRevision + ".dll",
     "release/BorisType.CliTransport." + manifest.transportId + ".dll",
-    ...[
-      "access.bs",
-      "read-form.bs",
-      "object-types.bs",
-      "object-data-types.bs",
-      "custom-field-definitions.bs",
-      "run-agent.bs",
-      "package-operation.bs",
-      "objects.bs",
-      "xquery.bs",
-    ].map((name) => "release/spxml/" + name),
+    ...kestrelLibraries.map((name) => "release/spxml/" + name),
   ];
   if (
     manifest.files.length !== names.length ||

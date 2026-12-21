@@ -54,7 +54,7 @@ internal static class PlatformEndpoint
             if (gate is not null) await gate.WaitAsync(context.RequestAborted);
             try
             {
-                var status = AdminAccess.Check(request, (scope, actor) =>
+                var status = await AdminAccess.CheckAsync(request, (scope, actor) =>
                 {
                     AdminAccess.BindAuthor(scope, actor);
                     response.Headers.Remove("X-BorisType-Dispatch");

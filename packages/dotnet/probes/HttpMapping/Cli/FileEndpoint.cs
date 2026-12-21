@@ -41,7 +41,7 @@ internal static class FileEndpoint
         {
             using var body = await JsonDocument.ParseAsync(request.Body, cancellationToken: context.RequestAborted);
             FileCall? call = null;
-            int admission = AdminAccess.Check(request, (scope, actor) => call = ResolveCall(scope, actor, body.RootElement));
+            int admission = await AdminAccess.CheckAsync(request, (scope, actor) => call = ResolveCall(scope, actor, body.RootElement));
             if (admission != 204)
             {
                 if (admission == 401) response.Headers.WWWAuthenticate = "Basic realm=\"WebSoft HCM\", charset=\"UTF-8\"";

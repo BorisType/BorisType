@@ -7,7 +7,8 @@ const projection = await readFile(new URL("value-projection.bs", resources), "ut
 const execute = (await readFile(new URL("execute.bs", resources), "utf8")).replace("${projectionSource}", () => projection);
 const parts = { queryLiteral: "query", maxRows: "limit", projectionSource: projection };
 const body = template.replace(/\$\{(queryLiteral|maxRows|projectionSource)\}/g, (_, key) => parts[key]);
-const library = `function BtQueryJson(query, limit) {
+const library = `function BtInitialize() { return 'xquery.bs'; }
+function BtQueryJson(query, limit) {
     try {
         var result = BtQueryRows(query, limit);
         BtJsonValue(result.rows);

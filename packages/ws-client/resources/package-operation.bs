@@ -347,3 +347,5 @@ function BtReadOrImportPackage(r,root,receipt,receiptPath) {
 function BtDirectPackage(json, exportFilesChecked) {
     return EncodeJson(BtPackageOperationCore(ParseJson(json), exportFilesChecked));
 }
+
+function BtInitialize() { return 'package-operation.bs'; }

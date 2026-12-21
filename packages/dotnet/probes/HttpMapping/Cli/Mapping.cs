@@ -46,7 +46,7 @@ public sealed class Mapping : IDatexHttpMapping
             if (!HttpMethods.IsGet(request.Method)) { response.Headers.Allow = "GET"; response.StatusCode = 405; return; }
             if (request.QueryString.HasValue) { response.StatusCode = 400; return; }
             int status;
-            try { status = AdminAccess.Check(request); }
+            try { status = await AdminAccess.CheckAsync(request); }
             catch (Exception) { status = 503; }
             if (status != 204)
             {

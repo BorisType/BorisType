@@ -534,3 +534,32 @@ test("Kestrel confirms its exact generation before a write, even after a lost in
     });
   }
 });
+
+test("a failed BS warmup is reported before dispatch and never triggers installation or replay", async (t) => {
+  const paths = [];
+  let ready = false;
+  const identity = await getBundledKestrelIdentity();
+  const client = await fixture(
+    t,
+    (req, res) => {
+      paths.push(req.url);
+      const marker = req.url.endsWith("/status") ? "x-boristype-transport" : "x-boristype-platform";
+      res.setHeader(marker, "1");
+      if (ready && req.url.endsWith("/status")) return res.end(JSON.stringify(liveTransport(identity)));
+      res.writeHead(503, { "x-boristype-warmup": "xquery.bs", "x-boristype-dispatch": "not-attempted" }).end("private details");
+    },
+    "kestrel",
+  );
+  const execute = () => client.createEvaluator().eval("return 1;");
+  const notStarted = (error) => {
+    assert.equal(error.details.executionStatus, "not_started");
+    assert.equal(error.cause.dispatched, false);
+    assert.match(error.message, /warmup.*xquery\.bs/i);
+    assert.doesNotMatch(error.message, /private details/);
+    return true;
+  };
+  await assert.rejects(execute, notStarted);
+  ready = true;
+  await assert.rejects(execute, notStarted);
+  assert.deepEqual(paths, [transportPath + "/status", transportPath + "/status", transportPath + "/execute"]);
+});

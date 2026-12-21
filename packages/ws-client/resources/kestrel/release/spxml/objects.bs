@@ -1498,3 +1498,5 @@ function BtCopyHttpObject(id) {
 function BtCopyHttpPageType(id, code, name) {
     return EncodeJson(BtCopyPageType(id, code, name));
 }
+
+function BtInitialize() { return 'objects.bs'; }

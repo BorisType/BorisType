@@ -52,7 +52,7 @@ internal static class ObjectEndpoint
         await Writes.WaitAsync(http.RequestAborted);
         try
         {
-            int status = AdminAccess.Check(request, (scope, actor) =>
+            int status = await AdminAccess.CheckAsync(request, (scope, actor) =>
             {
                 AdminAccess.BindAuthor(scope, actor);
                 response.Headers.Remove("X-BorisType-Dispatch");

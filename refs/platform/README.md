@@ -5,6 +5,7 @@
 [Правила evidence](../development.md) различают documentation, declarations,
 static source, JS/mock, managed tests и native C-runtime.
 
+- [BorisScript перестаёт находить функцию](borisscript-function-lookup.md) — наблюдение из BS, отдельная проверка конкурентного запуска и данные для диагностики.
 - [Кеши страницы и документа](cache-scope.md) — область ключей, проверка на двух нодах и ограничения для XMD, библиотек и каталогов.
 - [Пути, ini, physical disk и SQL blobs](paths-and-storage.md): адресный mapping
   не равен storage routing, чтение может импортировать файл в SQL, DATA-DB не

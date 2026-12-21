@@ -9,6 +9,8 @@ description: Use when writing or debugging server-side BorisScript in WebSoft HC
 на сгенерированный BorisScript. Проверка в JavaScript не подтверждает поведение
 парсера и C-runtime HCM.
 
+- Ранее доступная функция внезапно даёт `No such function` —
+  [диагностика вызова](references/expressions-and-errors.md#no-such-function).
 - Ошибка разбора `for (var … in …)` или `already declared` на втором проходе —
   [циклы и время жизни переменных](references/borisscript-loops.md).
 - Результат выражения или путь через `catch` и `finally` различается между
