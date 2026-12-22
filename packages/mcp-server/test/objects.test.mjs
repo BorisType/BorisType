@@ -273,6 +273,32 @@ test("custom field lookup advertises a compact list and accepts a direct scope",
   assert.match(definitions.revision, /^[a-f0-9]{64}$/);
 });
 
+test("pulling field definitions creates an editable project file without overwriting it", async (t) => {
+  const projectDirectory = await mkdtemp(join(tmpdir(), "bt-pull-fields-"));
+  t.after(() => rm(projectDirectory, { recursive: true, force: true }));
+  const scope = { objectType: "subdivision" };
+  const client = await connect(
+    t,
+    (request) => {
+      assert.deepEqual(request, { scope, operation: "get" });
+      return JSON.stringify({
+        ok: true,
+        snapshot: { url: "x-local://wt_data/lists/wtv_custom_templates.xml", xml: "<custom_templates/>" },
+        definition: { exists: true, fields: [], pages: [{ id: "a", title: "A & B" }], fieldTypes: [] },
+      });
+    },
+    { projectDirectory },
+  );
+  const result = await call(client, "pull_custom_field_definitions", { scope });
+  assert.equal(result.file.path, join(projectDirectory, "custom-fields", "subdivision", "common.xml"));
+  assert.match(await readFile(result.file.path, "utf8"), /<title>A &amp; B<\/title>/);
+  assert.match(result.revision, /^[a-f0-9]{64}$/);
+  await writeFile(result.file.path, "keep");
+  const again = await client.callTool({ name: "wshcm_pull_custom_field_definitions", arguments: { scope } });
+  assert.equal(again.isError, true);
+  assert.equal(await readFile(result.file.path, "utf8"), "keep");
+});
+
 test("form/get/create/replace execute native API with original XML", async (t) => {
   const state = platform();
   const client = await connect(t, state.evaluate);

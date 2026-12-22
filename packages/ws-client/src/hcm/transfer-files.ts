@@ -93,12 +93,12 @@ export class TransferFiles {
     return location;
   }
 
-  async publishDeclaration(objectType: string, id: string, xml: string) {
-    const path = join("objects", objectType, id + ".xml");
+  async publishDeclaration(objectType: string, id: string, xml: string, directory: "objects" | "custom-fields" = "objects") {
+    const path = join(directory, objectType, id + ".xml");
     const location = await this.locate("objects", path, "Export");
     if (location.storage !== "project") throw denied("Export", "Expected a project directory");
     let current = location.root;
-    for (const segment of ["objects", objectType]) {
+    for (const segment of [directory, objectType]) {
       current = join(current, segment);
       await withParent({ root: location.root, path: current }, async (anchor, verify) => {
         const dir = join(anchor, segment);

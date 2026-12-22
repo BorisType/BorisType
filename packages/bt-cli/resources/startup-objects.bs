@@ -170,8 +170,8 @@ function BtStartupFiles(directoryUrls) {
     return ArraySort(files, 'This.path', '+');
 }
 
-function BtLoadStartupObjects(directoryUrls) {
-    var files; var seen = {}; var plans = []; var results = []; var i; var file; var result; var message;
+function BtStartupPrepareObjects(directoryUrls) {
+    var files; var seen = {}; var plans = []; var results = []; var i; var file; var result;
     try {
         files = BtStartupFiles(directoryUrls);
         for (i = 0; i < ArrayCount(files); i++) {
@@ -189,19 +189,30 @@ function BtLoadStartupObjects(directoryUrls) {
             plans.push(BtStartupPrepare(LoadFileDataRange(file.path, 0, 262145), result));
             results.push(result);
         }
+        return {files:files,plans:plans,results:results};
+    }
+    catch (err) { BtStartupObjectError(err, file, result); }
+}
+
+function BtStartupFinishObjects(batch) {
+    var i; var file; var result;
+    var files = batch.files; var plans = batch.plans; var results = batch.results;
+    try {
         for (i = 0; i < ArrayCount(plans); i++) {
             file = files[i]; result = results[i];
             BtStartupFinish(plans[i], result);
             alert('BorisType objects ' + file.path + ': ' + result.status);
         }
     }
-    catch (err) {
-        message = 'BorisType objects';
-        if (result != undefined)
-            message += ' ' + file.path + ' ID ' + file.id + ' (' + result.phase + ', ' + result.writeStatus + ')';
-        message += ': ' + StrLeftCharRange(String(err), 2000);
-        alert(message);
-        throw message;
-    }
+    catch (err) { BtStartupObjectError(err, file, result); }
     return results;
+}
+
+function BtStartupObjectError(err, file, result) {
+    var message = 'BorisType objects';
+    if (result != undefined)
+        message += ' ' + file.path + ' ID ' + file.id + ' (' + result.phase + ', ' + result.writeStatus + ')';
+    message += ': ' + StrLeftCharRange(String(err), 2000);
+    alert(message);
+    throw message;
 }

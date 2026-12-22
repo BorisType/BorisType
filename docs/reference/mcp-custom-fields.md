@@ -8,6 +8,10 @@
 
 [Найти шаблоны, прочитать страницы и поля](./mcp/wshcm_get_custom_field_definitions.md)
 
+## wshcm_pull_custom_field_definitions
+
+[Сохранить определение в XML проекта](./mcp/wshcm_pull_custom_field_definitions.md) · [Поставка полей и страниц](../guides/custom-fields-xml.md)
+
 ## wshcm_patch_custom_field_definitions
 
 [Изменить определения полей или страниц](./mcp/wshcm_patch_custom_field_definitions.md)

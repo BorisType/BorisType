@@ -49,6 +49,7 @@
 | Инструмент                                                                          | Задача                                   | CLI                                                                                                              |
 | ----------------------------------------------------------------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | [`wshcm_get_custom_field_definitions`](./wshcm_get_custom_field_definitions.md)     | Найти шаблоны, прочитать страницы и поля | [`btc custom-fields list`](../cli/custom-fields-list.md), [`btc custom-fields get`](../cli/custom-fields-get.md) |
+| [`wshcm_pull_custom_field_definitions`](./wshcm_pull_custom_field_definitions.md)   | Сохранить поля и страницы в XML проекта  | [`btc custom-fields pull`](../cli/custom-fields-pull.md)                                                         |
 | [`wshcm_patch_custom_field_definitions`](./wshcm_patch_custom_field_definitions.md) | Изменить определения полей или страниц   | [`btc custom-fields patch`](../cli/custom-fields-patch.md)                                                       |
 
 ## [Файлы и каталоги HCM](../mcp-files.md)

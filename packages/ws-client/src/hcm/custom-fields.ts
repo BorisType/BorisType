@@ -1,5 +1,8 @@
 import { ResourceQueue } from "./resource-queue.js";
 import { createHash } from "node:crypto";
+import { join } from "node:path";
+import { decodeCustomFieldXml, encodeCustomFieldXml } from "./custom-field-xml.js";
+import { TransferFiles, type TransferFileOptions } from "./transfer-files.js";
 import { z } from "zod";
 import { WshcmDispatchError } from "../exceptions.js";
 import { WshcmObjectError, type WshcmObjectErrorDetails } from "./object-error.js";
@@ -212,6 +215,17 @@ export type GetCustomFieldDefinitionsInput = z.input<typeof getInput>;
 export type ListCustomFieldTemplatesInput = z.input<typeof listInput>;
 export type CustomFieldTemplateList = z.output<typeof listingSchema>;
 export type PatchCustomFieldDefinitionsInput = z.input<typeof customFieldSchemas.patch>;
+export type CustomFieldDeclaration = Pick<PatchCustomFieldDefinitionsInput, "scope" | "operations">;
+
+export function parseCustomFieldDeclaration(filename: string, xml: string): CustomFieldDeclaration {
+  const { scope, operations } = decodeCustomFieldXml(filename, xml);
+  return { scope: scopeSchema.parse(scope), operations: customFieldSchemas.patch.shape.operations.parse(operations) };
+}
+
+export async function readCustomFieldDeclaration(filename: string, options: TransferFileOptions) {
+  return parseCustomFieldDeclaration(filename, await new TransferFiles(options).readXml(filename));
+}
+
 export type CustomFieldDefinitions = z.output<typeof definitionSchema> & { scope: CustomFieldScope; revision: string };
 export type CustomFieldPatchResult = CustomFieldDefinitions & {
   changed: boolean;
@@ -245,7 +259,10 @@ export class WshcmCustomFieldDefinitions {
   private readonly queue = new ResourceQueue();
   private readonly snapshots = new Map<string, Snapshot>();
 
-  constructor(private readonly evaluator: WshcmEvaluator) {}
+  constructor(
+    private readonly evaluator: WshcmEvaluator,
+    private readonly files = new TransferFiles(),
+  ) {}
 
   private record(scope: CustomFieldScope, snapshot: Snapshot): string {
     const revision = createHash("sha256").update(snapshot.url).update("\0").update(snapshot.xml).digest("hex");
@@ -341,6 +358,17 @@ export class WshcmCustomFieldDefinitions {
       const { snapshot, definition } = await this.invokeDefinition({ operation: "get", scope });
       return { ...definition, scope, revision: this.record(scope, snapshot) };
     });
+  }
+
+  async pull(input: GetCustomFieldDefinitionsInput) {
+    const definition = await this.get(input);
+    const { scope, revision } = definition;
+    const id = scope.templateId ?? "common";
+    const xml = encodeCustomFieldXml(definition);
+    // Never publish a declaration that cannot subsequently be applied in one patch.
+    parseCustomFieldDeclaration(join("custom-fields", scope.objectType, id + ".xml"), xml);
+    const file = await this.files.publishDeclaration(scope.objectType, id, xml, "custom-fields");
+    return { scope, revision, file };
   }
 
   async patch(input: PatchCustomFieldDefinitionsInput): Promise<CustomFieldPatchResult> {

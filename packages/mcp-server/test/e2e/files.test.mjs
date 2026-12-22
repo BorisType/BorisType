@@ -98,6 +98,7 @@ test("MCP CLI → stdio → Kestrel → local HCM filesystem", { timeout: 180_00
         "wshcm_get_system_info",
         "wshcm_patch_object",
         "wshcm_pull_object",
+        "wshcm_pull_custom_field_definitions",
         "wshcm_patch_custom_field_definitions",
         "wshcm_check_package_dependencies",
         "wshcm_list_package_schemas",

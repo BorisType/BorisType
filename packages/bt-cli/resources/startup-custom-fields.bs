@@ -1,0 +1,72 @@
+// Installed application code, running at server init without an interactive employee.
+// Reuse the native editor's scope, field, page and registry checks. No destructive
+// editor operations are legal in a release, even if the generated plan was edited.
+function BtStartupFieldOwner(root, scope, batch) {
+    var i; var result;
+    if (scope.HasProperty('templateId')) {
+        for (i = 0; i < ArrayCount(batch.results); i++) {
+            result = batch.results[i];
+            // A newly declared owner has a verified form and ID but cannot be opened until after Save.
+            if (result.id == scope.templateId && result.objectType == scope.objectType && !batch.plans[i].exists)
+                return BtCfScope(root, scope);
+        }
+    }
+    return BtCfOwner(root, scope);
+}
+
+function BtLoadStartupObjects(directoryUrls) {
+    var batch = BtStartupPrepareObjects(directoryUrls);
+    var current = 'plan';
+    var status = 'not_attempted';
+    try {
+        if (ArrayCount(directoryUrls) != 1) throw 'Expected a single startup release';
+        var directory = directoryUrls[0];
+        var data = LoadFileDataRange(UrlToFilePath(directory + '/custom-fields.json'), 0, 2097153);
+        if (StrLen(data) > 2097152) throw 'Custom field startup plan exceeds 2 MiB';
+        var plans = ParseJson(data);
+        if (ArrayCount(plans) == 0) throw 'Empty custom field startup plan';
+        var url = custom_templates.Doc.Url;
+        var doc = OpenDoc(url);
+        var root = doc.TopElem;
+        if (root.Name != 'custom_templates') throw 'InvalidRegistry: Unexpected shared document root';
+        var before = BtCfRegistry(url, root.Xml);
+        if (custom_templates.Xml != before.xml) throw 'CacheMismatch: Custom field storage and cache differ';
+        var req; var op; var owner; var node;
+        for (req in plans) {
+            current = req.scope.objectType + '/' + (req.scope.HasProperty('templateId') ? req.scope.templateId : 'common');
+            if (ArrayCount(req.operations) == 0 || ArrayCount(req.operations) > 100) throw 'Expected 1 to 100 operations';
+            for (op in req.operations) {
+                if (op.op != 'upsertPage' && op.op != 'upsertField') throw 'Unsupported custom field startup operation';
+            }
+            owner = BtStartupFieldOwner(root, req.scope, batch);
+            node = BtCfApply(owner, BtCfSelect(owner, req.scope), req, 'admin');
+            BtCfDescribe(node);
+        }
+        var candidate = BtCfRegistry(url, root.Xml);
+        current = 'objects';
+        var results = BtStartupFinishObjects(batch);
+        for (req in plans) {
+            if (req.scope.HasProperty('templateId')) {
+                current = req.scope.objectType + '/' + req.scope.templateId;
+                BtCfOwner(root, req.scope);
+            }
+        }
+        current = 'custom_templates';
+        if (OpenDoc(url).TopElem.Xml != before.xml || custom_templates.Xml != before.xml)
+            throw 'Conflict: Custom field registry changed during preparation';
+        if (candidate.xml != before.xml) {
+            status = 'unknown';
+            ms_tools.save_cached_doc(doc);
+            status = 'saved';
+            if (OpenDoc(url).TopElem.Xml != candidate.xml || custom_templates.Xml != candidate.xml)
+                throw 'ReadbackMismatch: Saved custom field storage or cache differs from the candidate';
+        }
+        alert('BorisType custom-fields: ' + ArrayCount(plans) + ' scope(s), ' + (status == 'saved' ? 'saved' : 'unchanged'));
+        return results;
+    }
+    catch (err) {
+        var message = 'BorisType custom-fields ' + current + ' (' + status + '): ' + StrLeftCharRange(String(err), 2000);
+        alert(message);
+        throw message;
+    }
+}

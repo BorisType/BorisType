@@ -20,14 +20,20 @@ export function startupObjectIdentity(filename: string): { objectType: string; i
   return { objectType, id };
 }
 
-/** Both startup and single-file apply execute this exact library. */
-export function startupObjectLibrary(): string {
+/** Both entry points keep the same method for previously loaded component initializers. */
+export function startupObjectLibrary(includeFields = false): string {
   const resources = path.resolve(__dirname, "../../resources");
   return [
     require.resolve("@boristype/ws-client/resources/object-open.bs"),
     require.resolve("@boristype/ws-client/resources/object-patch.bs"),
     path.join(resources, "startup-xml.bs"),
     path.join(resources, "startup-objects.bs"),
+    ...(includeFields
+      ? [
+          require.resolve("@boristype/ws-client/resources/kestrel/release/spxml/custom-field-definitions.bs"),
+          path.join(resources, "startup-custom-fields.bs"),
+        ]
+      : [path.join(resources, "startup-entry.bs")]),
   ]
     .map((file) => readFileSync(file, "utf8"))
     .join("\n");

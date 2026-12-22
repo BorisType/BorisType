@@ -90,6 +90,64 @@ function componentInit(root, name, server = true, library = name, method = "init
   return { ids, events };
 }
 
+test("custom-fields alone produce a versioned release, validate before clean, and retire without deleting fields", (t) => {
+  const root = project(t);
+  const file = "custom-fields/subdivision/common.xml";
+  const xml = "<subdivision><fields><field><name>bt_code</name><title>Код</title></field></fields></subdivision>";
+  put(root, file, xml);
+  link(root, "--clean");
+  const [dir] = startup(root);
+  const plan = path.join(dir, "custom-fields.json");
+  assert.deepEqual(JSON.parse(fs.readFileSync(plan, "utf8")), [
+    { scope: { objectType: "subdivision" }, operations: [{ op: "upsertField", name: "bt_code", set: { title: "Код" } }] },
+  ]);
+  put(root, file, xml.replace("title", "unknown").replace("/title", "/unknown"));
+  const invalid = spawnSync(process.execPath, [cli, "link", "--clean", "--external-runtime"], { cwd: root, encoding: "utf8" });
+  assert.notEqual(invalid.status, 0);
+  assert.match(invalid.stdout + invalid.stderr, /unknown/);
+  assert.ok(fs.existsSync(plan));
+  put(root, file, xml.replace("Код", "Новое"));
+  link(root);
+  assert.notEqual(startup(root)[0], dir);
+  fs.unlinkSync(path.join(root, file));
+  link(root);
+  assert.ok(!fs.existsSync(path.join(root, "dist/wt/bt-startup-objects/init.xml")));
+});
+
+test("a custom field scope cannot be owned by both a standalone and a component", async (t) => {
+  const root = project(t);
+  const packages = [{ name: "app" }, { name: "comp" }];
+  for (const [name, kind] of [
+    ["app", "standalone"],
+    ["comp", "component"],
+  ]) {
+    put(root, name + "/package.json", JSON.stringify({ name, version: "1.0.0", "ws:package": kind, "ws:name": name, main: "index.js" }));
+    put(root, name + "/build/index.js", "function init() {}");
+    put(
+      root,
+      name + "/custom-fields/subdivision/common.xml",
+      "<subdivision><fields><field><name>x</name><title>X</title></field></fields></subdivision>",
+    );
+  }
+  await assert.rejects(
+    processPackagesLinking(root, packages, { externalRuntime: true }),
+    /duplicate custom field scope subdivision\/common.xml/i,
+  );
+});
+
+test("a component can ship a template together with its owner", (t) => {
+  const root = project(t);
+  put(root, "package.json", JSON.stringify({ name: "sample_c", "ws:package": "component", "ws:name": "sample_c" }));
+  put(root, "objects/request_type/42.xml", "<request_type/>");
+  put(root, "custom-fields/request_type/42.xml", "<request_type><sheets><sheet><id>p</id><title>T</title></sheet></sheets></request_type>");
+  link(root, "--clean");
+  const release = path.join(root, "dist/components/sample_c/bt-startup-objects");
+  const dir = path.join(release, fs.readFileSync(path.join(release, "active.txt"), "utf8"), "objects");
+  assert.ok(fs.existsSync(path.join(dir, "request_type/42.xml")));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "custom-fields.json"), "utf8"))[0].scope.templateId, "42");
+  assert.ok(!fs.existsSync(path.join(root, "dist/source/api_ext.xml")));
+});
+
 test("independent component releases survive overlays, including a component with only XML", (t) => {
   const install = project(t);
   const a = project(t);

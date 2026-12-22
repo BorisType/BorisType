@@ -1,12 +1,16 @@
-var btCfFieldText = [
-    ['catalogFilter','xquery_qual'], ['validationCondition','condition_eval'], ['comment','comment'],
-    ['defaultValueFormula','default_value_eval'], ['width','width'], ['height','height'],
-    ['visualClass','class'], ['maxChars','max_chars']
-];
-var btCfConditionText = [
-    ['field','field'], ['topElement','top_elem'], ['title','title'], ['value','value'],
-    ['type','type'], ['operator','option_type'], ['join','and_or'], ['bracket','bracket']
-];
+function BtCfFieldProperties() {
+    return [
+        ['catalogFilter','xquery_qual'], ['validationCondition','condition_eval'], ['comment','comment'],
+        ['defaultValueFormula','default_value_eval'], ['width','width'], ['height','height'],
+        ['visualClass','class'], ['maxChars','max_chars']
+    ];
+}
+function BtCfConditionProperties() {
+    return [
+        ['field','field'], ['topElement','top_elem'], ['title','title'], ['value','value'],
+        ['type','type'], ['operator','option_type'], ['join','and_or'], ['bracket','bracket']
+    ];
+}
 
 function BtCfText(elem) {
     return elem.HasValue ? String(elem.Value) : '';
@@ -34,7 +38,7 @@ function BtCfUpdateText(elem, patch, properties) {
     }
 }
 
-function BtCfOwner(root, scope) {
+function BtCfScope(root, scope) {
     var owner = root.OptChild(scope.objectType);
     if (owner == undefined || owner.IsTemp) throw 'InvalidScope: No configurable field scope for this object type';
     if (!scope.HasProperty('templateId')) {
@@ -42,6 +46,13 @@ function BtCfOwner(root, scope) {
             throw 'InvalidScope: This object type has no common fields';
     } else {
         if (!owner.ChildExists('items')) throw 'InvalidScope: This object type has no per-record templates';
+    }
+    return owner;
+}
+
+function BtCfOwner(root, scope) {
+    var owner = BtCfScope(root, scope);
+    if (scope.HasProperty('templateId')) {
         var id = Int(scope.templateId);
         var document;
         try {
@@ -119,7 +130,7 @@ function BtCfDescribeConditions(conditions) {
     var row;
     for (condition in conditions) {
         row = {};
-        BtCfDescribeText(condition, row, btCfConditionText);
+        BtCfDescribeText(condition, row, BtCfConditionProperties());
         if (condition.is_custom_field.Value == true) row.isCustomField = true;
         if (condition.is_multiple.Value == true) row.isMultiple = true;
         if (ArrayCount(condition.value_multiple) > 0) {
@@ -160,7 +171,7 @@ function BtCfDescribe(node) {
             field = {name:BtCfText(entry.name),title:BtCfText(entry.title),type:BtCfText(entry.type),
                 required:entry.is_required.Value == true,showOnPortal:entry.disp_web.Value == true,
                 pageId:(pageId == '' ? null : pageId),options:options,catalog:(catalog == '' ? null : catalog)};
-            BtCfDescribeText(entry, field, btCfFieldText);
+            BtCfDescribeText(entry, field, BtCfFieldProperties());
             if (entry.view.conditions.ChildNum > 0) field.visibilityConditions = BtCfDescribeConditions(entry.view.conditions);
             result.fields.push(field);
         }
@@ -178,7 +189,7 @@ function BtCfUpdateConditions(conditions, rows) {
         if (row.HasProperty('operator') && common.all_option_types.GetOptChildByKey(row.operator) == undefined)
             throw 'InvalidVisibilityOperator: Unknown native visibility operator';
         condition = conditions.AddChild();
-        BtCfUpdateText(condition, row, btCfConditionText);
+        BtCfUpdateText(condition, row, BtCfConditionProperties());
         if (row.HasProperty('isCustomField')) condition.is_custom_field = row.isCustomField;
         if (row.HasProperty('isMultiple')) condition.is_multiple = row.isMultiple;
         if (row.HasProperty('values')) {
@@ -216,7 +227,7 @@ function BtCfUpdateField(field, patch) {
         var option;
         for (option in patch.options) field.entries.AddChild().value = option;
     }
-    BtCfUpdateText(field, patch, btCfFieldText);
+    BtCfUpdateText(field, patch, BtCfFieldProperties());
     if (patch.HasProperty('visibilityConditions')) BtCfUpdateConditions(field.view.conditions, patch.visibilityConditions);
 }
 

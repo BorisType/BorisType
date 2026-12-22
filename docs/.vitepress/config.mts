@@ -105,6 +105,7 @@ export default defineConfig({
             collapsed: true,
             items: [
               { text: "get_custom_field_definitions", link: "/reference/mcp/wshcm_get_custom_field_definitions" },
+              { text: "pull_custom_field_definitions", link: "/reference/mcp/wshcm_pull_custom_field_definitions" },
               { text: "patch_custom_field_definitions", link: "/reference/mcp/wshcm_patch_custom_field_definitions" },
             ],
           },
@@ -203,6 +204,8 @@ export default defineConfig({
             items: [
               { text: "custom-fields list", link: "/reference/cli/custom-fields-list" },
               { text: "custom-fields get", link: "/reference/cli/custom-fields-get" },
+              { text: "custom-fields pull", link: "/reference/cli/custom-fields-pull" },
+              { text: "custom-fields apply", link: "/reference/cli/custom-fields-apply" },
               { text: "custom-fields patch", link: "/reference/cli/custom-fields-patch" },
             ],
           },
@@ -258,6 +261,7 @@ export default defineConfig({
           { text: "Dev Mode", link: "/guides/dev-mode" },
           { text: "Push & Deploy", link: "/guides/push-deploy" },
           { text: "Служебные объекты при запуске", link: "/guides/startup-objects" },
+          { text: "Настраиваемые поля в XML", link: "/guides/custom-fields-xml" },
           { text: "Тестирование", link: "/guides/testing" },
         ],
       },

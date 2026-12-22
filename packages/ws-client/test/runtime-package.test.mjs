@@ -25,7 +25,14 @@ test("real npm archive carries verified runtime assets and resolves them from th
     execFileSync("tar", ["-xzf", archive, "-C", temporary]);
     const extracted = join(temporary, "package");
     const resources = await readdir(join(extracted, "resources"));
-    assert.deepEqual(resources.sort(), ["dotnet", "kestrel", "kestrel-stage.bs", "runtime-bootstrap.bs"]);
+    assert.deepEqual(resources.sort(), [
+      "dotnet",
+      "kestrel",
+      "kestrel-stage.bs",
+      "object-open.bs",
+      "object-patch.bs",
+      "runtime-bootstrap.bs",
+    ]);
     for (const path of entries.filter((p) => p.startsWith("package/build/") && p.endsWith(".js"))) {
       const code = await readFile(join(temporary, path), "utf8");
       assert.doesNotMatch(code, /unsafe_eval_|application\/vnd\.boristype\.call/);
@@ -55,6 +62,11 @@ test("real npm archive carries verified runtime assets and resolves them from th
       assert.ok(!entries.includes("package/resources/" + file), file + " must only ship inside the Kestrel release");
     }
     const library = await readFile(join(extracted, "resources/kestrel/release/spxml/objects.bs"), "utf8");
+    // The CLI composes a standalone startup loader from these two helpers.
+    for (const file of ["object-open.bs", "object-patch.bs"]) {
+      const source = await readFile(join(extracted, "resources", file), "utf8");
+      assert.ok(source.trim() && library.includes(source.replaceAll("\r\n", "\n")));
+    }
     assert.match(library, /function BtCache\(/);
     assert.match(library, /function BtInspectResource\(/);
     const descriptor = manifest.bootstrap;
@@ -72,6 +84,8 @@ test("real npm archive carries verified runtime assets and resolves them from th
     assert.ok(entries.includes(`package/resources/kestrel/release/BorisType.CliTransport.${kestrel.transportId}.dll`));
     assert.deepEqual(entries.filter((name) => /^package\/resources\/[^/]+\.bs$/.test(name)).sort(), [
       "package/resources/kestrel-stage.bs",
+      "package/resources/object-open.bs",
+      "package/resources/object-patch.bs",
       "package/resources/runtime-bootstrap.bs",
     ]);
     assert.equal(sdk.InstallerSoap, undefined);

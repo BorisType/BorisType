@@ -29,8 +29,9 @@ export type { ExecutionResult, ExecutionErrorDetails } from "./hcm/execute.js";
 export { WshcmRunAgentError } from "./hcm/run-agent.js";
 export type { RunAgentErrorDetails, RunAgentInput, RunAgentResult } from "./hcm/run-agent.js";
 export type { ObjectDataTypesInput, ObjectDataTypesResult, ObjectTypesInput, ObjectTypesResult } from "./hcm/object-types.js";
-export { WshcmCustomFieldDefinitions } from "./hcm/custom-fields.js";
+export { WshcmCustomFieldDefinitions, parseCustomFieldDeclaration, readCustomFieldDeclaration } from "./hcm/custom-fields.js";
 export type {
+  CustomFieldDeclaration,
   CustomFieldScope,
   CustomFieldDefinitions,
   CustomFieldTemplateList,

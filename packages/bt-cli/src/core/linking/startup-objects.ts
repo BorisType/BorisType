@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { parseCustomFieldDeclaration, type CustomFieldDeclaration } from "@boristype/ws-client";
 import {
   componentStartupActivePath,
   startupObjectApiName,
@@ -10,7 +11,7 @@ import {
 } from "../startup-object-library.js";
 import { xmlBuilder, xmlBuilderKeepEmpty, xmlParser } from "../utils/xml.js";
 import { buildApiExt } from "./generators/api-ext.js";
-import type { LinkingContext, PackageInfo } from "./types.js";
+import type { LinkingContext, PackageInfo, StartupFiles } from "./types.js";
 
 const outputPath = "wt/bt-startup-objects";
 const baseUrl = "x-local://" + outputPath;
@@ -29,27 +30,32 @@ export function previousStartupRelease(dist: string): string | undefined {
   return undefined;
 }
 
-function objectTypes(project: string): fs.Dirent<string>[] | undefined {
-  const objects = path.join(project, "objects");
-  if (fs.statSync(objects, { throwIfNoEntry: false })?.isDirectory()) return fs.readdirSync(objects, { withFileTypes: true });
+function declarationTypes(project: string, directory: "objects" | "custom-fields"): fs.Dirent<string>[] | undefined {
+  const root = path.join(project, directory);
+  const stat = directory === "objects" ? fs.statSync(root, { throwIfNoEntry: false }) : fs.lstatSync(root, { throwIfNoEntry: false });
+  if (directory === "custom-fields" && stat && !stat.isDirectory())
+    throw new Error("Expected a custom-fields directory without links: " + root);
+  if (stat?.isDirectory()) return fs.readdirSync(root, { withFileTypes: true });
   return undefined;
 }
 
-function explicitlyEmpty(types: fs.Dirent<string>[] | undefined): boolean {
-  return types?.every((entry) => entry.isFile() && entry.name === ".gitkeep") === true;
+function explicitlyEmpty(project: string): boolean {
+  return (["objects", "custom-fields"] as const).some((directory) =>
+    declarationTypes(project, directory)?.every((entry) => entry.isFile() && entry.name === ".gitkeep"),
+  );
 }
 
 export function isObjectsOnlyProject(project: string): boolean {
-  const types = objectTypes(project);
   return (
-    explicitlyEmpty(types) ||
-    !!types?.some((type) => type.isDirectory()) ||
+    explicitlyEmpty(project) ||
+    !!declarationTypes(project, "objects")?.some((type) => type.isDirectory()) ||
+    !!declarationTypes(project, "custom-fields") ||
     previousStartupRelease(path.join(project, "dist")) !== undefined
   );
 }
 
-function collectObjectFiles(project: string, files: Map<string, string>, ids: Map<string, string>) {
-  for (const type of objectTypes(project) ?? []) {
+function collectObjectFiles(project: string, files: StartupFiles, ids: Map<string, string>) {
+  for (const type of declarationTypes(project, "objects") ?? []) {
     if (!type.isDirectory()) continue;
     const typePath = path.join(project, "objects", type.name);
     for (const file of fs.readdirSync(typePath, { withFileTypes: true })) {
@@ -63,10 +69,32 @@ function collectObjectFiles(project: string, files: Map<string, string>, ids: Ma
   }
 }
 
+function collectCustomFields(project: string, plans: CustomFieldDeclaration[], scopes: Map<string, string>) {
+  for (const type of declarationTypes(project, "custom-fields") ?? []) {
+    const dir = path.join(project, "custom-fields", type.name);
+    if (type.isFile() && type.name === ".gitkeep") continue;
+    if (!type.isDirectory()) throw new Error("Expected a custom field owner directory: " + dir);
+    for (const file of fs.readdirSync(dir, { withFileTypes: true })) {
+      const filename = path.join(dir, file.name);
+      if (file.isFile() && file.name === ".gitkeep") continue;
+      if (!file.isFile() || !file.name.endsWith(".xml")) throw new Error("Expected a custom field XML file: " + filename);
+      const key = type.name + "/" + file.name;
+      if (scopes.has(key)) throw new Error(`Duplicate custom field scope ${key}: ${scopes.get(key)} and ${filename}`);
+      scopes.set(key, filename);
+      try {
+        if (fs.statSync(filename).size > 262144) throw new Error("Custom field XML exceeds 256 KiB");
+        plans.push(parseCustomFieldDeclaration(filename, new TextDecoder("utf-8", { fatal: true }).decode(fs.readFileSync(filename))));
+      } catch (error) {
+        throw new Error(`Invalid custom field declaration ${filename}: ${error}`, { cause: error });
+      }
+    }
+  }
+}
+
 /** Assign each declaration to its installer before copying any output. */
 export function planStartupObjects(ctx: LinkingContext, packages: PackageInfo[]) {
-  const global = new Map<string, string>();
-  const owners = new Map<string, Map<string, string>>();
+  const global: StartupFiles = new Map();
+  const owners = new Map<string, StartupFiles>();
   for (const pkg of packages) {
     if (pkg.packageType === "component") owners.set(pkg.projectPath, new Map());
     else if (pkg.packageType === "standalone") owners.set(pkg.projectPath, global);
@@ -74,13 +102,31 @@ export function planStartupObjects(ctx: LinkingContext, packages: PackageInfo[])
   // A project's loose XML belongs to global startup. A component root omitted
   // from linking.packages is a different owner and must not leak into that set.
   const root = ctx.projectPath;
-  if (!owners.has(root) && objectTypes(root)) {
+  if (!owners.has(root) && (declarationTypes(root, "objects") || declarationTypes(root, "custom-fields"))) {
     const manifest = readIfPresent(path.join(root, "package.json"));
     if (!manifest || JSON.parse(manifest)?.["ws:package"] !== "component") owners.set(root, global);
   }
   if (!ctx.devMode) {
     const ids = new Map<string, string>();
-    for (const [dir, files] of owners) collectObjectFiles(dir, files, ids);
+    const scopes = new Map<string, string>();
+    const releases = new Map<StartupFiles, CustomFieldDeclaration[]>();
+    for (const [dir, files] of owners) {
+      collectObjectFiles(dir, files, ids);
+      const plans = releases.get(files) ?? [];
+      collectCustomFields(dir, plans, scopes);
+      releases.set(files, plans);
+    }
+    for (const [files, plans] of releases) {
+      if (!plans.length) continue;
+      plans.sort((a, b) => {
+        const left = a.scope.objectType + "/" + (a.scope.templateId ?? "common");
+        const right = b.scope.objectType + "/" + (b.scope.templateId ?? "common");
+        return left < right ? -1 : left > right ? 1 : 0;
+      });
+      const data = Buffer.from(JSON.stringify(plans));
+      if (data.length > 2097152) throw new Error("Custom field startup plan exceeds 2 MiB");
+      files.set("custom-fields.json", data);
+    }
   }
   // A partial dev relink only regenerates the application entry for the last full release.
   for (const pkg of packages) {
@@ -89,12 +135,12 @@ export function planStartupObjects(ctx: LinkingContext, packages: PackageInfo[])
     const pointer = path.join(ctx.distPath, pkg.targetPath, componentStartupActivePath);
     const directory = path.dirname(pointer);
     const previous = fs.existsSync(pointer) ? fs.readFileSync(pointer, "utf8") : undefined;
-    if (!files.size && previous === undefined && (ctx.devMode || !explicitlyEmpty(objectTypes(pkg.projectPath)))) continue;
+    if (!files.size && previous === undefined && (ctx.devMode || !explicitlyEmpty(pkg.projectPath))) continue;
     if (fs.existsSync(directory) && (previous === undefined || (previous !== "" && !/^[a-f0-9]{64}$/.test(previous))))
       throw new Error("Startup objects output already exists: " + directory);
     pkg.componentObjects = { files, previous };
   }
-  return { files: global, explicitlyEmpty: owners.get(root) === global && explicitlyEmpty(objectTypes(root)) };
+  return { files: global, explicitlyEmpty: owners.get(root) === global && explicitlyEmpty(root) };
 }
 
 function inside(parent: string, child: string): boolean {
@@ -228,20 +274,21 @@ export function linkStartupObjects(
 /** Publish immutable data first, then switch the owner's entry to that release. */
 export function publishObjectRelease(
   reserved: string,
-  files: Map<string, string>,
+  files: StartupFiles,
   previous: string | undefined,
   entry: string,
   entryContent: (release: string) => string,
 ) {
   fs.mkdirSync(path.dirname(reserved), { recursive: true });
-  const loader = startupObjectLibrary();
+  const loader = startupObjectLibrary(files.has("custom-fields.json"));
   // Build outside the published directory. A reader or a retry sees a complete release.
   const staging = fs.mkdtempSync(path.join(path.dirname(reserved), ".btc-startup-"));
   try {
     const tree = path.join(staging, "release");
     const hash = createHash("sha256").update(loader);
     for (const name of [...files.keys()].sort()) {
-      const data = fs.readFileSync(files.get(name)!);
+      const source = files.get(name)!;
+      const data = typeof source === "string" ? fs.readFileSync(source) : source;
       hash.update("\0" + name + "\0").update(createHash("sha256").update(data).digest());
       const dest = path.join(tree, "objects", name);
       fs.mkdirSync(path.dirname(dest), { recursive: true });

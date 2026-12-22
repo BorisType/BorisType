@@ -134,6 +134,7 @@ function platform() {
     "../../ws-client/resources/object-open.bs",
     "../../ws-client/resources/object-patch.bs",
     "../resources/startup-objects.bs",
+    "../resources/startup-entry.bs",
   ]) {
     runInNewContext(readFileSync(new URL(path, import.meta.url), "utf8"), context);
   }

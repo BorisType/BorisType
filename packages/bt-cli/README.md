@@ -6,6 +6,8 @@ WebSoft HCM. Он не гарантирует полную JS/npm-совмест
 По умолчанию используется `bare`.
 [Правила выбора режима](https://boristype.github.io/BorisType/reference/compile-modes).
 
+Для [определений полей и страниц в XML](https://boristype.github.io/BorisType/guides/custom-fields-xml) используйте `btc custom-fields pull <тип>` и `btc custom-fields apply <файл> --dry-run`. Команда `btc link` включает декларации из `custom-fields/` в поставку вместе с `objects/`.
+
 ## Установка и первая сборка
 
 Нужен Node.js >=24 и TypeScript 6 Compiler API:

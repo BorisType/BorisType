@@ -73,6 +73,8 @@
 | ----------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | [`btc custom-fields list`](./custom-fields-list.md)   | Найти шаблоны и общие определения полей для типа документа | [`wshcm_get_custom_field_definitions`](../mcp/wshcm_get_custom_field_definitions.md)     |
 | [`btc custom-fields get`](./custom-fields-get.md)     | Прочитать упорядоченные поля и страницы одной области      | [`wshcm_get_custom_field_definitions`](../mcp/wshcm_get_custom_field_definitions.md)     |
+| [`btc custom-fields pull`](./custom-fields-pull.md)   | Создать XML-декларацию полей и страниц проекта             | [`wshcm_pull_custom_field_definitions`](../mcp/wshcm_pull_custom_field_definitions.md)   |
+| [`btc custom-fields apply`](./custom-fields-apply.md) | Проверить или применить XML-декларацию одной области       | —                                                                                        |
 | [`btc custom-fields patch`](./custom-fields-patch.md) | Изменить определения полей и страниц одной области         | [`wshcm_patch_custom_field_definitions`](../mcp/wshcm_patch_custom_field_definitions.md) |
 
 ## Файлы на сервере

@@ -53,12 +53,14 @@ btc xquery --file query.xq --max-rows 50 --json
 btc agents run "$agent_id" --object-id "$id" --params '{"mode":"check"}' --wait 5000 --json
 btc custom-fields list request --limit 20
 btc custom-fields get request_type --template-id "$request_type_id" --json
+btc custom-fields pull subdivision
+btc custom-fields apply custom-fields/subdivision/common.xml --dry-run
 btc custom-fields patch request_type --template-id "$request_type_id" --ops - --dry-run < operations.json
 ```
 
 - `xquery` принимает файл или stdin, включая запросы с префиксом `sql:`. В JSON есть `rows`, `returnedRows` и признак усечения. Integer выводятся точными десятичными строками. Лимит строк ограничивает ответ, стоимость самого запроса определяет стенд.
 - `agents run` запускает существующего серверного агента. Обычный ответ — `accepted`. С `--wait <мс>` возможны `ended` или `wait_timeout`. Таймаут оставляет поток работать. Статус описывает поток, бизнес-результат проверяется отдельно. Для нескольких объектов есть `--object-ids <id...>`.
-- `custom-fields list` перечисляет шаблоны выбранного типа. `get` возвращает общую схему или схему записи, указанной через `--template-id`. `patch` принимает JSON-массив операций и сверяет ревизию. Для проверки ранее прочитанной схемы укажите `--if-match <revision>`. Значения полей документа меняются через `objects patch`. [Операции над полями и страницами](./mcp/wshcm_patch_custom_field_definitions.md)
+- `custom-fields list` перечисляет шаблоны выбранного типа. `get` возвращает общую схему или схему записи, указанной через `--template-id`. Для [деклараций проекта](../guides/custom-fields-xml.md) используйте `pull` и `apply`. Команда `patch` принимает JSON-массив операций и сверяет ревизию. Для проверки ранее прочитанной схемы укажите `--if-match <revision>`. Значения полей документа меняются через `objects patch`. [Операции над полями и страницами](./mcp/wshcm_patch_custom_field_definitions.md)
 
 ## Пакеты объектов
 
@@ -115,7 +117,7 @@ btc files search x-local://data_local/ --glob '*.txt' --query after --json
 | `page-types copy`                                          | `POST objects/mutate`                                  | Вызывает копирование LPE с новым кодом страницы.                                                                                           |
 | `xquery`                                                   | `POST xquery`                                          | Вызывает XQuery с текстом запроса и лимитом строк.                                                                                         |
 | `agents run`                                               | `POST agents/run`                                      | Принимает ID существующего серверного агента, контекст объектов и объявленные параметры. Для запуска нужна standalone-нода.                |
-| `custom-fields list/get/patch`                             | `POST custom-fields`                                   | Открывает штатный реестр, при записи сверяет ревизию и проверяет сохранённую версию в БД и кеше ноды.                                      |
+| `custom-fields list/get/pull/apply/patch`                  | `POST custom-fields`                                   | Открывает штатный реестр, при записи сверяет ревизию и проверяет сохранённую версию в БД и кеше ноды.                                      |
 | `packages export/inspect/import/status`                    | `POST packages`                                        | Обслуживает состав, передачу чанков, импорт и квитанции под текущей учётной записью. Штатный обработчик пакетов формирует отчёты WebSoft.  |
 | `objects apply`                                            | `POST objects/apply`                                   | Принимает локальный XML для проверки и записи.                                                                                             |
 

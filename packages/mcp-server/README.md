@@ -156,6 +156,7 @@ instructions и skill не добавляют гарантий чтения, и�
 | `wshcm_list_object_types`              | Типы объектов и отдельно зарегистрированные каталоги         |
 | `wshcm_list_object_data_types`         | Типы данных объектов и стороны их связей                     |
 | `wshcm_get_custom_field_definitions`   | Поля и страницы одного общего или индивидуального шаблона    |
+| `wshcm_pull_custom_field_definitions`  | Создать XML полей и страниц в `custom-fields/<тип>/` проекта |
 | `wshcm_patch_custom_field_definitions` | Точечная правка полей и страниц с проверкой ревизии          |
 | `wshcm_get_form`                       | XML раскрытого root загруженной XMD                          |
 | `wshcm_get_object`                     | Полный экспортируемый XML объекта и readToken                |
