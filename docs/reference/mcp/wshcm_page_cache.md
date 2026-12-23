@@ -1,7 +1,5 @@
 # wshcm_page_cache
 
-Инструмент доступен только при [подключении через Kestrel](../../guides/mcp-server.md#kestrel).
-
 Сначала проверьте кеш участка `main` по ID страницы.
 
 ```json

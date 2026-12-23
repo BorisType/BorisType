@@ -1,8 +1,8 @@
 # .NET на сервере HCM
 
-[Девять файловых инструментов MCP](../reference/mcp-files.md), [`btc files`](../reference/cli/files-read.md) и `WshcmApi.files` требуют [Kestrel](./kestrel.md) на HCM с .NET 9.
-Обработчики входят в `BorisType.CliTransport.<transportId>.dll` и принимают запросы по маршруту `/api/boristype/builds/<transportId>/files`.
-Отдельная установка `BorisType.FileSystem.dll` больше не требуется.
+CLI, MCP и SDK выполняют операции на стенде через [Kestrel](./kestrel.md) в процессе HCM с .NET 9. Компонент загружает обработчики из `BorisType.CliTransport.<transportId>.dll`. У каждой версии серверного комплекта свой префикс маршрутов `/api/boristype/builds/<transportId>/`.
+
+[Девять файловых инструментов MCP](../reference/mcp-files.md), [`btc files`](../reference/cli/files-read.md) и `WshcmApi.files` используют маршрут `files` этого же комплекта. Отдельная установка `BorisType.FileSystem.dll` больше не требуется.
 
 ## Переход с SOAP
 
@@ -10,7 +10,7 @@
 2. Проверьте [`btc transport status --json`](../reference/cli/transport-status.md) или [`wshcm_runtime_status`](../reference/mcp/wshcm_runtime_status.md). Проверка не устанавливает комплект. При `active` проверьте `runtime.restart`.
 3. При `missing` проверьте, ожидается ли перезапуск. Для установки недостающего поколения используйте [`btc transport install`](../reference/cli/transport-install.md). При `auto` установить его может и первый запрос на чтение. Установщик использует административный SOAP и вспомогательную сборку `BorisType.RuntimeBootstrap`.
 
-Явный выбор SOAP для инструментов вызывает ошибку конфигурации. Загрузка и скачивание файлов также требуют Kestrel. Ранее установленные DLL остаются на ноде. Они могут требоваться старым клиентам.
+При [переходе с загрузчика v1–v3 на v4](./upgrading.md) обновите клиенты и перезапустите ноду. Старые поколения на диске могут сохраниться. Их маршруты после перезапуска вернут HTTP 409.
 
 ## Использование через MCP
 

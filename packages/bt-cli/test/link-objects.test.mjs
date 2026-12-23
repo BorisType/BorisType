@@ -90,6 +90,67 @@ function componentInit(root, name, server = true, library = name, method = "init
   return { ids, events };
 }
 
+test("custom-fields alone have stable XML paths, validate before clean, and retire without deleting fields", (t) => {
+  const root = project(t);
+  const file = "custom-fields/subdivision/common.xml";
+  const xml = "<subdivision><fields><field><name>bt_code</name><title>Код</title></field></fields></subdivision>";
+  put(root, file, xml);
+  link(root, "--clean");
+  const [dir] = startup(root);
+  const plan = path.join(dir, "..", file);
+  assert.equal(fs.readFileSync(plan, "utf8"), xml);
+  const loader = fs.readFileSync(path.join(dir, "../loader.js"), "utf8");
+  put(root, file, xml.replace("title", "unknown").replace("/title", "/unknown"));
+  const invalid = spawnSync(process.execPath, [cli, "link", "--clean", "--external-runtime"], { cwd: root, encoding: "utf8" });
+  assert.notEqual(invalid.status, 0);
+  assert.match(invalid.stdout + invalid.stderr, /unknown/);
+  assert.ok(fs.existsSync(plan));
+  put(root, file, xml.replace("Код", "Новое"));
+  link(root);
+  assert.equal(startup(root)[0], dir);
+  assert.equal(fs.readFileSync(plan, "utf8"), xml.replace("Код", "Новое"));
+  assert.equal(fs.readFileSync(path.join(dir, "../loader.js"), "utf8"), loader);
+  fs.unlinkSync(path.join(root, file));
+  link(root);
+  assert.ok(!fs.existsSync(path.join(root, "dist/wt/bt-startup-objects/init.xml")));
+});
+
+test("a custom field scope cannot be owned by both a standalone and a component", async (t) => {
+  const root = project(t);
+  const packages = [{ name: "app" }, { name: "comp" }];
+  for (const [name, kind] of [
+    ["app", "standalone"],
+    ["comp", "component"],
+  ]) {
+    put(root, name + "/package.json", JSON.stringify({ name, version: "1.0.0", "ws:package": kind, "ws:name": name, main: "index.js" }));
+    put(root, name + "/build/index.js", "function init() {}");
+    put(
+      root,
+      name + "/custom-fields/subdivision/common.xml",
+      "<subdivision><fields><field><name>x</name><title>X</title></field></fields></subdivision>",
+    );
+  }
+  await assert.rejects(
+    processPackagesLinking(root, packages, { externalRuntime: true }),
+    /duplicate custom field scope subdivision\/common.xml/i,
+  );
+});
+
+test("a component can ship a template together with its owner", (t) => {
+  const root = project(t);
+  put(root, "package.json", JSON.stringify({ name: "sample_c", "ws:package": "component", "ws:name": "sample_c" }));
+  put(root, "objects/request_type/42.xml", "<request_type/>");
+  put(root, "custom-fields/request_type/42.xml", "<request_type><sheets><sheet><id>p</id><title>T</title></sheet></sheets></request_type>");
+  put(root, "dist/components/sample_c/bt-startup-objects/active.txt", "a".repeat(64));
+  link(root, "--clean");
+  const release = path.join(root, "dist/components/sample_c/bt-startup-objects");
+  const dir = path.join(release, "objects");
+  assert.deepEqual(fs.readdirSync(release).sort(), ["custom-fields", "loader.js", "objects"]);
+  assert.ok(fs.existsSync(path.join(dir, "request_type/42.xml")));
+  assert.ok(fs.existsSync(path.join(release, "custom-fields/request_type/42.xml")));
+  assert.ok(!fs.existsSync(path.join(root, "dist/source/api_ext.xml")));
+});
+
 test("independent component releases survive overlays, including a component with only XML", (t) => {
   const install = project(t);
   const a = project(t);
@@ -106,18 +167,24 @@ test("independent component releases survive overlays, including a component wit
     fs.cpSync(path.join(root, "dist/components", name), path.join(install, "dist/components", name), { recursive: true });
   }
   assert.deepEqual(componentInit(install, "sample_a"), { ids: ["11"], events: ["objects", "custom"] });
-  assert.deepEqual(componentInit(install, "sample_a", true, "sample_a", "BtInitWithStartupObjects"), {
+  assert.deepEqual(componentInit(install, "sample_a", true, "sample_a", "BtInitWithProjectXml"), {
     ids: ["11"],
     events: ["objects", "custom"],
   });
   assert.deepEqual(componentInit(install, "sample_a", false), { ids: [], events: ["custom"] });
   assert.deepEqual(componentInit(install, "sample_b"), { ids: ["22"], events: ["objects"] });
 
-  fs.unlinkSync(path.join(a, "objects/role/11.xml"));
+  const script = path.join(a, "dist/components/sample_a/spxml/sample_a.js");
+  const initial = fs.readFileSync(script, "utf8");
+  put(a, "objects/role/11.xml", '<role bt-mode="ignore"/>');
   put(a, "objects/role/33.xml", "<role/>");
   link(a);
   fs.cpSync(path.join(a, "dist/components/sample_a"), path.join(install, "dist/components/sample_a"), { recursive: true });
-  assert.deepEqual(componentInit(install, "sample_a"), { ids: ["33"], events: ["objects", "custom"] });
+  assert.equal(fs.readFileSync(script, "utf8"), initial);
+  const deployed = path.join(install, "dist/components/sample_a/bt-startup-objects");
+  assert.deepEqual(fs.readdirSync(deployed).sort(), ["loader.js", "objects"]);
+  assert.equal(fs.readFileSync(path.join(deployed, "objects/role/11.xml"), "utf8"), '<role bt-mode="ignore"/>');
+  assert.deepEqual(componentInit(install, "sample_a"), { ids: ["11", "33"], events: ["objects", "custom"] });
   assert.deepEqual(componentInit(install, "sample_b").ids, ["22"]);
 
   fs.rmSync(path.join(a, "objects"), { recursive: true });
@@ -221,7 +288,7 @@ test("a rejected native initializer leaves the previous linked initializer usabl
   put(root, "objects/role/55.xml", "<role/>");
   put(root, "build/spxml/app.js", "function init() { application(); }");
   link(root);
-  put(root, "build/spxml/app.js", "function BtInitWithStartupObjects() {}");
+  put(root, "build/spxml/app.js", "function BtInitWithProjectXml() {}");
   await assert.rejects(processPackagesLinking(root, [{ name: "." }], { externalRuntime: true }), /reserved startup method/);
   put(root, "build/spxml/app.js", Buffer.from([0xff, 0xfe, 0x41, 0x00]));
   await assert.rejects(processPackagesLinking(root, [{ name: "." }], { externalRuntime: true }), /Expected UTF-8/);
@@ -257,7 +324,7 @@ test("two components cannot publish releases into the same installation director
   assert.ok(!fs.existsSync(path.join(root, "dist/components/shared")));
 });
 
-test("objects-only project links without a build and retires removed files across upload overlays", (t) => {
+test("objects-only project relinks into a stable path and cleans up stale local XML", (t) => {
   const root = project(t);
   const object = "objects/cost_center/9007199254740993.xml";
   const bytes = Buffer.from("\uFEFF<cost_center><name>Центр</name></cost_center>\r\n");
@@ -270,9 +337,10 @@ test("objects-only project links without a build and retires removed files acros
   fs.unlinkSync(path.join(root, "objects/cost_center/11.xml"));
   link(root);
   const [next] = startup(root);
-  assert.notEqual(first, next, "an overlay upload may leave files at the old remote URL");
+  assert.equal(first, next);
+  assert.equal(first, path.join(root, "dist/wt/bt-startup-objects/objects"));
+  assert.deepEqual(fs.readdirSync(path.dirname(first)).sort(), ["init.xml", "loader.js", "objects"]);
   assert.deepEqual(fs.readdirSync(path.join(next, "cost_center")), ["9007199254740993.xml"]);
-  assert.equal(fs.existsSync(first), false, "old releases should not enter the next archive");
 
   fs.rmSync(path.join(root, "objects"), { recursive: true });
   link(root, "--clean");

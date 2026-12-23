@@ -83,6 +83,12 @@ function platform() {
     UrlFromDocID: (n) => String(BigInt.asUintN(63, n)),
     DocIDFromUrl: BigInt,
     UrlExists: (url) => records.has(url),
+    DeleteDoc(url, permanent) {
+      assert.equal(permanent, false);
+      if (controls.deleteError) throw Error("delete failed");
+      assert.ok(records.delete(url));
+      saves.push("trash:" + url);
+    },
     OpenDoc(url) {
       controls.beforeOpen?.(url);
       if (controls.openError) throw Error("cannot read");
@@ -134,6 +140,8 @@ function platform() {
     "../../ws-client/resources/object-open.bs",
     "../../ws-client/resources/object-patch.bs",
     "../resources/startup-objects.bs",
+    "../resources/startup-custom-fields.bs",
+    "../../dotnet/probes/HttpMapping/Cli/apply.bs",
   ]) {
     runInNewContext(readFileSync(new URL(path, import.meta.url), "utf8"), context);
   }
@@ -145,8 +153,93 @@ function platform() {
       parent = dirname(parent);
     }
   }
+  context.EncodeJson = JSON.stringify;
   return { ...context, records, putFile, controls, saves, logs };
 }
+
+const ignore = '<cost_center bt-mode="ignore"/>';
+const trash = '<cost_center bt-mode="trash"/>';
+
+test("same file switches from merge to ignore to trash without recreating a removed object", () => {
+  const p = platform();
+  const file = "/wt/deploy/objects/cost_center/" + id + ".xml";
+  function load(data) {
+    p.putFile(file, data);
+    return p.BtLoadStartupObjects([rootUrl])[0].status;
+  }
+  assert.equal(load(xml), "created");
+  p.records.get(id).values.name = "manual";
+  p.controls.openError = true;
+  assert.equal(load(ignore), "ignored");
+  assert.equal(p.records.get(id).values.name, "manual");
+  p.controls.openError = false;
+  assert.equal(load(trash), "trashed");
+  assert.equal(load(trash), "unchanged");
+  assert.equal(load(ignore), "ignored");
+  assert.equal(p.records.size, 0);
+  assert.deepEqual(p.saves, [id, "trash:" + id]);
+});
+
+test("Kestrel apply previews markers and never sends them to document Save", () => {
+  const p = platform();
+  p.BtApplyStartupObject(xml, "cost_center", id, false);
+  for (const [input, dryRun, status] of [
+    [ignore, false, "ignored"],
+    [trash, true, "would_trash"],
+    [trash, false, "trashed"],
+    [trash, false, "unchanged"],
+  ]) {
+    const state = p.BtCliPrepare(input, "cost_center", id, dryRun);
+    assert.equal(state.needsSave, false);
+    assert.equal(state.needsTrash, status === "trashed");
+    if (state.needsTrash) assert.ok(p.records.has(id));
+    const receipt = JSON.parse(state.needsTrash ? p.BtCliTrash(state) : state.receipt);
+    assert.equal(receipt.status, status, receipt.error);
+    assert.equal(receipt.writeStatus, status === "trashed" ? "saved" : "not_attempted");
+    assert.equal(receipt.changed, status === "trashed" || status === "would_trash");
+  }
+  assert.deepEqual(p.saves, [id, "trash:" + id]);
+});
+
+test("trash refuses nonempty or nested markers, invalid identities, unreadable or changed records", () => {
+  const p = platform();
+  const apply = (data) => p.BtApplyStartupObject(data, "cost_center", id, false);
+  apply(xml);
+  for (const invalid of [
+    '<cost_center bt-mode="trash"><name>foo</name></cost_center>',
+    '<cost_center bt-mode="ignore">text</cost_center>',
+    '<cost_center><name bt-mode="trash"/></cost_center>',
+    '<cost_center><name bt-mode="ignore"/></cost_center>',
+    '<role bt-mode="trash"/>',
+    '<cost_center default="false" bt-mode="trash"/>',
+  ])
+    assert.equal(apply(invalid).ok, false, invalid);
+  p.controls.openError = true;
+  assert.match(apply(trash).error, /cannot read/);
+  p.controls.openError = false;
+  p.records.get(id).id = "123";
+  assert.match(apply(trash).error, /identity/);
+  p.records.get(id).id = id;
+  let calls = 0;
+  p.controls.beforeOpen = () => {
+    if (++calls === 2) p.records.get(id).values.name = "changed";
+  };
+  assert.match(apply(trash).error, /changed/i);
+  p.controls.deleteError = true;
+  const result = apply(trash);
+  assert.equal(result.phase, "trash");
+  assert.equal(result.writeStatus, "unknown");
+  assert.deepEqual(p.saves, [id]);
+});
+
+test("a later invalid document blocks even an earlier trash", () => {
+  const p = platform();
+  p.BtApplyStartupObject(xml, "cost_center", "1", false);
+  p.putFile("/wt/deploy/objects/cost_center/1.xml", trash);
+  p.putFile("/wt/deploy/objects/cost_center/2.xml", "<cost_center><bad/></cost_center>");
+  assert.throws(() => p.BtLoadStartupObjects([rootUrl]), /Unknown XML field/);
+  assert.ok(p.records.has("1"));
+});
 
 test("fixed ID preview, create with form defaults, partial update, and a second boot without Save", () => {
   const p = platform();

@@ -12,7 +12,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { logger } from "../logger.js";
 import { DependencyNode } from "./dependencies.js";
-import { componentStartupActivePath } from "../startup-object-library";
+import { startupLoaderPath } from "../startup-object-library";
 import { isObjectsOnlyProject } from "./startup-objects.js";
 import { BtConfigLinkingPackage } from "../config.js";
 import { PackageInfo, PackageType, LinkingContext, ApiExtEntry } from "./types.js";
@@ -220,7 +220,7 @@ export function parseUserPackageInfo(
   }
 
   if (!fs.existsSync(sourceDir)) {
-    const previous = path.join(projectPath, "dist", targetPath, componentStartupActivePath);
+    const previous = path.join(projectPath, "dist", targetPath, startupLoaderPath);
     const xmlOnly =
       packageType === "component" &&
       !packageJson.main &&

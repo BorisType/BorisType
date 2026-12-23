@@ -1,7 +1,5 @@
 # wshcm_inspect_resource
 
-Инструмент доступен только при [подключении через Kestrel](../../guides/mcp-server.md#kestrel).
-
 Сравнить ресурс, который видит HCM, и физический файл на той же ноде.
 
 ```json

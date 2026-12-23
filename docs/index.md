@@ -13,6 +13,9 @@ hero:
       text: Установить skills
       link: /guides/agent-skills
     - theme: alt
+      text: Обновить стенд
+      link: /guides/upgrading
+    - theme: alt
       text: О проекте
       link: /guides/what-is-boristype
 
@@ -29,10 +32,10 @@ features:
     details: Установка на ноде HCM, работа нескольких версий SDK и диагностика загрузчика.
     link: /guides/kestrel
     linkText: Подключить Kestrel
-  - title: .NET библиотеки
-    details: Настройка Kestrel для файловых операций в MCP, CLI и SDK на WebSoft HCM с .NET 9.
-    link: /guides/dotnet
-    linkText: Установка и совместимость
+  - title: XML в проекте
+    details: Храните служебные объекты, настраиваемые поля и страницы в Git. Проверяйте изменения перед поставкой и применяйте их при старте HCM.
+    link: /guides/startup-objects
+    linkText: Подготовить XML
   - title: Agent skills
     details: Независимо устанавливаемые инструкции по WebSoft HCM, работе с MCP и веб-администратором.
     link: /guides/agent-skills
@@ -43,7 +46,7 @@ features:
     linkText: Начать работу с компилятором
 ---
 
-MCP, серверные команды CLI, DLL и skills можно использовать независимо от компилятора.
+Для работы CLI, MCP и SDK со стендом нужны [Kestrel на .NET 9](./guides/dotnet.md) и полный администратор HCM. Установщик использует административный SOAP. [Проверить подключение без установки](./reference/cli/transport-status.md) можно до первого обращения к данным.
 Файловые инструменты работают с физическими файлами. Для ресурсов в SQL-хранилище
 содержимое по тому же URL может отличаться. См. [границы файловых операций](./guides/mcp-server#фаиловые-операции-и-ограничения).
 

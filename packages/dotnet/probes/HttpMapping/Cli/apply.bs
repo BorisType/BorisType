@@ -1,9 +1,17 @@
 // Compiled into the component's private code library alongside the startup patcher.
 function BtCliPrepare(xml, objectType, id, dryRun) {
     var result = BtStartupResult(objectType, id, dryRun);
-    var state = {result:result, needsSave:false};
+    var state = {result:result, needsSave:false, needsTrash:false};
     try {
         var plan = BtStartupPrepare(xml, result);
+        if (plan.mode == 'trash' || plan.mode == 'ignore') {
+            if (plan.mode == 'trash' && plan.exists && !dryRun) {
+                state.plan = plan;
+                state.needsTrash = true;
+            }
+            else state.receipt = EncodeJson(BtStartupFinish(plan, result));
+            return state;
+        }
         var node;
         for (node in plan.nodes) {
             if (node.parentIndex == 0 && node.name == 'doc_info') throw 'doc_info is maintained by WebSoft';
@@ -22,6 +30,16 @@ function BtCliPrepare(xml, objectType, id, dryRun) {
     catch (err) { result.error = StrLeftCharRange(String(err), 2000); }
     state.receipt = EncodeJson(result);
     return state;
+}
+
+function BtCliTrash(state) {
+    var result = state.result;
+    try {
+        if (!state.needsTrash || result.dryRun || state.plan.mode != 'trash') throw 'Expected a prepared trash operation';
+        BtStartupFinish(state.plan, result);
+    }
+    catch (err) { result.error = StrLeftCharRange(String(err), 2000); }
+    return EncodeJson(result);
 }
 
 function BtCliReadback(state) {

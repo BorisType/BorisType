@@ -1,15 +1,16 @@
 // Fixed-ID project objects. Input XML and native merge semantics are provided by
 // startup-xml.bs and the SDK's object-patch.bs in the same code library.
-function BtStartupCheckKey(objectType, id) {
+function BtStartupCheckKey(objectType, id, fields) {
     var letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_';
     var allowed = letters;
     var i; var count = StrCharCount(objectType);
     if (count == 0) throw 'Empty object type';
     for (i = 0; i < count; i++) {
-        if (i == 1) allowed = letters + '0123456789';
+        if (i == 1) allowed = letters + '0123456789' + (fields ? '.-' : '');
         if (!StrContains(allowed, StrCharRangePos(objectType, i, i + 1)))
             throw 'Invalid object type: ' + objectType;
     }
+    if (fields && id == 'common') return;
     if (DataType(id) != 'string' || StrLen(id) == 0 || StrLen(id) > 20 || id == '0' || StrInt(Int(id)) != id)
         throw 'Expected a canonical positive decimal object ID: ' + id;
 }
@@ -56,8 +57,10 @@ function BtStartupRegisteredForm(objectType) {
 
 function BtStartupPrepare(xmlText, result) {
     var id = result.id; var objectType = result.objectType;
-    BtStartupCheckKey(objectType, id);
+    BtStartupCheckKey(objectType, id, false);
     var input = BtReadStartupXml(xmlText, objectType, id);
+    var mode = input.nodes[0].mode;
+    if (mode == 'ignore') return {mode:mode};
     var formUrl = BtStartupRegisteredForm(objectType);
     var form = FetchForm(formUrl);
     if (input.formUrl != '' && input.formUrl != formUrl && input.formUrl != form.Url)
@@ -65,8 +68,11 @@ function BtStartupPrepare(xmlText, result) {
     if (input.root != objectType || form.TopElem.Name != objectType || form.IsCatalog)
         throw 'XML root, object directory and object form must agree';
     BtStartupCheckFields(form, input.nodes);
-    var source = CreateElemByFormElem(form.TopElem);
-    BtPatchLoadSource(source, input.nodes);
+    var source;
+    if (mode != 'trash') {
+        source = CreateElemByFormElem(form.TopElem);
+        BtPatchLoadSource(source, input.nodes);
+    }
     result.phase = 'read';
     var url = UrlFromDocID(Int(id));
     // Some native providers mask off bit 63 when producing an object URL.
@@ -78,17 +84,21 @@ function BtStartupPrepare(xmlText, result) {
         BtStartupCheckDoc(candidate, id, objectType, form.Url);
         original = candidate.TopElem.Xml;
     }
-    else candidate = OpenNewDoc(form.Url);
+    if (mode == 'trash') {
+        result.changed = exists;
+        return {mode:mode,url:url,formUrl:form.Url,schema:form.TopElem.Xml,exists:exists,original:original};
+    }
+    if (!exists) candidate = OpenNewDoc(form.Url);
     result.phase = 'patch';
     BtPatchDocument(candidate.TopElem, source, input.nodes, !exists, false);
     result.changed = !exists || candidate.TopElem.Xml != original;
-    return {url:url,formUrl:form.Url,schema:form.TopElem.Xml,source:source,nodes:input.nodes,
+    return {mode:mode,url:url,formUrl:form.Url,schema:form.TopElem.Xml,source:source,nodes:input.nodes,
         exists:exists,original:original,candidate:candidate};
 }
 
 function BtStartupRecheck(plan, result) {
     var id = result.id; var objectType = result.objectType;
-    if (!plan.exists && !result.dryRun) {
+    if (!plan.exists && !result.dryRun && plan.mode != 'trash') {
         result.phase = 'bind';
         plan.candidate.BindToDb(DefaultDb, Int(id));
         BtStartupCheckDoc(plan.candidate, id, objectType, plan.formUrl);
@@ -96,10 +106,10 @@ function BtStartupRecheck(plan, result) {
     result.phase = 'recheck';
     var fresh = BtStartupOpen(id, plan.url);
     if (plan.exists != (fresh != undefined) || FetchForm(plan.formUrl).TopElem.Xml != plan.schema)
-        throw 'Object existence or form changed before Save';
+        throw 'Object existence or form changed before write';
     if (plan.exists) {
         BtStartupCheckDoc(fresh, id, objectType, plan.formUrl);
-        if (fresh.TopElem.Xml != plan.original) throw 'Object changed before Save';
+        if (fresh.TopElem.Xml != plan.original) throw 'Object changed before write';
     }
 }
 
@@ -113,8 +123,21 @@ function BtStartupReadback(plan, result) {
 }
 
 function BtStartupFinish(plan, result) {
-    BtStartupRecheck(plan, result);
-    if (!result.changed) result.status = 'unchanged';
+    if (plan.mode != 'ignore') BtStartupRecheck(plan, result);
+    if (plan.mode == 'ignore') result.status = 'ignored';
+    else if (!result.changed) result.status = 'unchanged';
+    else if (plan.mode == 'trash') {
+        if (result.dryRun) result.status = 'would_trash';
+        else {
+            result.phase = 'trash';
+            result.writeStatus = 'unknown';
+            DeleteDoc(plan.url, false);
+            result.writeStatus = 'saved';
+            result.phase = 'readback';
+            if (BtStartupOpen(result.id, plan.url) != undefined) throw 'Document still exists after trash';
+            result.status = 'trashed';
+        }
+    }
     else if (result.dryRun) result.status = plan.exists ? 'would_update' : 'would_create';
     else {
         result.phase = 'save';
@@ -140,7 +163,7 @@ function BtApplyStartupObject(xmlText, objectType, id, dryRun) {
     catch (err) { result.error = StrLeftCharRange(String(err), 2000); return result; }
 }
 
-function BtStartupFiles(directoryUrls) {
+function BtStartupFiles(directoryUrls, fields) {
     var files = []; var i; var j; var k; var base; var entries; var typeDir; var children; var path;
     var objectType; var name; var id;
     for (i = 0; i < ArrayCount(directoryUrls); i++) {
@@ -161,7 +184,7 @@ function BtStartupFiles(directoryUrls) {
                 if (!StrEnds(name, '.xml', true)) continue;
                 if (!StrEnds(name, '.xml')) throw 'Expected .xml object filename: ' + path;
                 id = StrLeftCharRange(name, StrCharCount(name) - 4);
-                try { BtStartupCheckKey(objectType, id); }
+                try { BtStartupCheckKey(objectType, id, fields); }
                 catch (invalidKey) { throw 'Invalid startup object path ' + path + ': ' + String(invalidKey); }
                 files.push({path:path,objectType:objectType,id:id});
             }
@@ -170,10 +193,10 @@ function BtStartupFiles(directoryUrls) {
     return ArraySort(files, 'This.path', '+');
 }
 
-function BtLoadStartupObjects(directoryUrls) {
-    var files; var seen = {}; var plans = []; var results = []; var i; var file; var result; var message;
+function BtStartupPrepareObjects(directoryUrls) {
+    var files; var seen = {}; var plans = []; var results = []; var i; var file; var result;
     try {
-        files = BtStartupFiles(directoryUrls);
+        files = BtStartupFiles(directoryUrls, false);
         for (i = 0; i < ArrayCount(files); i++) {
             file = files[i];
             if (BtPatchLookup(seen, file.id) != undefined)
@@ -189,19 +212,30 @@ function BtLoadStartupObjects(directoryUrls) {
             plans.push(BtStartupPrepare(LoadFileDataRange(file.path, 0, 262145), result));
             results.push(result);
         }
+        return {files:files,plans:plans,results:results};
+    }
+    catch (err) { BtStartupObjectError(err, file, result); }
+}
+
+function BtStartupFinishObjects(batch) {
+    var i; var file; var result;
+    var files = batch.files; var plans = batch.plans; var results = batch.results;
+    try {
         for (i = 0; i < ArrayCount(plans); i++) {
             file = files[i]; result = results[i];
             BtStartupFinish(plans[i], result);
             alert('BorisType objects ' + file.path + ': ' + result.status);
         }
     }
-    catch (err) {
-        message = 'BorisType objects';
-        if (result != undefined)
-            message += ' ' + file.path + ' ID ' + file.id + ' (' + result.phase + ', ' + result.writeStatus + ')';
-        message += ': ' + StrLeftCharRange(String(err), 2000);
-        alert(message);
-        throw message;
-    }
+    catch (err) { BtStartupObjectError(err, file, result); }
     return results;
+}
+
+function BtStartupObjectError(err, file, result) {
+    var message = 'BorisType objects';
+    if (result != undefined)
+        message += ' ' + file.path + ' ID ' + file.id + ' (' + result.phase + ', ' + result.writeStatus + ')';
+    message += ': ' + StrLeftCharRange(String(err), 2000);
+    alert(message);
+    throw message;
 }

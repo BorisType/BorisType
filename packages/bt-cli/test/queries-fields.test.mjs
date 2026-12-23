@@ -1,7 +1,7 @@
 import { kestrelServer } from "./kestrel-server.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,17 +20,12 @@ async function fixture(t, reply) {
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
-  const run = (args, stdin) => {
-    const promise = exec(process.execPath, [
-      cli,
-      ...args,
-      "--transport",
-      "kestrel",
-      "--host",
-      "127.0.0.1",
-      "--port",
-      String(server.address().port),
-    ]);
+  const run = (args, stdin, cwd) => {
+    const promise = exec(
+      process.execPath,
+      [cli, ...args, "--transport", "kestrel", "--host", "127.0.0.1", "--port", String(server.address().port)],
+      { cwd },
+    );
     promise.child.stdin.end(stdin);
     return promise;
   };
@@ -183,6 +178,76 @@ test("custom-fields lists templates and checks a same-scope revision before send
   );
   assert.deepEqual(requests[0], { operation: "list", objectType: "request", offset: 1, limit: 1 });
   assert.deepEqual(requests[4], { operation: "patch", scope, operations, expected: snapshot, dryRun: true });
+});
+
+test("custom-fields XML pull and apply preserve template IDs, text, ordering and registry revisions", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "btc-fields-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const id = "9007199254740993";
+  const scope = { objectType: "request_type", templateId: id };
+  const snapshot = { url: "x-local://wt_data/lists/wtv_custom_templates.xml", xml: "<custom_templates/>" };
+  const page = { title: "Основное", accessGroupId: id };
+  const field = {
+    title: "  R&D <1>\r\n",
+    pageId: "p",
+    type: "combo",
+    options: ["01", "false"],
+    required: false,
+    showOnPortal: true,
+    catalog: null,
+    defaultValueFormula: 'return "Пример";',
+    visibilityConditions: [{ field: "code", operator: "eq", values: ["1", "2"] }],
+  };
+  const definition = { exists: true, fields: [{ name: "x", ...field }], pages: [{ id: "p", ...page }], fieldTypes: [] };
+  const { run, calls } = await fixture(t, (n) => ({
+    ok: true,
+    snapshot,
+    definition,
+    ...(n === 5 ? { changed: false, writeStatus: "not_attempted" } : {}),
+  }));
+  const pull = ["custom-fields", "pull", scope.objectType, "--template-id", id, "--json"];
+  const path = join(root, "custom-fields", "request_type", id + ".xml");
+  const saved = JSON.parse((await run(pull, undefined, root)).stdout);
+  assert.equal(saved.file.path, path);
+  const xml = await readFile(path, "utf8");
+  assert.match(xml, /<request_type>[\s\S]*<id>9007199254740993<\/id>/);
+  assert.match(xml, /<sheet_id>p<\/sheet_id>/);
+  await assert.rejects(run(pull, undefined, root), (err) => /exists/i.test(err.stderr));
+  const apply = ["custom-fields", "apply", path, "--json", "--dry-run", "--if-match"];
+  await assert.rejects(run([...apply, "0".repeat(64)], undefined, root), (err) => /revision/i.test(err.stderr));
+  const result = JSON.parse((await run([...apply, saved.revision], undefined, root)).stdout);
+  assert.equal(result.dryRun, true);
+  assert.deepEqual(
+    calls.map((x) => x.operation),
+    ["get", "get", "get", "get", "patch"],
+  );
+  assert.deepEqual(calls.at(-1), {
+    operation: "patch",
+    scope,
+    expected: snapshot,
+    dryRun: true,
+    operations: [
+      { op: "upsertPage", id: "p", set: page },
+      { op: "upsertField", name: "x", set: field },
+    ],
+  });
+});
+
+test("a field ignore marker retires a scope without contacting HCM, trash stays object-only", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "btc-ignore-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dir = join(root, "custom-fields/request_type");
+  await mkdir(dir, { recursive: true });
+  const file = join(dir, "42.xml");
+  const { run, calls } = await fixture(t, () => assert.fail("unexpected HCM call"));
+  const args = ["custom-fields", "apply", file, "--json", "--dry-run"];
+  await writeFile(file, '<request_type bt-mode="ignore"/>');
+  assert.equal(JSON.parse((await run(args, undefined, root)).stdout).status, "ignored");
+  for (const invalid of ['<request_type bt-mode="trash"/>', '<request_type bt-mode="ignore"><fields/></request_type>']) {
+    await writeFile(file, invalid);
+    await assert.rejects(run(args, undefined, root));
+  }
+  assert.deepEqual(calls, []);
 });
 
 test("queries, agent parameters and ordered field operations reject invalid input locally", async () => {

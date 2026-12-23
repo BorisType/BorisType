@@ -6,6 +6,8 @@ WebSoft HCM. Он не гарантирует полную JS/npm-совмест
 По умолчанию используется `bare`.
 [Правила выбора режима](https://boristype.github.io/BorisType/reference/compile-modes).
 
+Для [определений полей и страниц в XML](https://boristype.github.io/BorisType/guides/custom-fields-xml) используйте `btc custom-fields pull <тип>` и `btc custom-fields apply <файл> --dry-run`. Команда `btc link` включает декларации из `custom-fields/` в поставку вместе с `objects/`.
+
 ## Установка и первая сборка
 
 Нужен Node.js >=24 и TypeScript 6 Compiler API:
@@ -45,7 +47,7 @@ npx btc build --compile-mode bare
 | `btc push`                             | Загрузить готовый dist и выполнить initialization на HCM     |
 | `btc dev --no-push`                    | Watch/build/link локально; без этого флага auto-push включён |
 
-Для CI/CD положите определения в `objects/<тип>/<ID>.xml`. Для `ws:package: component` загрузчик и XML поставляются в `components/<ws:name>/` и применяются при инициализации этого компонента. Для standalone и проектов из одних XML используется общий startup. [Пример и правила обновления](https://boristype.github.io/BorisType/guides/startup-objects).
+Для CI/CD положите определения в `objects/<тип>/<ID>.xml`. Для `ws:package: component` загрузчик и XML поставляются в `components/<ws:name>/` и применяются при инициализации этого компонента. Для standalone и проектов из одних XML используется общий startup. При `push` старые файлы на сервере сохраняются. Чтобы перестать управлять записью, поставьте `<cost_center bt-mode="ignore"/>` по прежнему пути. Для перемещения в корзину используйте `<cost_center bt-mode="trash"/>`. После восстановления записи активный `trash` сработает снова. Для XML настраиваемых полей доступен только `ignore`. [Пример и правила обновления](https://boristype.github.io/BorisType/guides/startup-objects).
 
 Команды `link`, `dev` и `push` работают с готовыми пакетами.
 Инициализация пакета зависит от формата выходных файлов и его метаданных.

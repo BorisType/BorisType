@@ -1,6 +1,6 @@
 # @boristype/ws-client
 
-SDK для WebSoft HCM на Node.js 24.24.0 и новее. Все операции используют Kestrel. Требуются HCM с .NET 9 и полный администратор. SOAP нужен только установщику серверного комплекта.
+SDK для WebSoft HCM на Node.js 24 и новее. Для совместного использования с MCP нужен Node.js от 24.24.0. Все операции используют Kestrel. Требуются HCM с .NET 9 и полный администратор. SOAP нужен только установщику серверного комплекта.
 
 Первый авторизованный запрос, включая статус, [прогревает библиотеки BorisScript](https://boristype.github.io/BorisType/guides/kestrel#warmup) для данного поколения в процессе HCM. Если служебная проверка файла вернула ошибку, SDK сообщает имя файла и не повторяет операцию.
 
@@ -187,6 +187,21 @@ hooks. При ошибке readback признанное подтвержден�
 platform code. При неизвестном исходе установите состояние перед новым вызовом.
 
 [XML-режимы, native acceptance и границы](https://github.com/BorisType/BorisType/blob/main/refs/mcp/xml-object-patch.md).
+
+## Выгрузка XML в проект
+
+Передайте локальный корень проекта вторым аргументом `WshcmApi`. Подставьте существующий ID и область с настроенными полями. Для ID используйте десятичные строки.
+
+```js
+const api = new WshcmApi(evaluator, { projectDirectory: process.cwd() });
+const document = await api.objects.pull({ id: "7349586349801536169" });
+const fields = await api.customFields.pull({ scope: { objectType: "subdivision" } });
+console.log(document.file.path, fields.file.path);
+```
+
+`objects.pull` создаёт `objects/<тип>/<ID>.xml` без корневого `doc_info`. `customFields.pull` создаёт `custom-fields/<тип>/common.xml` или `custom-fields/<владелец>/<templateId>.xml`. Существующие файлы защищены от перезаписи. Перед коммитом проверьте секреты, скрипты и условия доступа. Выгрузка возвращает ревизию исходных данных.
+
+Для локальной проверки XML полей используйте `readCustomFieldDeclaration(filename, { projectDirectory })`. В результате доступны `scope` и `operations`. Для отключённой области возвращаются `ignored: true` и пустой список операций. [Правила поставки XML](https://boristype.github.io/BorisType/guides/custom-fields-xml).
 
 ## Определения настраиваемых полей
 

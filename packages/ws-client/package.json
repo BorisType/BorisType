@@ -9,6 +9,8 @@
     "build",
     "resources/dotnet",
     "resources/kestrel",
+    "resources/object-open.bs",
+    "resources/object-patch.bs",
     "resources/runtime-bootstrap.bs",
     "resources/kestrel-stage.bs",
     "README.md"

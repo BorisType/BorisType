@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import * as path from "node:path";
-import { wshcmSchemas } from "@boristype/ws-client";
+import { customFieldStartupSchema, wshcmSchemas } from "@boristype/ws-client";
 
-export const componentStartupInitMethod = "BtInitWithStartupObjects";
-export const componentStartupActivePath = "bt-startup-objects/active.txt";
+export const componentStartupInitMethod = "BtInitWithProjectXml";
+export const startupLoaderPath = "bt-startup-objects/loader.js";
 export const startupObjectApiName = "module:bt-startup-objects";
 export const startupObjectInitUrl = "x-local://wt/bt-startup-objects/init.xml";
 
@@ -20,7 +20,7 @@ export function startupObjectIdentity(filename: string): { objectType: string; i
   return { objectType, id };
 }
 
-/** Both startup and single-file apply execute this exact library. */
+/** Keep one loader at a stable URL even when a project starts or stops shipping fields. */
 export function startupObjectLibrary(): string {
   const resources = path.resolve(__dirname, "../../resources");
   return [
@@ -28,7 +28,11 @@ export function startupObjectLibrary(): string {
     require.resolve("@boristype/ws-client/resources/object-patch.bs"),
     path.join(resources, "startup-xml.bs"),
     path.join(resources, "startup-objects.bs"),
+    require.resolve("@boristype/ws-client/resources/kestrel/release/spxml/custom-field-definitions.bs"),
+    path.join(resources, "startup-field-xml.bs"),
+    path.join(resources, "startup-custom-fields.bs"),
   ]
     .map((file) => readFileSync(file, "utf8"))
+    .concat(`function BtStartupFieldSchema() { return ParseJson(${JSON.stringify(JSON.stringify(customFieldStartupSchema()))}); }`)
     .join("\n");
 }

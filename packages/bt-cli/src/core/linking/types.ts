@@ -11,6 +11,9 @@ import type { logger } from "../logger";
  */
 export type Logger = typeof logger;
 
+/** Paths to object XML and validated UTF-8 bytes of field declarations. */
+export type StartupFiles = Map<string, string | Buffer>;
+
 /**
  * Тип BorisType пакета
  * - standalone: самостоятельный модуль, инициализируется через api_ext.xml
@@ -36,7 +39,7 @@ export type ApiExtEntry = {
 export type PackageInfo = {
   /** Исходный DependencyNode (если есть) */
   dependencyNode?: DependencyNode;
-  componentObjects?: { files: Map<string, string>; previous?: string };
+  componentObjects?: { files: StartupFiles; enabled: boolean };
   /** Содержимое package.json */
   packageJson: Record<string, any>;
   /** Тип пакета */

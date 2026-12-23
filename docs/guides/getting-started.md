@@ -15,11 +15,10 @@ CLI требует Node.js 24 или новее. Для разработки с�
 
 [Все команды btc](../reference/cli/) · [Подключение к HCM](../reference/btconfig-properties.md)
 
-Для нового проекта с `package.json` приведены версии этого примера.
-У npm метки `latest` и `next` для CLI могут указывать на разные версии.
+В новом проекте с `package.json` установите CLI из канала `next`. Для воспроизводимой сборки сохраните lockfile. У npm метки `latest` и `next` могут указывать на разные версии. Если планируете работу со стендом, [проверьте доступные команды и совместимость загрузчика](./upgrading.md).
 
 ```sh
-npm install -D @boristype/bt-cli@0.2.0-alpha.0 @boristype/types@1.0.0-alpha.3 typescript@6.0.3
+npm install -D @boristype/bt-cli@next @boristype/types@1.0.0-alpha.3 typescript@6.0.3
 npx btc init
 ```
 

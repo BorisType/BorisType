@@ -2,9 +2,8 @@ import { isUtf8 } from "node:buffer";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import ts from "typescript";
-import { componentStartupActivePath, componentStartupInitMethod } from "../startup-object-library.js";
-import { publishObjectRelease } from "./startup-objects.js";
-import { writeIfChanged } from "./utils/write.js";
+import { startupLoaderPath, componentStartupInitMethod } from "../startup-object-library.js";
+import { publishStartupFiles } from "./startup-objects.js";
 import type { PackageInfo } from "./types.js";
 
 export function readNativeJs(file: string): string {
@@ -14,7 +13,7 @@ export function readNativeJs(file: string): string {
 }
 
 /** Insert at the start of the native init body, preserving the component library's scope and its other methods. */
-export function componentInitWithObjects(source: string, rootUrl: string): string {
+export function componentInitWithObjects(source: string, rootUrl: string, enabled: boolean): string {
   const tree = ts.createSourceFile("component.js", source, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
   // The component handler can keep the previous library loaded after an upload.
   // Push calls this entry so a pre-migration init cannot report a successful import.
@@ -25,18 +24,12 @@ export function componentInitWithObjects(source: string, rootUrl: string): strin
     (statement): statement is ts.FunctionDeclaration =>
       ts.isFunctionDeclaration(statement) && statement.name?.text === "init" && !!statement.body,
   );
-  const pointer = JSON.stringify(rootUrl + "/" + componentStartupActivePath);
-  const base = JSON.stringify(rootUrl + "/" + path.posix.dirname(componentStartupActivePath) + "/");
-  // Pick a local that can't shadow anything in a supplied init.
-  let release = "__btcObjectRelease";
-  while (source.includes(release)) release += "_";
-  const hook = `\n  if (LdsIsServer) {
-    var ${release} = LoadFileData(UrlToFilePath(${pointer}));
-    if (${release} != "") {
-      ${release} = ${base} + ${release};
-      OpenCodeLib(${release} + "/loader.js").BtLoadStartupObjects([${release} + "/objects"]);
-    }
-  }\n`;
+  const base = rootUrl + "/" + path.posix.dirname(startupLoaderPath);
+  const hook = enabled
+    ? `\n  if (LdsIsServer) {
+    OpenCodeLib(${JSON.stringify(base + "/loader.js")}).BtLoadStartupObjects([${JSON.stringify(base + "/objects")}], ${JSON.stringify(base + "/custom-fields")});
+  }\n`
+    : "";
   if (!init?.body) return source + "\nfunction init() {" + hook + "}\n" + pushEntry;
   let offset = init.body.getStart(tree) + 1;
   for (const statement of init.body.statements) {
@@ -47,13 +40,5 @@ export function componentInitWithObjects(source: string, rootUrl: string): strin
 }
 
 export function linkComponentObjects(target: string, objects: NonNullable<PackageInfo["componentObjects"]>) {
-  const pointer = path.join(target, componentStartupActivePath);
-  const dir = path.dirname(pointer);
-  if (objects.files.size) {
-    publishObjectRelease(dir, objects.files, objects.previous, path.basename(pointer), (hash) => hash);
-  } else {
-    // An overlay can leave the former release on the node. Retire it for the loaded init as well.
-    writeIfChanged(pointer, "");
-    if (objects.previous) fs.rmSync(path.join(dir, objects.previous), { recursive: true, force: true });
-  }
+  publishStartupFiles(path.dirname(path.join(target, startupLoaderPath)), objects.files);
 }

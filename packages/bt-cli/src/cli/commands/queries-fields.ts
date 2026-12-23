@@ -1,4 +1,4 @@
-import { wshcmSchemas, type CustomFieldDefinitions } from "@boristype/ws-client";
+import { readCustomFieldDeclaration, wshcmSchemas, type CustomFieldDeclaration, type CustomFieldDefinitions } from "@boristype/ws-client";
 import type { Command } from "commander";
 import type { PushCommandOptions } from "../../core/pushing/types";
 import { jsonOutput, readJsonOption, readUtf8, withPlatformApi } from "./platform";
@@ -92,11 +92,31 @@ async function getCustomFields(objectType: string, options: ScopeOptions) {
   showDefinition(result);
 }
 
-async function patchCustomFields(objectType: string, options: ScopeOptions & { ops: string; dryRun?: boolean; ifMatch?: string }) {
+async function pullCustomFields(objectType: string, options: ScopeOptions) {
   const scope = customFieldScope(objectType, options.templateId);
-  const patch = wshcmSchemas.customFields.patch.shape;
-  const operations = patch.operations.parse(await readJsonOption(options.ops, "--ops"));
-  const ifMatch = patch.revision.optional().parse(options.ifMatch);
+  const result = await withPlatformApi(options, (api) => api.customFields.pull({ scope }));
+  console.log(options.json ? jsonOutput(result) : result.file.path);
+}
+
+type ChangeOptions = OutputOptions & { dryRun?: boolean; ifMatch?: string };
+
+async function applyCustomFields(filename: string, options: ChangeOptions) {
+  const declaration = await readCustomFieldDeclaration(filename, { projectDirectory: process.cwd() });
+  if (declaration.ignored) {
+    const result = { scope: declaration.scope, status: "ignored", changed: false, dryRun: !!options.dryRun, writeStatus: "not_attempted" };
+    return console.log(options.json ? jsonOutput(result) : "Ignored " + filename);
+  }
+  return updateCustomFields(declaration, options);
+}
+
+async function patchCustomFields(objectType: string, options: ScopeOptions & ChangeOptions & { ops: string }) {
+  const scope = customFieldScope(objectType, options.templateId);
+  const operations = wshcmSchemas.customFields.patch.shape.operations.parse(await readJsonOption(options.ops, "--ops"));
+  return updateCustomFields({ scope, operations }, options);
+}
+
+async function updateCustomFields({ scope, operations }: CustomFieldDeclaration, options: ChangeOptions) {
+  const ifMatch = wshcmSchemas.customFields.patch.shape.revision.optional().parse(options.ifMatch);
   const result = await withPlatformApi(options, async (api) => {
     const { revision } = await api.customFields.get({ scope });
     if (ifMatch !== undefined && revision !== ifMatch) throw new Error(`Custom field revision mismatch (current revision ${revision})`);
@@ -132,6 +152,13 @@ export function registerQueriesFields(program: Command, remoteOptions: (command:
   remote(fields.command("get <type>").description("Show the ordered fields and pages for a definition"))
     .option("--template-id <id>", "Read the definition for this template ID")
     .action(getCustomFields);
+  remote(fields.command("pull <type>").description("Create a project XML declaration for configured fields and pages"))
+    .option("--template-id <id>", "Select the definition for this template ID")
+    .action(pullCustomFields);
+  remote(fields.command("apply <file>").description("Merge fields and pages from a project XML declaration"))
+    .option("--if-match <revision>", "Require this revision from a previous read")
+    .option("--dry-run", "Preview the resulting definition")
+    .action(applyCustomFields);
   remote(fields.command("patch <type>").description("Apply ordered operations to the current definition"))
     .requiredOption("--ops <json>", "JSON array of custom field operations, or - for stdin")
     .option("--template-id <id>", "Select the definition for this template ID")

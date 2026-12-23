@@ -129,7 +129,9 @@ registerResources(program, remoteOptions);
 registerCache(program, remoteOptions);
 
 const objects = program.command("objects").description("Manage individual platform objects");
-remoteOptions(objects.command("apply <file>").description("Create or patch one HCM object from <objectType>/<decimal ID>.xml"))
+remoteOptions(
+  objects.command("apply <file>").description("Create, patch, ignore or trash one HCM object from <objectType>/<decimal ID>.xml"),
+)
   .option("--dry-run", "Preview the changes on the server")
   .action(objectsApplyCommand);
 registerObjectManagement(objects, remoteOptions);

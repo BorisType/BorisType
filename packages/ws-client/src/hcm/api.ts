@@ -35,9 +35,10 @@ export class WshcmApi {
     this.cache = new WshcmCache(evaluator);
     this.logs = new WshcmLogs(evaluator);
     this.files = new WshcmFiles(evaluator);
-    this.objects = new WshcmObjects(evaluator, new TransferFiles(localOptions));
+    const transfer = new TransferFiles(localOptions);
+    this.objects = new WshcmObjects(evaluator, transfer);
     this.pageTypes = new WshcmPageTypes(evaluator);
-    this.customFields = new WshcmCustomFieldDefinitions(evaluator);
+    this.customFields = new WshcmCustomFieldDefinitions(evaluator, transfer);
     this.packages = new WshcmPackages(evaluator, localOptions);
   }
 

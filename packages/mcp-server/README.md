@@ -31,7 +31,7 @@ TypeScript CLI: версия 7 использует новый native compiler �
 
 `wshcm_runtime_diagnostics({})` показывает состояние прогрева, очереди и последнее использование поколений в этом процессе. Инструмент доступен без установки. При отказе из-за перегрузки проверьте загруженность и предыдущие шаги до повтора. [Поля диагностики](https://boristype.github.io/BorisType/reference/cli/transport-diagnostics).
 
-В режиме Kestrel `wshcm_runtime_status({})` только проверяет поколение. Возможны `active`, `missing` и `conflict`. При `active` проверьте `runtime.registration` и `runtime.restart`. Предупреждения идут в stderr. [Подробная настройка](https://boristype.github.io/BorisType/guides/mcp-server#kestrel).
+`wshcm_runtime_status({})` проверяет поколение без установки. Возможны `active`, `missing` и `conflict`. При `active` проверьте `runtime.registration` и `runtime.restart`. Предупреждения идут в stderr. [Подробная настройка](https://boristype.github.io/BorisType/guides/mcp-server#kestrel).
 
 ## Установка
 
@@ -156,6 +156,7 @@ instructions и skill не добавляют гарантий чтения, и�
 | `wshcm_list_object_types`              | Типы объектов и отдельно зарегистрированные каталоги         |
 | `wshcm_list_object_data_types`         | Типы данных объектов и стороны их связей                     |
 | `wshcm_get_custom_field_definitions`   | Поля и страницы одного общего или индивидуального шаблона    |
+| `wshcm_pull_custom_field_definitions`  | Создать XML полей и страниц в `custom-fields/<тип>/` проекта |
 | `wshcm_patch_custom_field_definitions` | Точечная правка полей и страниц с проверкой ревизии          |
 | `wshcm_get_form`                       | XML раскрытого root загруженной XMD                          |
 | `wshcm_get_object`                     | Полный экспортируемый XML объекта и readToken                |

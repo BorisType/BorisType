@@ -1,6 +1,6 @@
 # Инструменты MCP
 
-[Подключите сервер](../../guides/mcp-server.md) и откройте `tools/list` в клиенте. Этот список доступен даже при выключенном HCM. Только в режиме Kestrel в нём есть [девять файловых инструментов](../mcp-files.md), `wshcm_runtime_status`, `wshcm_runtime_diagnostics`, `wshcm_inspect_resource`, `wshcm_page_cache` и `wshcm_document_cache`. Для первого запроса к стенду вызовите [`wshcm_get_system_info`](./wshcm_get_system_info.md) с `{}`.
+[Подключите сервер](../../guides/mcp-server.md) и откройте `tools/list` в клиенте. Этот список доступен даже при выключенном HCM. Для проверки подключения без установки вызовите [`wshcm_runtime_status`](./wshcm_runtime_status.md) с `{}`. Для сведений о стенде используйте [`wshcm_get_system_info`](./wshcm_get_system_info.md). При `auto` запрос сведений может установить недостающее поколение Kestrel.
 
 На странице каждого инструмента приведён объект `arguments` для `tools/call`. В ответе проверьте `isError` и прочитайте `content[0].text`. Обычно это JSON. У записи и удаления файла ответ текстовый. ID документов передавайте десятичными строками.
 
@@ -49,6 +49,7 @@
 | Инструмент                                                                          | Задача                                   | CLI                                                                                                              |
 | ----------------------------------------------------------------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | [`wshcm_get_custom_field_definitions`](./wshcm_get_custom_field_definitions.md)     | Найти шаблоны, прочитать страницы и поля | [`btc custom-fields list`](../cli/custom-fields-list.md), [`btc custom-fields get`](../cli/custom-fields-get.md) |
+| [`wshcm_pull_custom_field_definitions`](./wshcm_pull_custom_field_definitions.md)   | Сохранить поля и страницы в XML проекта  | [`btc custom-fields pull`](../cli/custom-fields-pull.md)                                                         |
 | [`wshcm_patch_custom_field_definitions`](./wshcm_patch_custom_field_definitions.md) | Изменить определения полей или страниц   | [`btc custom-fields patch`](../cli/custom-fields-patch.md)                                                       |
 
 ## [Файлы и каталоги HCM](../mcp-files.md)

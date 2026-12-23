@@ -11,7 +11,8 @@ TypeScript в BorisScript. Эти направления можно исполь
 | Дать агенту доступ к файловым операциям, XQuery/SQL и XML объектов  | [MCP сервер](./mcp-server)                                                         |
 | Работать с HCM из терминала или скриптов                            | [Команды btc](../reference/cli/)                                                   |
 | Подключить CLI, MCP или SDK к HCM через Kestrel                     | [Установка и проверка транспорта](./kestrel.md)                                    |
-| Настроить файловые операции через Kestrel                           | [.NET библиотеки](./dotnet)                                                        |
+| Обновить клиенты и серверный комплект                               | [Переход с предыдущих версий](./upgrading.md)                                      |
+| Хранить объекты и настраиваемые поля в Git                          | [XML объектов](./startup-objects.md) и [XML полей](./custom-fields-xml.md)         |
 | Добавить агенту инструкции по платформе, MCP или веб-администратору | [Agent skills](./agent-skills)                                                     |
 | Транспилировать TypeScript в BorisScript                            | [Начало работы с компилятором](./getting-started)                                  |
 | Изменять сам инструментарий, изучить решения и evidence             | [Внутренняя база](https://github.com/BorisType/BorisType/blob/main/refs/README.md) |
@@ -20,8 +21,7 @@ TypeScript в BorisScript. Эти направления можно исполь
 
 [`btc`](../reference/cli/) позволяет получать и изменять документы, переносить пакеты,
 запускать агенты и выполнять запросы из скриптов. Для подключения укажите параметры
-в [`btconfig.properties`](../reference/btconfig-properties.md). CLI и SDK по умолчанию
-используют [транспорт Kestrel](./kestrel.md). Для установки серверного комплекта нужен административный SOAP.
+в [`btconfig.properties`](../reference/btconfig-properties.md). Для всех запросов CLI и SDK к HCM нужен [транспорт Kestrel](./kestrel.md). Для установки серверного комплекта нужен административный SOAP.
 
 ## MCP, библиотеки и skills
 

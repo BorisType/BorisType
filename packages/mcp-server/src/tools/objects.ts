@@ -62,6 +62,16 @@ export function registerObjectTools(server: McpServer, api: WshcmApi, comparison
       }),
   );
   server.registerTool(
+    "wshcm_pull_custom_field_definitions",
+    {
+      description:
+        "Create a project XML declaration for a configured scope in custom-fields/<objectType>/common.xml or custom-fields/<ownerType>/<templateId>.xml. Requires one project root. Never overwrites a local file. Review expressions and access settings before deploying. Use wshcm_get_custom_field_definitions to find owners.",
+      inputSchema: wshcmSchemas.customFields.get,
+      annotations: { ...readAnnotations, readOnlyHint: false },
+    },
+    (input) => objectResult(() => api.customFields.pull(input)),
+  );
+  server.registerTool(
     "wshcm_patch_custom_field_definitions",
     {
       description:

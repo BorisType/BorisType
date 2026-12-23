@@ -59,7 +59,7 @@ function patchDate(text: string): string {
   return clock;
 }
 
-type Identity = { formUrl?: string; id?: string; omitAudit?: (start: number, end: number) => void };
+type Identity = { formUrl?: string; id?: string; allowIgnore?: boolean; omitAudit?: (start: number, end: number) => void };
 
 /** Preserve original entities, CDATA, whitespace and hexadecimal IDs. Only root doc_info belongs to the platform. */
 export function projectDeclaration(xml: string, root: string, id: string, formUrl: string) {
@@ -78,7 +78,7 @@ export function projectDeclaration(xml: string, root: string, id: string, formUr
   const after = xml.slice(audit.end);
   return before.replace(/(?:\r?\n)[ \t]*$/, "") + after;
 }
-type Inspection<T> = { root: string; id?: string; formUrl?: string; nodes: T[] };
+type Inspection<T> = { root: string; id?: string; formUrl?: string; ignored?: true; nodes: T[] };
 
 /** Validate strict XML 1.0 and identity; collect only bounded native validation metadata. */
 export function inspectObjectXml(xml: string, identity: Identity): Inspection<ObjectXmlNode> {
@@ -99,6 +99,7 @@ function inspect(xml: string, identity: Identity, patch: boolean): Inspection<Ob
   let root = "";
   let formUrl: string | undefined;
   let id: string | undefined;
+  let ignored = false;
   const parser = new SaxesParser({ xmlns: false, defaultXMLVersion: "1.0" });
   parser.on("error", (error) => {
     throw new Error(`Invalid XML: ${error.message}`);
@@ -130,6 +131,10 @@ function inspect(xml: string, identity: Identity, patch: boolean): Inspection<Ob
     if (repeatedPathBytes > objectRequestBytes) throw new Error("InputLimit: XML validation paths exceed 2 MiB");
     let mode: PatchMode = "auto";
     for (const [name, value] of Object.entries(tag.attributes)) {
+      if (!parent && identity.allowIgnore && name === "bt-mode" && value === "ignore") {
+        ignored = true;
+        continue;
+      }
       if (patch && name === "bt-mode") {
         if (!patchModes.some((m) => m === value)) throw new Error("Unknown XML bt-mode");
         mode = value as PatchMode;
@@ -190,5 +195,12 @@ function inspect(xml: string, identity: Identity, patch: boolean): Inspection<Ob
   });
   parser.write(xml).close();
   if (!root || stack.length) throw new Error("XML must contain exactly one complete root");
-  return { root, ...(formUrl === undefined ? {} : { formUrl }), ...(id === undefined ? {} : { id }), nodes };
+  if (ignored && (formUrl !== undefined || nodes.length !== 1 || nodes[0].hasText)) throw new Error("Expected an empty ignore marker");
+  return {
+    root,
+    ...(ignored ? { ignored: true as const } : {}),
+    ...(formUrl === undefined ? {} : { formUrl }),
+    ...(id === undefined ? {} : { id }),
+    nodes,
+  };
 }
