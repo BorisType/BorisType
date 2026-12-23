@@ -23,7 +23,7 @@
 | Команда                                                   | Действие                                                      | MCP                                                                |
 | --------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------ |
 | [`btc system info`](./system-info.md)                     | Получить версии HCM, ОС и базы данных на ответившей ноде      | [`wshcm_get_system_info`](../mcp/wshcm_get_system_info.md)         |
-| [`btc transport status`](./transport-status.md)           | Проверить доступность своего поколения Kestrel без установки  | —                                                                  |
+| [`btc transport status`](./transport-status.md)           | Проверить доступность своего поколения Kestrel без установки  | [`wshcm_runtime_status`](../mcp/wshcm_runtime_status.md)           |
 | [`btc transport install`](./transport-install.md)         | Установить комплект Kestrel из текущего SDK на выбранную ноду | —                                                                  |
 | [`btc transport diagnostics`](./transport-diagnostics.md) | Проверить нагрузку и прогрев BorisScript                      | [`wshcm_runtime_diagnostics`](../mcp/wshcm_runtime_diagnostics.md) |
 | [`btc transport generations`](./transport-generations.md) | Показать установленные поколения и время использования        | —                                                                  |

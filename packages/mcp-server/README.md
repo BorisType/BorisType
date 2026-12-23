@@ -31,7 +31,7 @@ TypeScript CLI: версия 7 использует новый native compiler �
 
 `wshcm_runtime_diagnostics({})` показывает состояние прогрева, очереди и последнее использование поколений в этом процессе. Инструмент доступен без установки. При отказе из-за перегрузки проверьте загруженность и предыдущие шаги до повтора. [Поля диагностики](https://boristype.github.io/BorisType/reference/cli/transport-diagnostics).
 
-В режиме Kestrel `wshcm_runtime_status({})` только проверяет поколение. Возможны `active`, `missing` и `conflict`. При `active` проверьте `runtime.registration` и `runtime.restart`. Предупреждения идут в stderr. [Подробная настройка](https://boristype.github.io/BorisType/guides/mcp-server#kestrel).
+`wshcm_runtime_status({})` проверяет поколение без установки. Возможны `active`, `missing` и `conflict`. При `active` проверьте `runtime.registration` и `runtime.restart`. Предупреждения идут в stderr. [Подробная настройка](https://boristype.github.io/BorisType/guides/mcp-server#kestrel).
 
 ## Установка
 
