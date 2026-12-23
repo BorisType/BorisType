@@ -15,4 +15,6 @@ btc custom-fields apply custom-fields/subdivision/common.xml --if-match "$revisi
 
 `--dry-run` проверяет изменения без сохранения. `--if-match` требует совпадения с ранее прочитанной ревизией общего реестра. Даже без этого параметра CLI читает текущую ревизию перед отправкой изменений. `--json` выводит определение и результат применения, включая `changed`, `dryRun` и `writeStatus`. При неизвестном исходе записи перечитайте область через [`custom-fields get`](./custom-fields-get.md).
 
+Для `<subdivision bt-mode="ignore"/>` команда возвращает `status: ignored` без подключения к HCM, проверки ревизии или изменения реестра. Чтобы отключить уже поставленную декларацию, [поставьте изменённый файл](../../guides/custom-fields-xml.md). Режим `trash` для полей запрещён.
+
 [Параметры подключения и транспорта](./#connection) · [`btc custom-fields pull`](./custom-fields-pull.md) · [`btc custom-fields patch`](./custom-fields-patch.md) · [Все команды](./)

@@ -4,15 +4,17 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { startupObjectLibrary } from "../build/core/startup-object-library.js";
 
-const library = startupObjectLibrary(true);
+import { parseCustomFieldDeclaration } from "@boristype/ws-client";
+import { readDocumentXml } from "./fixtures/startup-xml-reader.mjs";
 
-test("OpenCodeLib startup variants contain only function declarations and one entry point", () => {
-  for (const source of [startupObjectLibrary(), library]) {
-    const tree = ts.createSourceFile("loader.js", source, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
-    assert.deepEqual(tree.parseDiagnostics, []);
-    assert.ok(tree.statements.every(ts.isFunctionDeclaration));
-    assert.equal(tree.statements.filter((fn) => fn.name?.text === "BtLoadStartupObjects").length, 1);
-  }
+const library = startupObjectLibrary();
+
+test("OpenCodeLib startup loader contains only function declarations and one entry point", () => {
+  const source = library;
+  const tree = ts.createSourceFile("loader.js", source, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
+  assert.deepEqual(tree.parseDiagnostics, []);
+  assert.ok(tree.statements.every(ts.isFunctionDeclaration));
+  assert.equal(tree.statements.filter((fn) => fn.name?.text === "BtLoadStartupObjects").length, 1);
 });
 
 // Exercise the release coordinator with an isolated document and a separately observable cache.
@@ -35,8 +37,7 @@ function fixture() {
   const context = {
     ArrayCount: (a) => a.length,
     UrlToFilePath: String,
-    LoadFileDataRange: () => "[]",
-    ParseJson: () => state.plans,
+    IsDirectory: () => true,
     StrLen: (s) => s.length,
     StrLeftCharRange: (s, n) => s.slice(0, n),
     alert: () => {},
@@ -57,7 +58,11 @@ function fixture() {
   };
   runInNewContext(library.replace(/for \((\w+) in (plans|req\.operations)\)/g, "for ($1 of $2)"), context);
   Object.assign(context, {
-    BtStartupPrepareObjects: () => ({ plans: [{ exists: false }], results: [{ objectType: "request_type", id: "42" }] }),
+    BtStartupFieldPlans: () => state.plans,
+    BtStartupPrepareObjects: () => ({
+      plans: [{ exists: false, mode: state.mode ?? "auto" }],
+      results: [{ objectType: "request_type", id: "42" }],
+    }),
     BtStartupFinishObjects: () => {
       state.events.push("objects");
       if (state.conflict) state.storage = "external";
@@ -75,7 +80,7 @@ function fixture() {
       if (!state.noop) root.Xml += req.scope.objectType;
     },
   });
-  return { state, load: () => context.BtLoadStartupObjects(["dir"]) };
+  return { state, load: () => context.BtLoadStartupObjects(["dir"], "fields") };
 }
 
 test("one registry save after new owners, none on a repeat", () => {
@@ -112,4 +117,44 @@ test("the registry is rechecked after objects and read back after save", () => {
   b.state.staleReadback = true;
   assert.throws(b.load, /saved.*ReadbackMismatch/);
   assert.deepEqual(b.state.events, ["objects", "registry"]);
+});
+
+test("trash cannot delete the owner of a deployed custom field declaration", () => {
+  const { state, load } = fixture();
+  state.mode = "trash";
+  assert.throws(load, /request_type\/42.*trash/);
+  assert.deepEqual(state.events, []);
+});
+
+test("deployed field XML has the same meaning as single-file apply", () => {
+  const context = { ArrayCount: (a) => a.length, ParseJson: JSON.parse, Trim: (s) => s.trim() };
+  runInNewContext(library, context);
+  context.BtReadDocumentXml = readDocumentXml;
+  assert.equal(
+    context.BtStartupFieldPlan(
+      { objectType: "request_type", id: "42" },
+      '<request_type bt-mode="ignore"/>',
+      context.BtStartupFieldSchema(),
+    ),
+    undefined,
+  );
+  const xml = `<request_type><id>9007199254740993</id>
+ <fields><field><name>n</name><title>A &amp; B</title><type>combo</type><is_required>false</is_required>
+ <entries><entry><value>001</value></entry><entry><value>B</value></entry></entries>
+ <sheet_id>page</sheet_id><catalog/><view><conditions><condition><field>code</field><is_custom_field>true</is_custom_field>
+ <value_multiple>2</value_multiple><value_multiple>3</value_multiple>
+ </condition></conditions></view></field></fields>
+ <sheets><sheet><id>page</id><title>Page</title><user_group_id>9007199254740993</user_group_id></sheet></sheets></request_type>`;
+  for (const [name, id, source] of [
+    ["request_type", "9007199254740993", xml],
+    [
+      "subdivision",
+      "common",
+      "<subdivision><fields><field><name>x</name><entries/><sheet_id/><view><conditions/></view></field></fields></subdivision>",
+    ],
+  ]) {
+    const expected = parseCustomFieldDeclaration("custom-fields/" + name + "/" + id + ".xml", source);
+    const result = context.BtStartupFieldPlan({ objectType: name, id }, source, context.BtStartupFieldSchema());
+    assert.deepEqual(JSON.parse(JSON.stringify(result)), expected);
+  }
 });

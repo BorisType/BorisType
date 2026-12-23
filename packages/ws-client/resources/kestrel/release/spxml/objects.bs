@@ -502,7 +502,7 @@ function BtStartupXmlPlan(reader, objectType, idDecimalString, documentMode) {
     var datePattern = '^([0-9]{1,4})-([0-9]{2})-([0-9]{2})(?:T([0-9]{2}):([0-9]{2}):([0-9]{2})(\\.0+)?(Z|[+-]00:00)?)?$';
     var formPattern = '^x-(?:local|app)://[A-Za-z0-9._~!$&()+,@%/-]+\\.xmd$';
     var kind; var depth; var frame; var parent; var node; var name; var index; var group; var key;
-    var attr; var value; var mode; var initialOnly; var text; var i; var encoding;
+    var attr; var value; var mode; var initialOnly; var text; var i; var encoding; var attributes;
     while (reader.Read()) {
         kind = reader.NodeType.ToString();
         depth = reader.Depth;
@@ -521,11 +521,15 @@ function BtStartupXmlPlan(reader, objectType, idDecimalString, documentMode) {
             index = ArrayCount(plan.nodes);
             if (depth >= 64 || index >= 8192) throw 'Startup XML exceeds the depth or element limit';
             name = reader.Name;
-            mode = 'auto'; initialOnly = false;
+            mode = 'auto'; initialOnly = false; attributes = 0;
             if (reader.MoveToFirstAttribute()) {
                 do {
                     attr = reader.Name; value = reader.Value;
-                    if (attr == 'bt-mode' && documentMode != 'create' && documentMode != 'replace') {
+                    attributes++;
+                    if (attr == 'bt-mode' && depth == 0 && ((documentMode == 'startup' && (value == 'ignore' || value == 'trash')) ||
+                        (documentMode == 'fields' && value == 'ignore')))
+                        mode = value;
+                    else if (attr == 'bt-mode' && (documentMode == 'patch' || documentMode == 'startup')) {
                         if (value != 'merge' && value != 'replace' && value != 'replace-array' && value != 'clear' && value != 'remove')
                             throw 'Unknown XML bt-mode';
                         if ((depth == 0 && value != 'merge') || (depth == 1 && name == 'id')) throw 'Invalid mode on root or identity';
@@ -535,7 +539,7 @@ function BtStartupXmlPlan(reader, objectType, idDecimalString, documentMode) {
                         if (value != 'true' && value != 'false') throw 'Expected default="true" or default="false"';
                         initialOnly = value == 'true';
                     }
-                    else if (depth == 0 && attr == 'SPXML-FORM') {
+                    else if (depth == 0 && attr == 'SPXML-FORM' && documentMode != 'fields') {
                         if (StrLen(value) > 2048 || Trim(value) != value || !BtStartupXmlMatches(expressions, formPattern, value))
                             throw 'Expected a local XMD form URL';
                         plan.formUrl = value;
@@ -544,6 +548,8 @@ function BtStartupXmlPlan(reader, objectType, idDecimalString, documentMode) {
                 } while (reader.MoveToNextAttribute());
                 reader.MoveToElement();
             }
+            if ((mode == 'ignore' || mode == 'trash') && attributes != 1)
+                throw 'A startup marker accepts only bt-mode';
             if (initialOnly) {
                 if (depth == 0 || (depth == 1 && name == 'id') || mode != 'auto')
                     throw 'default="true" requires a scalar field without an identity or bt-mode control: ' + name;
@@ -582,6 +588,8 @@ function BtStartupXmlPlan(reader, objectType, idDecimalString, documentMode) {
         node.text = frame.chunks.join('');
         text = Trim(node.text);
         node.hasText = text != '';
+        if ((node.mode == 'ignore' || node.mode == 'trash') && (node.hasElements || node.hasText))
+            throw 'A startup marker requires an empty document root';
         if (node.hasText) {
             if (BtStartupXmlMatches(expressions, integerPattern, text)) node.integer = BtStartupXmlInteger(text);
             node.integerValid = node.integer != '';
@@ -590,6 +598,8 @@ function BtStartupXmlPlan(reader, objectType, idDecimalString, documentMode) {
         }
         if (node.mode == 'clear' && (node.hasElements || node.text != '')) throw 'XML clear requires an empty placeholder';
         if (depth == 1 && node.name == 'id') {
+            if (documentMode == 'fields' && (idDecimalString == '' || node.text != idDecimalString))
+                throw 'Custom field template ID must match its filename';
             if (documentMode == 'create' || idSeen || node.hasElements || node.integer != idDecimalString) throw 'Startup XML id must match its filename';
             idSeen = true;
         }
@@ -601,16 +611,17 @@ function BtStartupXmlPlan(reader, objectType, idDecimalString, documentMode) {
 
 // Fixed-ID project objects. Input XML and native merge semantics are provided by
 // startup-xml.bs and the SDK's object-patch.bs in the same code library.
-function BtStartupCheckKey(objectType, id) {
+function BtStartupCheckKey(objectType, id, fields) {
     var letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_';
     var allowed = letters;
     var i; var count = StrCharCount(objectType);
     if (count == 0) throw 'Empty object type';
     for (i = 0; i < count; i++) {
-        if (i == 1) allowed = letters + '0123456789';
+        if (i == 1) allowed = letters + '0123456789' + (fields ? '.-' : '');
         if (!StrContains(allowed, StrCharRangePos(objectType, i, i + 1)))
             throw 'Invalid object type: ' + objectType;
     }
+    if (fields && id == 'common') return;
     if (DataType(id) != 'string' || StrLen(id) == 0 || StrLen(id) > 20 || id == '0' || StrInt(Int(id)) != id)
         throw 'Expected a canonical positive decimal object ID: ' + id;
 }
@@ -657,8 +668,10 @@ function BtStartupRegisteredForm(objectType) {
 
 function BtStartupPrepare(xmlText, result) {
     var id = result.id; var objectType = result.objectType;
-    BtStartupCheckKey(objectType, id);
+    BtStartupCheckKey(objectType, id, false);
     var input = BtReadStartupXml(xmlText, objectType, id);
+    var mode = input.nodes[0].mode;
+    if (mode == 'ignore') return {mode:mode};
     var formUrl = BtStartupRegisteredForm(objectType);
     var form = FetchForm(formUrl);
     if (input.formUrl != '' && input.formUrl != formUrl && input.formUrl != form.Url)
@@ -666,8 +679,11 @@ function BtStartupPrepare(xmlText, result) {
     if (input.root != objectType || form.TopElem.Name != objectType || form.IsCatalog)
         throw 'XML root, object directory and object form must agree';
     BtStartupCheckFields(form, input.nodes);
-    var source = CreateElemByFormElem(form.TopElem);
-    BtPatchLoadSource(source, input.nodes);
+    var source;
+    if (mode != 'trash') {
+        source = CreateElemByFormElem(form.TopElem);
+        BtPatchLoadSource(source, input.nodes);
+    }
     result.phase = 'read';
     var url = UrlFromDocID(Int(id));
     // Some native providers mask off bit 63 when producing an object URL.
@@ -679,17 +695,21 @@ function BtStartupPrepare(xmlText, result) {
         BtStartupCheckDoc(candidate, id, objectType, form.Url);
         original = candidate.TopElem.Xml;
     }
-    else candidate = OpenNewDoc(form.Url);
+    if (mode == 'trash') {
+        result.changed = exists;
+        return {mode:mode,url:url,formUrl:form.Url,schema:form.TopElem.Xml,exists:exists,original:original};
+    }
+    if (!exists) candidate = OpenNewDoc(form.Url);
     result.phase = 'patch';
     BtPatchDocument(candidate.TopElem, source, input.nodes, !exists, false);
     result.changed = !exists || candidate.TopElem.Xml != original;
-    return {url:url,formUrl:form.Url,schema:form.TopElem.Xml,source:source,nodes:input.nodes,
+    return {mode:mode,url:url,formUrl:form.Url,schema:form.TopElem.Xml,source:source,nodes:input.nodes,
         exists:exists,original:original,candidate:candidate};
 }
 
 function BtStartupRecheck(plan, result) {
     var id = result.id; var objectType = result.objectType;
-    if (!plan.exists && !result.dryRun) {
+    if (!plan.exists && !result.dryRun && plan.mode != 'trash') {
         result.phase = 'bind';
         plan.candidate.BindToDb(DefaultDb, Int(id));
         BtStartupCheckDoc(plan.candidate, id, objectType, plan.formUrl);
@@ -697,10 +717,10 @@ function BtStartupRecheck(plan, result) {
     result.phase = 'recheck';
     var fresh = BtStartupOpen(id, plan.url);
     if (plan.exists != (fresh != undefined) || FetchForm(plan.formUrl).TopElem.Xml != plan.schema)
-        throw 'Object existence or form changed before Save';
+        throw 'Object existence or form changed before write';
     if (plan.exists) {
         BtStartupCheckDoc(fresh, id, objectType, plan.formUrl);
-        if (fresh.TopElem.Xml != plan.original) throw 'Object changed before Save';
+        if (fresh.TopElem.Xml != plan.original) throw 'Object changed before write';
     }
 }
 
@@ -714,8 +734,21 @@ function BtStartupReadback(plan, result) {
 }
 
 function BtStartupFinish(plan, result) {
-    BtStartupRecheck(plan, result);
-    if (!result.changed) result.status = 'unchanged';
+    if (plan.mode != 'ignore') BtStartupRecheck(plan, result);
+    if (plan.mode == 'ignore') result.status = 'ignored';
+    else if (!result.changed) result.status = 'unchanged';
+    else if (plan.mode == 'trash') {
+        if (result.dryRun) result.status = 'would_trash';
+        else {
+            result.phase = 'trash';
+            result.writeStatus = 'unknown';
+            DeleteDoc(plan.url, false);
+            result.writeStatus = 'saved';
+            result.phase = 'readback';
+            if (BtStartupOpen(result.id, plan.url) != undefined) throw 'Document still exists after trash';
+            result.status = 'trashed';
+        }
+    }
     else if (result.dryRun) result.status = plan.exists ? 'would_update' : 'would_create';
     else {
         result.phase = 'save';
@@ -741,7 +774,7 @@ function BtApplyStartupObject(xmlText, objectType, id, dryRun) {
     catch (err) { result.error = StrLeftCharRange(String(err), 2000); return result; }
 }
 
-function BtStartupFiles(directoryUrls) {
+function BtStartupFiles(directoryUrls, fields) {
     var files = []; var i; var j; var k; var base; var entries; var typeDir; var children; var path;
     var objectType; var name; var id;
     for (i = 0; i < ArrayCount(directoryUrls); i++) {
@@ -762,7 +795,7 @@ function BtStartupFiles(directoryUrls) {
                 if (!StrEnds(name, '.xml', true)) continue;
                 if (!StrEnds(name, '.xml')) throw 'Expected .xml object filename: ' + path;
                 id = StrLeftCharRange(name, StrCharCount(name) - 4);
-                try { BtStartupCheckKey(objectType, id); }
+                try { BtStartupCheckKey(objectType, id, fields); }
                 catch (invalidKey) { throw 'Invalid startup object path ' + path + ': ' + String(invalidKey); }
                 files.push({path:path,objectType:objectType,id:id});
             }
@@ -774,7 +807,7 @@ function BtStartupFiles(directoryUrls) {
 function BtStartupPrepareObjects(directoryUrls) {
     var files; var seen = {}; var plans = []; var results = []; var i; var file; var result;
     try {
-        files = BtStartupFiles(directoryUrls);
+        files = BtStartupFiles(directoryUrls, false);
         for (i = 0; i < ArrayCount(files); i++) {
             file = files[i];
             if (BtPatchLookup(seen, file.id) != undefined)
@@ -821,9 +854,17 @@ function BtStartupObjectError(err, file, result) {
 // Compiled into the component's private code library alongside the startup patcher.
 function BtCliPrepare(xml, objectType, id, dryRun) {
     var result = BtStartupResult(objectType, id, dryRun);
-    var state = {result:result, needsSave:false};
+    var state = {result:result, needsSave:false, needsTrash:false};
     try {
         var plan = BtStartupPrepare(xml, result);
+        if (plan.mode == 'trash' || plan.mode == 'ignore') {
+            if (plan.mode == 'trash' && plan.exists && !dryRun) {
+                state.plan = plan;
+                state.needsTrash = true;
+            }
+            else state.receipt = EncodeJson(BtStartupFinish(plan, result));
+            return state;
+        }
         var node;
         for (node in plan.nodes) {
             if (node.parentIndex == 0 && node.name == 'doc_info') throw 'doc_info is maintained by WebSoft';
@@ -842,6 +883,16 @@ function BtCliPrepare(xml, objectType, id, dryRun) {
     catch (err) { result.error = StrLeftCharRange(String(err), 2000); }
     state.receipt = EncodeJson(result);
     return state;
+}
+
+function BtCliTrash(state) {
+    var result = state.result;
+    try {
+        if (!state.needsTrash || result.dryRun || state.plan.mode != 'trash') throw 'Expected a prepared trash operation';
+        BtStartupFinish(state.plan, result);
+    }
+    catch (err) { result.error = StrLeftCharRange(String(err), 2000); }
+    return EncodeJson(result);
 }
 
 function BtCliReadback(state) {

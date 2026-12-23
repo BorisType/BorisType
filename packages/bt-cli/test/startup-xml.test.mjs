@@ -131,3 +131,11 @@ test("direct XML writes use the selected operation's identity and attribute rule
   assert.throws(() => parse("<object><id>41</id></object>", "replace"));
   assert.equal(parse("<object><id>42</id></object>", "replace").nodes[1].integer, "42");
 });
+
+test("direct document mutations reject startup markers and field declarations only accept ignore", () => {
+  for (const mode of ["create", "replace", "patch"])
+    for (const marker of ["trash", "ignore"])
+      assert.throws(() => readDocumentXml('<object bt-mode="' + marker + '"/>', "object", "42", mode));
+  assert.throws(() => readDocumentXml('<object bt-mode="trash"/>', "object", "42", "fields"));
+  assert.equal(readDocumentXml('<object bt-mode="ignore"/>', "object", "42", "fields").nodes[0].mode, "ignore");
+});

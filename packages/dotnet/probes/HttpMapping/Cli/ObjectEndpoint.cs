@@ -82,6 +82,14 @@ internal static class ObjectEndpoint
         {
             if (scope.Invoke(BmCallType.GetProperty, "needsSave", null, typeof(bool), state) is not bool needsSave)
                 throw new InvalidOperationException("Missing save decision");
+            if (scope.Invoke(BmCallType.GetProperty, "needsTrash", null, typeof(bool), state) is not bool needsTrash)
+                throw new InvalidOperationException("Missing trash decision");
+            if (needsTrash)
+            {
+                if (call.DryRun || needsSave) throw new InvalidOperationException("Invalid trash decision");
+                try { return (string)scope.Invoke(BmCallType.Method, "CallCodeUrlFunction", [Library, "BtCliTrash", state], typeof(string)); }
+                catch (Exception) { return Failure(call, "trash", "unknown", "Trash outcome unknown. Check the object before retrying"); }
+            }
             if (!needsSave)
                 return (string)scope.Invoke(BmCallType.GetProperty, "receipt", null, typeof(string), state);
             if (call.DryRun) throw new InvalidOperationException("Save requested during preview");

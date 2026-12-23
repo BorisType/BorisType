@@ -82,7 +82,7 @@ function BtStartupXmlPlan(reader, objectType, idDecimalString, documentMode) {
     var datePattern = '^([0-9]{1,4})-([0-9]{2})-([0-9]{2})(?:T([0-9]{2}):([0-9]{2}):([0-9]{2})(\\.0+)?(Z|[+-]00:00)?)?$';
     var formPattern = '^x-(?:local|app)://[A-Za-z0-9._~!$&()+,@%/-]+\\.xmd$';
     var kind; var depth; var frame; var parent; var node; var name; var index; var group; var key;
-    var attr; var value; var mode; var initialOnly; var text; var i; var encoding;
+    var attr; var value; var mode; var initialOnly; var text; var i; var encoding; var attributes;
     while (reader.Read()) {
         kind = reader.NodeType.ToString();
         depth = reader.Depth;
@@ -101,11 +101,15 @@ function BtStartupXmlPlan(reader, objectType, idDecimalString, documentMode) {
             index = ArrayCount(plan.nodes);
             if (depth >= 64 || index >= 8192) throw 'Startup XML exceeds the depth or element limit';
             name = reader.Name;
-            mode = 'auto'; initialOnly = false;
+            mode = 'auto'; initialOnly = false; attributes = 0;
             if (reader.MoveToFirstAttribute()) {
                 do {
                     attr = reader.Name; value = reader.Value;
-                    if (attr == 'bt-mode' && documentMode != 'create' && documentMode != 'replace') {
+                    attributes++;
+                    if (attr == 'bt-mode' && depth == 0 && ((documentMode == 'startup' && (value == 'ignore' || value == 'trash')) ||
+                        (documentMode == 'fields' && value == 'ignore')))
+                        mode = value;
+                    else if (attr == 'bt-mode' && (documentMode == 'patch' || documentMode == 'startup')) {
                         if (value != 'merge' && value != 'replace' && value != 'replace-array' && value != 'clear' && value != 'remove')
                             throw 'Unknown XML bt-mode';
                         if ((depth == 0 && value != 'merge') || (depth == 1 && name == 'id')) throw 'Invalid mode on root or identity';
@@ -115,7 +119,7 @@ function BtStartupXmlPlan(reader, objectType, idDecimalString, documentMode) {
                         if (value != 'true' && value != 'false') throw 'Expected default="true" or default="false"';
                         initialOnly = value == 'true';
                     }
-                    else if (depth == 0 && attr == 'SPXML-FORM') {
+                    else if (depth == 0 && attr == 'SPXML-FORM' && documentMode != 'fields') {
                         if (StrLen(value) > 2048 || Trim(value) != value || !BtStartupXmlMatches(expressions, formPattern, value))
                             throw 'Expected a local XMD form URL';
                         plan.formUrl = value;
@@ -124,6 +128,8 @@ function BtStartupXmlPlan(reader, objectType, idDecimalString, documentMode) {
                 } while (reader.MoveToNextAttribute());
                 reader.MoveToElement();
             }
+            if ((mode == 'ignore' || mode == 'trash') && attributes != 1)
+                throw 'A startup marker accepts only bt-mode';
             if (initialOnly) {
                 if (depth == 0 || (depth == 1 && name == 'id') || mode != 'auto')
                     throw 'default="true" requires a scalar field without an identity or bt-mode control: ' + name;
@@ -162,6 +168,8 @@ function BtStartupXmlPlan(reader, objectType, idDecimalString, documentMode) {
         node.text = frame.chunks.join('');
         text = Trim(node.text);
         node.hasText = text != '';
+        if ((node.mode == 'ignore' || node.mode == 'trash') && (node.hasElements || node.hasText))
+            throw 'A startup marker requires an empty document root';
         if (node.hasText) {
             if (BtStartupXmlMatches(expressions, integerPattern, text)) node.integer = BtStartupXmlInteger(text);
             node.integerValid = node.integer != '';
@@ -170,6 +178,8 @@ function BtStartupXmlPlan(reader, objectType, idDecimalString, documentMode) {
         }
         if (node.mode == 'clear' && (node.hasElements || node.text != '')) throw 'XML clear requires an empty placeholder';
         if (depth == 1 && node.name == 'id') {
+            if (documentMode == 'fields' && (idDecimalString == '' || node.text != idDecimalString))
+                throw 'Custom field template ID must match its filename';
             if (documentMode == 'create' || idSeen || node.hasElements || node.integer != idDecimalString) throw 'Startup XML id must match its filename';
             idSeen = true;
         }

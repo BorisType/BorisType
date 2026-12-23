@@ -47,25 +47,25 @@
 
 ## Документы и типы страниц
 
-| Команда                                             | Действие                                                             | MCP                                                                      |
-| --------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| [`btc objects types`](./objects-types.md)           | Найти точное имя каталога и URL формы для типа документа             | [`wshcm_list_object_types`](../mcp/wshcm_list_object_types.md)           |
-| [`btc objects data-types`](./objects-data-types.md) | Найти определения дополнительных данных по стороне связи             | [`wshcm_list_object_data_types`](../mcp/wshcm_list_object_data_types.md) |
-| [`btc objects form`](./objects-form.md)             | Прочитать раскрытую XMD-форму документа                              | [`wshcm_get_form`](../mcp/wshcm_get_form.md)                             |
-| [`btc objects get`](./objects-get.md)               | Прочитать XML документа и получить ревизию для условной записи       | [`wshcm_get_object`](../mcp/wshcm_get_object.md)                         |
-| [`btc objects pull`](./objects-pull.md)             | Создать декларацию проекта по ID документа                           | [`wshcm_pull_object`](../mcp/wshcm_pull_object.md)                       |
-| [`btc objects diff`](./objects-diff.md)             | Сравнить поля с XML или документом на другой ноде                    | [`wshcm_diff_object`](../mcp/wshcm_diff_object.md)                       |
-| [`btc objects references`](./objects-references.md) | Показать исходящие ссылки документа                                  | [`wshcm_get_object_references`](../mcp/wshcm_get_object_references.md)   |
-| [`btc objects usages`](./objects-usages.md)         | Найти поля, ссылающиеся на ID                                        | [`wshcm_get_object_usages`](../mcp/wshcm_get_object_usages.md)           |
-| [`btc objects patch`](./objects-patch.md)           | Обновить часть документа по XML с сохранением соседних полей         | [`wshcm_patch_object`](../mcp/wshcm_patch_object.md)                     |
-| [`btc objects create`](./objects-create.md)         | Создать документ по форме с ID, который назначит платформа           | [`wshcm_save_object`](../mcp/wshcm_save_object.md)                       |
-| [`btc objects replace`](./objects-replace.md)       | Полностью заменить XML существующего документа                       | [`wshcm_save_object`](../mcp/wshcm_save_object.md)                       |
-| [`btc objects apply`](./objects-apply.md)           | Создать или обновить объект с фиксированным ID из декларации проекта | —                                                                        |
-| [`btc objects copy`](./objects-copy.md)             | Скопировать документ по правилам главного окна администратора HCM    | [`wshcm_copy_object`](../mcp/wshcm_copy_object.md)                       |
-| [`btc objects trash`](./objects-trash.md)           | Переместить документ в корзину HCM                                   | [`wshcm_delete_object`](../mcp/wshcm_delete_object.md)                   |
-| [`btc page-types copy`](./page-types-copy.md)       | Скопировать тип страницы LPE вместе с элементами шаблонов            | [`wshcm_copy_page_type`](../mcp/wshcm_copy_page_type.md)                 |
-| [`btc page-types tree`](./page-types-tree.md)       | Показать дерево блоков, настройки и ошибки размещения                | [`wshcm_get_page_tree`](../mcp/wshcm_get_page_tree.md)                   |
-| [`btc page-types edit`](./page-types-edit.md)       | Вставить, переместить, настроить или удалить блок страницы           | [`wshcm_edit_page_tree`](../mcp/wshcm_edit_page_tree.md)                 |
+| Команда                                             | Действие                                                          | MCP                                                                      |
+| --------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| [`btc objects types`](./objects-types.md)           | Найти точное имя каталога и URL формы для типа документа          | [`wshcm_list_object_types`](../mcp/wshcm_list_object_types.md)           |
+| [`btc objects data-types`](./objects-data-types.md) | Найти определения дополнительных данных по стороне связи          | [`wshcm_list_object_data_types`](../mcp/wshcm_list_object_data_types.md) |
+| [`btc objects form`](./objects-form.md)             | Прочитать раскрытую XMD-форму документа                           | [`wshcm_get_form`](../mcp/wshcm_get_form.md)                             |
+| [`btc objects get`](./objects-get.md)               | Прочитать XML документа и получить ревизию для условной записи    | [`wshcm_get_object`](../mcp/wshcm_get_object.md)                         |
+| [`btc objects pull`](./objects-pull.md)             | Создать декларацию проекта по ID документа                        | [`wshcm_pull_object`](../mcp/wshcm_pull_object.md)                       |
+| [`btc objects diff`](./objects-diff.md)             | Сравнить поля с XML или документом на другой ноде                 | [`wshcm_diff_object`](../mcp/wshcm_diff_object.md)                       |
+| [`btc objects references`](./objects-references.md) | Показать исходящие ссылки документа                               | [`wshcm_get_object_references`](../mcp/wshcm_get_object_references.md)   |
+| [`btc objects usages`](./objects-usages.md)         | Найти поля, ссылающиеся на ID                                     | [`wshcm_get_object_usages`](../mcp/wshcm_get_object_usages.md)           |
+| [`btc objects patch`](./objects-patch.md)           | Обновить часть документа по XML с сохранением соседних полей      | [`wshcm_patch_object`](../mcp/wshcm_patch_object.md)                     |
+| [`btc objects create`](./objects-create.md)         | Создать документ по форме с ID, который назначит платформа        | [`wshcm_save_object`](../mcp/wshcm_save_object.md)                       |
+| [`btc objects replace`](./objects-replace.md)       | Полностью заменить XML существующего документа                    | [`wshcm_save_object`](../mcp/wshcm_save_object.md)                       |
+| [`btc objects apply`](./objects-apply.md)           | Применить XML объекта по ID, включая маркеры `ignore` и `trash`   | —                                                                        |
+| [`btc objects copy`](./objects-copy.md)             | Скопировать документ по правилам главного окна администратора HCM | [`wshcm_copy_object`](../mcp/wshcm_copy_object.md)                       |
+| [`btc objects trash`](./objects-trash.md)           | Переместить документ в корзину HCM                                | [`wshcm_delete_object`](../mcp/wshcm_delete_object.md)                   |
+| [`btc page-types copy`](./page-types-copy.md)       | Скопировать тип страницы LPE вместе с элементами шаблонов         | [`wshcm_copy_page_type`](../mcp/wshcm_copy_page_type.md)                 |
+| [`btc page-types tree`](./page-types-tree.md)       | Показать дерево блоков, настройки и ошибки размещения             | [`wshcm_get_page_tree`](../mcp/wshcm_get_page_tree.md)                   |
+| [`btc page-types edit`](./page-types-edit.md)       | Вставить, переместить, настроить или удалить блок страницы        | [`wshcm_edit_page_tree`](../mcp/wshcm_edit_page_tree.md)                 |
 
 ## Поля и страницы
 

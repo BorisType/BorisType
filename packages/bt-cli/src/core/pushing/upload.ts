@@ -6,6 +6,7 @@
 
 import { Evaluator, WshcmUploader, type UploadProgressCallback } from "@boristype/ws-client";
 import { logger } from "../logger";
+import { startupLoaderPath } from "../startup-object-library";
 
 /**
  * Загружает содержимое dist директории на WSHCM сервер
@@ -44,6 +45,8 @@ export async function uploadDist(
     await uploader.upload(onProgress ?? ((uploaded, total) => logger.info(`📦 Progress: ${((uploaded / total) * 100).toFixed(2)}%`)));
     const urls = await uploader.finish();
     logger.info(`✅ Uploaded ${urls.length} file(s)`);
+    if (files.some((file) => file.action === "update" && file.relative.endsWith("/" + startupLoaderPath)))
+      logger.warning("Startup loader.js changed. Restart HCM to load the new code. The running server may still use the cached version.");
     return urls;
   } catch (error) {
     await uploader.cancel().catch(() => {});

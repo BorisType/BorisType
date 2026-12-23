@@ -44,6 +44,13 @@ const condition: Properties = {
   bracket: ["bracket"],
 };
 
+/** Map the same XML vocabulary in the deployed BorisScript reader. Prefix keys for BtPatchLookup. */
+export function customFieldStartupSchema() {
+  const table = (properties: Properties) =>
+    Object.fromEntries(Object.entries(properties).map(([tag, [name, kind]]) => ["$" + tag, [name, kind ?? "text"]]));
+  return { sheet: table(sheet), field: table(field), condition: table(condition) };
+}
+
 interface Element {
   tag: string;
   text: string;
@@ -97,8 +104,9 @@ export function decodeCustomFieldXml(filename: string, xml: string) {
     throw new Error("Expected custom-fields/<type>/common.xml or custom-fields/<owner>/<ID>.xml");
   const key = basename(filename, ".xml");
   const scope = key === "common" ? { objectType } : { objectType, templateId: key };
-  const doc = inspectObjectXml(xml, { id: scope.templateId });
+  const doc = inspectObjectXml(xml, { id: scope.templateId, allowIgnore: true });
   if (doc.root !== objectType || doc.formUrl !== undefined) throw new Error(`Expected <${objectType}> without attributes`);
+  if (doc.ignored) return { scope, operations: [], ignored: true as const };
 
   // inspectObjectXml returns nodes in document order with a root-relative path.
   const stack: Element[] = [];

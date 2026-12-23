@@ -30,6 +30,7 @@ export { WshcmRunAgentError } from "./hcm/run-agent.js";
 export type { RunAgentErrorDetails, RunAgentInput, RunAgentResult } from "./hcm/run-agent.js";
 export type { ObjectDataTypesInput, ObjectDataTypesResult, ObjectTypesInput, ObjectTypesResult } from "./hcm/object-types.js";
 export { WshcmCustomFieldDefinitions, parseCustomFieldDeclaration, readCustomFieldDeclaration } from "./hcm/custom-fields.js";
+export { customFieldStartupSchema } from "./hcm/custom-field-xml.js";
 export type {
   CustomFieldDeclaration,
   CustomFieldScope,

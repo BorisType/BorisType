@@ -1,7 +1,7 @@
 import { kestrelServer } from "./kestrel-server.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -231,6 +231,23 @@ test("custom-fields XML pull and apply preserve template IDs, text, ordering and
       { op: "upsertField", name: "x", set: field },
     ],
   });
+});
+
+test("a field ignore marker retires a scope without contacting HCM, trash stays object-only", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "btc-ignore-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dir = join(root, "custom-fields/request_type");
+  await mkdir(dir, { recursive: true });
+  const file = join(dir, "42.xml");
+  const { run, calls } = await fixture(t, () => assert.fail("unexpected HCM call"));
+  const args = ["custom-fields", "apply", file, "--json", "--dry-run"];
+  await writeFile(file, '<request_type bt-mode="ignore"/>');
+  assert.equal(JSON.parse((await run(args, undefined, root)).stdout).status, "ignored");
+  for (const invalid of ['<request_type bt-mode="trash"/>', '<request_type bt-mode="ignore"><fields/></request_type>']) {
+    await writeFile(file, invalid);
+    await assert.rejects(run(args, undefined, root));
+  }
+  assert.deepEqual(calls, []);
 });
 
 test("queries, agent parameters and ordered field operations reject invalid input locally", async () => {

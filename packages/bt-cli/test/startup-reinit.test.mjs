@@ -72,7 +72,7 @@ function componentDist(t) {
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const startup = path.join(root, "components/sample-addon/bt-startup-objects");
   fs.mkdirSync(startup, { recursive: true });
-  fs.writeFileSync(path.join(startup, "active.txt"), "a".repeat(64));
+  fs.writeFileSync(path.join(startup, "loader.js"), "function BtLoadStartupObjects() {}");
   return root;
 }
 
@@ -99,7 +99,7 @@ test("push calls a hyphenated component once and resets an installed runtime bef
   for (const runtimeInstalled of [false, true]) {
     const calls = [];
     const runtime = runtimeInstalled ? { init_require: () => calls.push("reset") } : undefined;
-    const component = { BtInitWithStartupObjects: () => calls.push("init") };
+    const component = { BtInitWithProjectXml: () => calls.push("init") };
     await reinitModules(componentEvaluator(component, runtime), root);
     assert.deepEqual(calls, runtimeInstalled ? ["reset", "init"] : ["init"]);
   }
@@ -108,7 +108,7 @@ test("push calls a hyphenated component once and resets an installed runtime bef
 test("component push reports the object diagnostic and dispatches init once", async (t) => {
   let inits = 0;
   const component = {
-    BtInitWithStartupObjects() {
+    BtInitWithProjectXml() {
       inits++;
       throw "cost_center/42.xml (validate, not_attempted): unknown field";
     },
@@ -124,7 +124,7 @@ test("component push reports the object diagnostic and dispatches init once", as
 test("component push reports an inactive component without invoking its initializer", async (t) => {
   let inits = 0;
   const runtime = { init_require() {} };
-  const evaluator = componentEvaluator({ BtInitWithStartupObjects: () => inits++ }, runtime, false);
+  const evaluator = componentEvaluator({ BtInitWithProjectXml: () => inits++ }, runtime, false);
   await assert.rejects(reinitModules(evaluator, componentDist(t)), /sample.*(active|initialized)/i);
   assert.equal(inits, 0);
 });
@@ -133,11 +133,11 @@ test("a cached component from before the first object release fails before appli
   let inits = 0;
   const component = {
     init: () => inits++,
-    BtInitWithStartupObjects() {
-      throw "Unknown method: BtInitWithStartupObjects()\n(BtInitWithStartupObjects(), Unknown source, line 1)";
+    BtInitWithProjectXml() {
+      throw "Unknown method: BtInitWithProjectXml()\n(BtInitWithProjectXml(), Unknown source, line 1)";
     },
   };
   const evaluator = componentEvaluator(component, { init_require() {} });
-  await assert.rejects(reinitModules(evaluator, componentDist(t)), /sample.*restart HCM.*Unknown method: BtInitWithStartupObjects/is);
+  await assert.rejects(reinitModules(evaluator, componentDist(t)), /sample.*restart HCM.*Unknown method: BtInitWithProjectXml/is);
   assert.equal(inits, 0);
 });

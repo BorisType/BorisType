@@ -9,12 +9,7 @@
 import * as path from "path";
 import * as fs from "fs";
 import { xmlParser } from "../utils/xml";
-import {
-  componentStartupActivePath,
-  componentStartupInitMethod,
-  startupObjectApiName,
-  startupObjectInitUrl,
-} from "../startup-object-library";
+import { startupLoaderPath, componentStartupInitMethod, startupObjectApiName, startupObjectInitUrl } from "../startup-object-library";
 import { logger } from "../logger";
 import type { InitScript } from "./types";
 
@@ -39,7 +34,7 @@ export function collectComponentInitScripts(distPath: string): InitScript[] {
     .map((dirent) => dirent.name);
 
   for (const componentName of componentDirs) {
-    const startupObjects = fs.existsSync(path.join(componentsPath, componentName, componentStartupActivePath));
+    const startupObjects = fs.existsSync(path.join(componentsPath, componentName, startupLoaderPath));
     let code = `${componentName}.init()`;
     if (startupObjects) {
       const name = JSON.stringify(componentName);

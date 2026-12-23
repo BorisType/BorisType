@@ -102,6 +102,10 @@ type ChangeOptions = OutputOptions & { dryRun?: boolean; ifMatch?: string };
 
 async function applyCustomFields(filename: string, options: ChangeOptions) {
   const declaration = await readCustomFieldDeclaration(filename, { projectDirectory: process.cwd() });
+  if (declaration.ignored) {
+    const result = { scope: declaration.scope, status: "ignored", changed: false, dryRun: !!options.dryRun, writeStatus: "not_attempted" };
+    return console.log(options.json ? jsonOutput(result) : "Ignored " + filename);
+  }
   return updateCustomFields(declaration, options);
 }
 

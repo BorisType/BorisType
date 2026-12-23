@@ -165,7 +165,7 @@ export async function processPackagesLinking(
     return { config, info, displayName };
   });
   const infos = userPackages.flatMap(({ info }) => (info ? [info] : []));
-  const globalObjects = planStartupObjects(ctx, infos);
+  const globalObjects = planStartupObjects(ctx, infos, options.clean);
   const systemPackages = await resolveSystemPackages(ctx, options.externalRuntime);
   const outputs: PackageOutput[] = systemPackages.map((info) => ({
     info,

@@ -1,0 +1,123 @@
+// Read the deployed XML on every init. The property table comes from the SDK
+// used to validate the original files at link time.
+function BtFieldXmlText(node) {
+    if (node.hasElements) throw 'Expected text in ' + node.name;
+    return node.text;
+}
+
+function BtFieldXmlChildren(node, name) {
+    if (node.hasText) throw 'Unexpected text in ' + node.name;
+    var i;
+    for (i = 0; i < ArrayCount(node.children); i++) {
+        if (node.children[i].name != name) throw 'Expected ' + name + ' in ' + node.name;
+    }
+    return node.children;
+}
+
+function BtFieldXmlOnly(node, name) {
+    var rows = BtFieldXmlChildren(node, name);
+    if (ArrayCount(rows) != 1) throw 'Expected exactly one ' + name;
+    return rows[0];
+}
+
+function BtFieldXmlProperties(node, mapping, schema, identity) {
+    if (node.hasText) throw 'Unexpected text in ' + node.name;
+    var result = {key:'',set:{}};
+    var i; var j; var row; var prop; var kind; var value; var items; var values;
+    for (i = 0; i < ArrayCount(node.children); i++) {
+        row = node.children[i];
+        prop = BtPatchLookup(mapping, row.name);
+        if (prop == undefined) throw 'Unknown custom field property: ' + row.name;
+        kind = prop[1];
+        if (row.count > 1 && kind != 'values') throw 'Duplicate custom field property: ' + row.name;
+        if (row.name == identity) {
+            result.key = BtFieldXmlText(row);
+            continue;
+        }
+        if (kind == 'options') {
+            items = BtFieldXmlChildren(row, 'entry');
+            value = [];
+            for (j = 0; j < ArrayCount(items); j++) value.push(BtFieldXmlText(BtFieldXmlOnly(items[j], 'value')));
+        }
+        else if (kind == 'conditions') {
+            items = BtFieldXmlChildren(BtFieldXmlOnly(row, 'conditions'), 'condition');
+            value = [];
+            for (j = 0; j < ArrayCount(items); j++) value.push(BtFieldXmlProperties(items[j], schema.condition, schema, '').set);
+        }
+        else if (kind == 'values') {
+            if (row.ordinal == 0) values = [];
+            values.push(BtFieldXmlText(row));
+            value = values;
+        }
+        else {
+            value = BtFieldXmlText(row);
+            if (kind == 'nullable' && value == '') value = null;
+            if (kind == 'boolean') {
+                if (value != 'true' && value != 'false') throw 'Expected true or false in ' + row.name;
+                value = value == 'true';
+            }
+        }
+        result.set[prop[0]] = value;
+    }
+    if (identity != '' && Trim(result.key) == '') throw 'Missing custom field key: ' + identity;
+    return result;
+}
+
+function BtStartupFieldPlan(file, xml, schema) {
+    var scope = {objectType:file.objectType};
+    var id = file.id == 'common' ? '' : file.id;
+    if (id != '') scope.templateId = id;
+    var nodes = BtReadDocumentXml(xml, file.objectType, id, 'fields').nodes;
+    if (nodes[0].mode == 'ignore') return undefined;
+    var operations = []; var i; var j; var group; var items; var item; var key; var seen;
+    for (i = 0; i < ArrayCount(nodes); i++) {
+        nodes[i].children = [];
+        if (i > 0) nodes[nodes[i].parentIndex].children.push(nodes[i]);
+    }
+    if (nodes[0].hasText) throw 'Unexpected text in custom field root';
+    var groups = {};
+    for (i = 0; i < ArrayCount(nodes[0].children); i++) {
+        group = nodes[0].children[i];
+        if (group.name == 'id') continue;
+        if (group.count > 1 || (group.name != 'sheets' && group.name != 'fields'))
+            throw 'Unknown or duplicate custom field group: ' + group.name;
+        groups['$' + group.name] = group;
+    }
+    var pages;
+    for (i = 0; i < 2; i++) {
+        pages = i == 0;
+        group = BtPatchLookup(groups, pages ? 'sheets' : 'fields');
+        if (group == undefined) continue;
+        items = BtFieldXmlChildren(group, pages ? 'sheet' : 'field');
+        seen = {};
+        for (j = 0; j < ArrayCount(items); j++) {
+            if (pages) item = BtFieldXmlProperties(items[j], schema.sheet, schema, 'id');
+            else item = BtFieldXmlProperties(items[j], schema.field, schema, 'name');
+            key = item.key;
+            if (BtPatchLookup(seen, key) != undefined) throw 'Duplicate custom field key: ' + key;
+            seen['$' + key] = true;
+            if (pages) operations.push({op:'upsertPage',id:key,set:item.set});
+            else operations.push({op:'upsertField',name:key,set:item.set});
+        }
+    }
+    return {scope:scope,operations:operations};
+}
+
+function BtStartupFieldPlans(url) {
+    var files = BtStartupFiles([url], true);
+    var plans = []; var size = 2; var schema = BtStartupFieldSchema();
+    var i; var file; var plan;
+    for (i = 0; i < ArrayCount(files); i++) {
+        file = files[i];
+        try {
+            plan = BtStartupFieldPlan(file, LoadFileDataRange(file.path, 0, 262145), schema);
+            if (plan == undefined) continue;
+            if (ArrayCount(plans) > 0) size++;
+            size += StrLen(EncodeJson(plan));
+            if (size > 2097152) throw 'Custom field startup plan exceeds 2 MiB';
+            plans.push(plan);
+        }
+        catch (err) { throw file.path + ': ' + String(err); }
+    }
+    return plans;
+}

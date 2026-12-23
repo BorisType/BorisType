@@ -1,9 +1,8 @@
-import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { parseCustomFieldDeclaration, type CustomFieldDeclaration } from "@boristype/ws-client";
+import { parseCustomFieldDeclaration } from "@boristype/ws-client";
 import {
-  componentStartupActivePath,
+  startupLoaderPath,
   startupObjectApiName,
   startupObjectInitUrl,
   startupObjectIdentity,
@@ -21,12 +20,16 @@ function readIfPresent(filename: string): string {
   return fs.statSync(filename, { throwIfNoEntry: false })?.isFile() ? fs.readFileSync(filename, "utf8") : "";
 }
 
-/** An empty string records a retired release for subsequent clean overlay builds. */
-export function previousStartupRelease(dist: string): string | undefined {
-  const init = readIfPresent(path.join(dist, outputPath, "init.xml"));
-  const active = init.match(/<!-- btc: startup objects ([0-9a-f]{64}) -->\s*$/)?.[1];
-  if (active) return active;
-  if (readIfPresent(path.join(dist, "source/api_ext.xml")).trimEnd().endsWith(clearedMarker)) return "";
+const loaderMarker = "// btc: startup objects\n";
+
+function isGenerated(directory: string): boolean {
+  return readIfPresent(path.join(directory, "loader.js")).startsWith(loaderMarker);
+}
+
+/** false records a retired registration for subsequent clean overlay builds. */
+export function previousStartupRelease(dist: string): boolean | undefined {
+  if (isGenerated(path.join(dist, outputPath))) return true;
+  if (readIfPresent(path.join(dist, "source/api_ext.xml")).trimEnd().endsWith(clearedMarker)) return false;
   return undefined;
 }
 
@@ -64,12 +67,12 @@ function collectObjectFiles(project: string, files: StartupFiles, ids: Map<strin
       const { objectType, id } = startupObjectIdentity(filename);
       if (ids.has(id)) throw new Error(`Duplicate startup object ID ${id}: ${ids.get(id)} and ${filename}`);
       ids.set(id, filename);
-      files.set(objectType + "/" + file.name, filename);
+      files.set("objects/" + objectType + "/" + file.name, filename);
     }
   }
 }
 
-function collectCustomFields(project: string, plans: CustomFieldDeclaration[], scopes: Map<string, string>) {
+function collectCustomFields(project: string, files: StartupFiles, scopes: Map<string, string>, size: number) {
   for (const type of declarationTypes(project, "custom-fields") ?? []) {
     const dir = path.join(project, "custom-fields", type.name);
     if (type.isFile() && type.name === ".gitkeep") continue;
@@ -83,16 +86,21 @@ function collectCustomFields(project: string, plans: CustomFieldDeclaration[], s
       scopes.set(key, filename);
       try {
         if (fs.statSync(filename).size > 262144) throw new Error("Custom field XML exceeds 256 KiB");
-        plans.push(parseCustomFieldDeclaration(filename, new TextDecoder("utf-8", { fatal: true }).decode(fs.readFileSync(filename))));
+        const bytes = fs.readFileSync(filename);
+        const plan = parseCustomFieldDeclaration(filename, new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+        size += Buffer.byteLength(JSON.stringify(plan)) + (size > 2 ? 1 : 0);
+        if (size > 2097152) throw new Error("Custom field startup plan exceeds 2 MiB");
+        files.set("custom-fields/" + key, bytes);
       } catch (error) {
         throw new Error(`Invalid custom field declaration ${filename}: ${error}`, { cause: error });
       }
     }
   }
+  return size;
 }
 
 /** Assign each declaration to its installer before copying any output. */
-export function planStartupObjects(ctx: LinkingContext, packages: PackageInfo[]) {
+export function planStartupObjects(ctx: LinkingContext, packages: PackageInfo[], clean = false) {
   const global: StartupFiles = new Map();
   const owners = new Map<string, StartupFiles>();
   for (const pkg of packages) {
@@ -109,36 +117,21 @@ export function planStartupObjects(ctx: LinkingContext, packages: PackageInfo[])
   if (!ctx.devMode) {
     const ids = new Map<string, string>();
     const scopes = new Map<string, string>();
-    const releases = new Map<StartupFiles, CustomFieldDeclaration[]>();
+    const fieldSizes = new Map<StartupFiles, number>();
     for (const [dir, files] of owners) {
       collectObjectFiles(dir, files, ids);
-      const plans = releases.get(files) ?? [];
-      collectCustomFields(dir, plans, scopes);
-      releases.set(files, plans);
-    }
-    for (const [files, plans] of releases) {
-      if (!plans.length) continue;
-      plans.sort((a, b) => {
-        const left = a.scope.objectType + "/" + (a.scope.templateId ?? "common");
-        const right = b.scope.objectType + "/" + (b.scope.templateId ?? "common");
-        return left < right ? -1 : left > right ? 1 : 0;
-      });
-      const data = Buffer.from(JSON.stringify(plans));
-      if (data.length > 2097152) throw new Error("Custom field startup plan exceeds 2 MiB");
-      files.set("custom-fields.json", data);
+      fieldSizes.set(files, collectCustomFields(dir, files, scopes, fieldSizes.get(files) ?? 2));
     }
   }
   // A partial dev relink only regenerates the application entry for the last full release.
   for (const pkg of packages) {
     if (pkg.packageType !== "component") continue;
     const files = owners.get(pkg.projectPath)!;
-    const pointer = path.join(ctx.distPath, pkg.targetPath, componentStartupActivePath);
-    const directory = path.dirname(pointer);
-    const previous = fs.existsSync(pointer) ? fs.readFileSync(pointer, "utf8") : undefined;
-    if (!files.size && previous === undefined && (ctx.devMode || !explicitlyEmpty(pkg.projectPath))) continue;
-    if (fs.existsSync(directory) && (previous === undefined || (previous !== "" && !/^[a-f0-9]{64}$/.test(previous))))
-      throw new Error("Startup objects output already exists: " + directory);
-    pkg.componentObjects = { files, previous };
+    const directory = path.dirname(path.join(ctx.distPath, pkg.targetPath, startupLoaderPath));
+    const previous = isGenerated(directory);
+    if (!files.size && !previous && (ctx.devMode || !explicitlyEmpty(pkg.projectPath))) continue;
+    if (!clean && fs.existsSync(directory) && !previous) throw new Error("Startup objects output already exists: " + directory);
+    pkg.componentObjects = { files, enabled: ctx.devMode ? previous : files.size > 0 };
   }
   return { files: global, explicitlyEmpty: owners.get(root) === global && explicitlyEmpty(root) };
 }
@@ -161,7 +154,7 @@ export function prepareStartupRegistry(
   ctx: LinkingContext,
   outputs: PackageOutput[],
   global: ReturnType<typeof planStartupObjects>,
-  previous: string | undefined,
+  previous: boolean | undefined,
   clean?: boolean,
 ): string | undefined {
   const owners = outputs.flatMap(({ info }) => (info?.componentObjects ? [info] : []));
@@ -176,7 +169,7 @@ export function prepareStartupRegistry(
     for (const owner of owners) {
       const ownerPath = path.join(ctx.distPath, owner.targetPath);
       if (info && info !== owner && target === ownerPath) throw new Error("Duplicate component destination: " + owner.targetPath);
-      checkStartupTarget(source, target, path.dirname(path.join(ownerPath, componentStartupActivePath)));
+      checkStartupTarget(source, target, path.dirname(path.join(ownerPath, startupLoaderPath)));
       if (info !== owner) {
         for (const name of [owner.wsName, "component"]) {
           for (const ext of [".js", ".xml"]) {
@@ -226,7 +219,7 @@ function removeStartupRegistration(raw: string, previouslyCleared = false): stri
 export function linkStartupObjects(
   ctx: LinkingContext,
   template: string | undefined,
-  previous: string | undefined,
+  previous: boolean | undefined,
   global: ReturnType<typeof planStartupObjects>,
 ): string | undefined {
   const { files } = global;
@@ -234,16 +227,12 @@ export function linkStartupObjects(
 
   const reserved = path.join(ctx.distPath, outputPath);
   if (files.size === 0) {
-    if (previous && previousStartupRelease(ctx.distPath) === previous) {
-      fs.rmSync(path.join(reserved, previous), { recursive: true, force: true });
-      fs.rmSync(path.join(reserved, "init.xml"));
-      if (!fs.readdirSync(reserved).length) fs.rmdirSync(reserved);
-    }
+    if (previous && isGenerated(reserved)) fs.rmSync(reserved, { recursive: true, force: true });
     // An overlay upload needs a replacement registry even when this was its only entry.
     if (template && !ctx.apiExtEntries.length) return undefined; // The project supplied a complete replacement.
     if (!template && !ctx.apiExtEntries.length && !global.explicitlyEmpty && ctx.linkedPackages.some(({ info }) => info.componentObjects)) {
       const filename = path.join(ctx.distPath, "source/api_ext.xml");
-      const retired = removeStartupRegistration(readIfPresent(filename), previous === "");
+      const retired = removeStartupRegistration(readIfPresent(filename), previous === false);
       if (retired === "") fs.rmSync(filename);
       return retired || undefined;
     }
@@ -251,62 +240,50 @@ export function linkStartupObjects(
     return ctx.apiExtEntries.length || template ? registry : registry + "\n" + clearedMarker + "\n";
   }
 
-  if (fs.existsSync(reserved) && !previousStartupRelease(ctx.distPath)) {
-    throw new Error("Startup objects output already exists: " + reserved);
-  }
   const registry = buildApiExt(ctx.apiExtEntries, template, { name: startupObjectApiName, libs: [startupObjectInitUrl] });
-  publishObjectRelease(reserved, files, previous, "init.xml", (release) => {
-    const url = baseUrl + "/" + release;
-    const init = xmlBuilder.build({
-      "?xml": { "@_version": "1.0", "@_encoding": "UTF-8" },
-      "SPXML-INLINE-FORM": {
-        OnInit: {
-          "@_PROPERTY": "1",
-          "@_EXPR": `if (LdsIsServer) { OpenCodeLib('${url}/loader.js').BtLoadStartupObjects(['${url}/objects']); }`,
-        },
+  const init = xmlBuilder.build({
+    "?xml": { "@_version": "1.0", "@_encoding": "UTF-8" },
+    "SPXML-INLINE-FORM": {
+      OnInit: {
+        "@_PROPERTY": "1",
+        "@_EXPR": `if (LdsIsServer) { OpenCodeLib('${baseUrl}/loader.js').BtLoadStartupObjects(['${baseUrl}/objects'], '${baseUrl}/custom-fields'); }`,
       },
-    });
-    return init + `\n<!-- btc: startup objects ${release} -->\n`;
+    },
   });
+  publishStartupFiles(reserved, files, init);
   return registry;
 }
 
-/** Publish immutable data first, then switch the owner's entry to that release. */
-export function publishObjectRelease(
-  reserved: string,
-  files: StartupFiles,
-  previous: string | undefined,
-  entry: string,
-  entryContent: (release: string) => string,
-) {
-  fs.mkdirSync(path.dirname(reserved), { recursive: true });
-  const loader = startupObjectLibrary(files.has("custom-fields.json"));
-  // Build outside the published directory. A reader or a retry sees a complete release.
-  const staging = fs.mkdtempSync(path.join(path.dirname(reserved), ".btc-startup-"));
+/** Replace only the CLI-owned local output. Upload overlays do not remove old remote XML. */
+export function publishStartupFiles(reserved: string, files: StartupFiles, init?: string) {
+  const parent = path.dirname(reserved);
+  fs.mkdirSync(parent, { recursive: true });
+  const previous = fs.existsSync(reserved);
+  if (previous && !isGenerated(reserved)) throw new Error("Startup objects output already exists: " + reserved);
+  if (!files.size) {
+    if (previous) fs.rmSync(reserved, { recursive: true });
+    return;
+  }
+  const stage = fs.mkdtempSync(path.join(parent, ".btc-startup-"));
+  const next = path.join(stage, "next");
+  const backup = path.join(stage, "previous");
   try {
-    const tree = path.join(staging, "release");
-    const hash = createHash("sha256").update(loader);
-    for (const name of [...files.keys()].sort()) {
-      const source = files.get(name)!;
-      const data = typeof source === "string" ? fs.readFileSync(source) : source;
-      hash.update("\0" + name + "\0").update(createHash("sha256").update(data).digest());
-      const dest = path.join(tree, "objects", name);
+    for (const [name, source] of files) {
+      const dest = path.join(next, name);
       fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.writeFileSync(dest, data);
+      if (typeof source === "string") fs.copyFileSync(source, dest);
+      else fs.writeFileSync(dest, source);
     }
-    fs.writeFileSync(path.join(tree, "loader.js"), loader);
-    const release = hash.digest("hex");
-    fs.renameSync(tree, path.join(staging, release));
-    fs.writeFileSync(path.join(staging, entry), entryContent(release));
-    if (!fs.existsSync(reserved)) {
-      fs.renameSync(staging, reserved);
-    } else {
-      const dest = path.join(reserved, release);
-      if (!fs.existsSync(dest)) fs.renameSync(path.join(staging, release), dest);
-      fs.renameSync(path.join(staging, entry), path.join(reserved, entry));
-      if (previous && previous !== release) fs.rmSync(path.join(reserved, previous), { recursive: true, force: true });
+    fs.writeFileSync(path.join(next, "loader.js"), loaderMarker + startupObjectLibrary());
+    if (init) fs.writeFileSync(path.join(next, "init.xml"), init);
+    if (previous) fs.renameSync(reserved, backup);
+    try {
+      fs.renameSync(next, reserved);
+    } catch (error) {
+      if (previous) fs.renameSync(backup, reserved);
+      throw error;
     }
   } finally {
-    fs.rmSync(staging, { recursive: true, force: true });
+    if (fs.existsSync(reserved) || !fs.existsSync(backup)) fs.rmSync(stage, { recursive: true, force: true });
   }
 }

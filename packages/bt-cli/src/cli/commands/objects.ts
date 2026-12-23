@@ -27,8 +27,10 @@ function readReceipt(response: unknown, id: string, objectType: string, dryRun: 
     (result.writeStatus === "not_attempted" || (!dryRun && (result.writeStatus === "saved" || result.writeStatus === "unknown")))
   )
     return result;
-  const statuses = dryRun ? ["would_create", "would_update", "unchanged"] : ["created", "updated", "unchanged"];
-  const changed = result.status !== "unchanged";
+  const statuses = dryRun
+    ? ["would_create", "would_update", "would_trash", "ignored", "unchanged"]
+    : ["created", "updated", "trashed", "ignored", "unchanged"];
+  const changed = result.status !== "unchanged" && result.status !== "ignored";
   if (
     result.ok !== true ||
     result.phase !== "done" ||

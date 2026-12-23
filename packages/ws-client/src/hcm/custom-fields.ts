@@ -215,10 +215,11 @@ export type GetCustomFieldDefinitionsInput = z.input<typeof getInput>;
 export type ListCustomFieldTemplatesInput = z.input<typeof listInput>;
 export type CustomFieldTemplateList = z.output<typeof listingSchema>;
 export type PatchCustomFieldDefinitionsInput = z.input<typeof customFieldSchemas.patch>;
-export type CustomFieldDeclaration = Pick<PatchCustomFieldDefinitionsInput, "scope" | "operations">;
+export type CustomFieldDeclaration = Pick<PatchCustomFieldDefinitionsInput, "scope" | "operations"> & { ignored?: true };
 
 export function parseCustomFieldDeclaration(filename: string, xml: string): CustomFieldDeclaration {
-  const { scope, operations } = decodeCustomFieldXml(filename, xml);
+  const { scope, operations, ignored } = decodeCustomFieldXml(filename, xml);
+  if (ignored) return { scope: scopeSchema.parse(scope), operations: [], ignored };
   return { scope: scopeSchema.parse(scope), operations: customFieldSchemas.patch.shape.operations.parse(operations) };
 }
 

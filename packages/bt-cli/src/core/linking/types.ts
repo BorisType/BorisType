@@ -11,7 +11,7 @@ import type { logger } from "../logger";
  */
 export type Logger = typeof logger;
 
-/** Object XML paths and already validated, generated release files. */
+/** Paths to object XML and validated UTF-8 bytes of field declarations. */
 export type StartupFiles = Map<string, string | Buffer>;
 
 /**
@@ -39,7 +39,7 @@ export type ApiExtEntry = {
 export type PackageInfo = {
   /** Исходный DependencyNode (если есть) */
   dependencyNode?: DependencyNode;
-  componentObjects?: { files: StartupFiles; previous?: string };
+  componentObjects?: { files: StartupFiles; enabled: boolean };
   /** Содержимое package.json */
   packageJson: Record<string, any>;
   /** Тип пакета */

@@ -50,7 +50,7 @@ export const componentLinker: PackageLinker = {
     let initWithObjects: string | undefined;
     if (pkg.componentObjects) {
       const appInit = hasNativeJs ? readNativeJs(nativeSource) : mainFile ? buildComponentJs(componentName, mainFile, rootUrl) : "";
-      initWithObjects = componentInitWithObjects(appInit, rootUrl);
+      initWithObjects = componentInitWithObjects(appInit, rootUrl, pkg.componentObjects.enabled);
     }
 
     // 1. Копируем файлы пакета
