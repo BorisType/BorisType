@@ -1,6 +1,6 @@
 {
   "name": "@boristype/ws-client",
-  "version": "0.2.0-alpha.0",
+  "version": "0.2.0-alpha.1",
   "description": "Клиент WebSoft HCM для Node.js через Kestrel",
   "type": "module",
   "main": "build/index.js",

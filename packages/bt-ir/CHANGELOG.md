@@ -1,5 +1,13 @@
 # @boristype/bt-ir
 
+## 0.1.0-alpha.9
+
+### Patch Changes
+
+- 75d5b2c: Report error BT90019 on the second declaration in a classic `for` initializer. Previous versions silently omitted all declarations after the first, including their side effects. BorisType now skips code generation for the affected file.
+
+  Keep the compiler diagnostic visible on a clean build by skipping executable metadata on failure. Watch callbacks include compiler diagnostics.
+
 ## 0.1.0-alpha.8
 
 ### Minor Changes
